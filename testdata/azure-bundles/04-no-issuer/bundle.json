@@ -1,0 +1,90 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": [
+      {
+        "id": "a1000000-0000-4000-8000-0000000000a1",
+        "appId": "b1000000-0000-4000-8000-0000000000a1",
+        "displayName": "deploy",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": [
+            {
+              "id": "c1000000-0000-4000-8000-000000000001",
+              "name": "github-main-no-issuer",
+              "subject": "repo:acme/app:ref:refs/heads/main",
+              "description": null,
+              "audiences": [
+                "api://AzureADTokenExchange"
+              ],
+              "claimsMatchingExpression": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "partial",
+    "items": [
+      {
+        "subscriptionId": "51000000-0000-4000-8000-0000000000b1",
+        "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+        "displayName": "production",
+        "state": "Enabled",
+        "identities": {
+          "status": "read",
+          "items": []
+        },
+        "managedByTenants": [],
+        "registration_definitions": {
+          "status": "read",
+          "items": []
+        },
+        "registration_assignments": {
+          "status": "read",
+          "items": []
+        },
+        "resource_groups": {
+          "status": "read",
+          "read_whole": 0,
+          "not_asked": 0,
+          "items": []
+        },
+        "role_definitions": []
+      }
+    ]
+  },
+  "refused": [],
+  "limits": [
+    "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+  ]
+}

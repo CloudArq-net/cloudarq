@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 435 bytes · 18 lines · 1 statement
 sha256 43f77d60b9c38c58a9eb8ecdc5a9e06d6f9a54bda03f3c27ce788129689d0da9
 
-Anyone on GitHub could assume this role.
+Not ruled out: anyone on GitHub.
 
   Anyone            exact             No grant is placed with people who have no account anywhere.
   Anyone on GitHub  unknown  grant 1  Anyone on GitHub could assume this role; one of its conditions was not read.
@@ -18,6 +18,10 @@ Who holds those identities now is not computed here: no network request is made.
 CLAIM            ADMITS         IN WORDS · AS WRITTEN
 repository       like:"acme/*"  any value beginning acme/ · line 13 StringLike
 any other claim  any            unconstrained · no condition names it
+
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[0].Condition
 
 a token this grant admits
   {

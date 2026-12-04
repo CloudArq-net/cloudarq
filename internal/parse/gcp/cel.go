@@ -747,11 +747,17 @@ type reference struct {
 
 // mapped is how the attribute mapping maps one attribute: to the claim
 // its expression names when the expression is exactly a reference to one
-// assertion field, or to nothing this parser can attribute, with why.
+// assertion field, or to nothing this parser can attribute, with why. An
+// attribute.aws_role that Google's default mapping for AWS providers maps
+// says why that mapping is the one applied, in defaultRole, so that a
+// binding's member on it is read by the mapping's definition
+// (assumedRole); a condition on it is read as on any attribute mapped by
+// an expression.
 type mapped struct {
-	claim      trust.ClaimKey
-	expression string
-	why        string
+	claim       trust.ClaimKey
+	expression  string
+	why         string
+	defaultRole string
 }
 
 // mappedBy reads one mapping value. A value that is exactly assertion.<field>,
@@ -777,6 +783,24 @@ func mappedBy(expression string) mapped {
 	return m
 }
 
+// sameExpression reports whether two texts are one CEL expression: each
+// parses, and the two trees hold the same nodes, each of the same kind and
+// text, a string literal's decoded value and whether it held a raw carriage
+// return among them. Spacing, comments and how a literal is quoted are not
+// in a tree, and CEL gives none of them a meaning.
+func sameExpression(a, b string) bool {
+	x, errA := parseCEL(a)
+	y, errB := parseCEL(b)
+	return errA == nil && errB == nil && sameTree(x, y)
+}
+
+func sameTree(x, y *expr) bool {
+	if x == nil || y == nil {
+		return x == y
+	}
+	return x.kind == y.kind && x.text == y.text && x.newline == y.newline && slices.EqualFunc(x.kids, y.kids, sameTree)
+}
+
 // resolver turns a reference into the claim it constrains, under one
 // provider: its mapping, its respelling of assertion fields, or the
 // reason none of its references can be attributed to a claim at all.
@@ -796,6 +820,7 @@ type failure struct {
 	why       string
 	construct string
 	about     failureAbout
+	unmapped  bool // whether the mapping read maps nothing to the attribute
 }
 
 type failureAbout int
@@ -836,9 +861,9 @@ func (res resolver) resolve(ref reference) (trust.ClaimKey, *failure) {
 	m, ok := res.mapping[written]
 	switch {
 	case !ok && written == "google.subject":
-		return "", &failure{why: "the attribute mapping does not map; Google says the mapping must include google.subject", construct: written, about: theMapping}
+		return "", &failure{why: "the attribute mapping does not map; Google says the mapping must include google.subject", construct: written, about: theMapping, unmapped: true}
 	case !ok:
-		return "", &failure{why: "the attribute mapping does not map", construct: printable(written), about: theMapping}
+		return "", &failure{why: "the attribute mapping does not map", construct: printable(written), about: theMapping, unmapped: true}
 	case m.claim == "":
 		construct := printable(m.expression)
 		if m.expression == "" {

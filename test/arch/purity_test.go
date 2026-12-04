@@ -60,9 +60,9 @@ var forbiddenPrefixes = []string{
 // reaches os or syscall internally, none performs IO on the caller's behalf
 // unless handed a file or a connection, and each is needed by the pure
 // layers: JSON for policy documents and evidence, fmt for error wrapping,
-// the digest and the timestamp type in evidence. Anything else that reaches
-// a forbidden package, standard or third-party, is reported with the path
-// that reaches it.
+// the digest in the Terraform reader and the timestamp type in evidence.
+// Anything else that reaches a forbidden package, standard or third-party,
+// is reported with the path that reaches it.
 var selfContained = map[string]bool{
 	"encoding/json": true,
 	"fmt":           true,

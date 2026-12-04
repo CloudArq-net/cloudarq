@@ -1,0 +1,4 @@
+exit 0
+cloudarq admits: the collector was refused "GET graph.microsoft.com/beta/applications/{id}/federatedIdentityCredentials" for "a1000000-0000-4000-8000-0000000000a1": "Authorization_RequestDenied: (removed) is not an owner of this application."
+cloudarq admits: the collector says: "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+cloudarq admits: the collector says: "GET management.azure.com/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/{resourceName}/federatedIdentityCredentials for /subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer answered a credential whose id does not name it one of this identity's credentials, so it is not kept"

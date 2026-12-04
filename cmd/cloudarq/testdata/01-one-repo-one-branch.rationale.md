@@ -7,8 +7,8 @@ federated principal, two condition keys under `StringEquals`.
 
 - The document line, which says how the bytes were read and not what they are. Nothing in
   the reading establishes that a document *is* an AWS trust policy — this command reads
-  every document as one, because it reads no other dialect — so `read as an aws trust
-  policy` is a statement about this run, which is the only thing there is evidence for.
+  every document as one unless given `--dialect` — so `read as an aws trust policy` is a
+  statement about this run, which is the only thing there is evidence for.
 - The digest on the line under it. It is printed whole, not shortened: it is what
   `shasum -a 256` of the file prints, so it can be compared with it.
 - The grant head: which statement the grant came from, its `Sid`, the effect and the issuer.

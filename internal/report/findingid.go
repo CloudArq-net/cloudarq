@@ -1,12 +1,12 @@
 package report
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"maps"
 	"slices"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -89,7 +89,7 @@ func keysOf(rule, role string, issuer trust.IssuerRef, condition []string) (id, 
 // no claim is an empty condition, never a missing one.
 func conditionOf(term eval.Term) []string {
 	out := make([]string, 0, len(term))
-	for _, claim := range slices.Sorted(maps.Keys(term)) {
+	for _, claim := range eval.Sorted(maps.Keys(term)) {
 		out = append(out, string(claim)+"="+term[claim].String())
 	}
 	return out
@@ -106,14 +106,14 @@ func unreadOf(unread []aws.Condition) []string {
 	for _, c := range unread {
 		e := &encoder{}
 		e.b = append(e.b, '[')
-		for i, v := range slices.Compact(slices.Sorted(slices.Values(c.Values))) {
+		for i, v := range slices.Compact(eval.Sorted(slices.Values(c.Values))) {
 			e.comma(i)
 			e.quote(v)
 		}
 		e.b = append(e.b, ']')
 		written = append(written, fold(c.Operator)+" "+fold(c.Key)+" "+string(e.b))
 	}
-	slices.Sort(written)
+	eval.SortOrdered(written)
 	return slices.Compact(written)
 }
 

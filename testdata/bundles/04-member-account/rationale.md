@@ -19,6 +19,10 @@ Four roles at `/`:
   `aws:111122223333` marked neither. Its `would_move` asks *"Is this account, which manages your AWS
   Organization, yours? A reseller or a managed service provider may run it."* and says *"If
   aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role."*
+  It then asks *"Is every account in this AWS Organization yours?"* and says *"If
+  aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this
+  role."*: the bundle holds that `111122223333` is in `o-exampleorgid` (see below), so declaring
+  the Organization moves this role too.
 - `organization-reader` still reads *"A named outsider can assume this role; so can cloud
   services."* Its `would_move` asks *"Is every account in this AWS Organization yours?"* and says
   *"If aws:o-exampleorgid is yours, this role reads: Any cloud service can assume this role."*: the
@@ -39,6 +43,17 @@ Organization may hold accounts of other companies. Counting either as yours unas
 role an outsider can assume in your own ring, which is the one reading this engine exists to
 prevent. So each is carried with its question, and counts only once you declare it; meanwhile the
 role says what declaring it would change.
+
+**Why declaring the Organization moves the management account's role.** The one answer
+`DescribeOrganization` gave names both the Organization's ID and the account that manages it, and
+the bundle writes each once and whole. So it holds two memberships as facts: the account read and
+`111122223333` are both in `o-exampleorgid`. Declaring the Organization says every account in it is
+yours, so with `aws:o-exampleorgid` declared, OrganizationAccountAccessRole's population moves
+inward, from a named outsider, exactly, to yours, exactly, its owner `aws:111122223333` declared
+through the Organization. This is the only population in the bundle that moves. With the
+Organization not declared, or another one declared, nothing moves. A bundle that did not read the
+Organization, was refused it, or writes its account, the Organization or a member of it twice holds
+no membership.
 
 > "You can call this operation from any account in a organization." —
 > https://docs.aws.amazon.com/organizations/latest/APIReference/API_DescribeOrganization.html · read 2026-10-03

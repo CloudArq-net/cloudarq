@@ -1,0 +1,3 @@
+exit 0
+cloudarq admits: the collector was refused "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies": "403 PERMISSION_DENIED, SERVICE_DISABLED, cloudasset.googleapis.com"
+cloudarq admits: the collector says: "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies was not answered whole, so the allow policies set on the project's resources themselves are not all in this bundle, and a workload identity pool's principal, or anyone, bound directly on a resource may hold a role it does not show"

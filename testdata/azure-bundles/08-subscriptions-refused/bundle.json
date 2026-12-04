@@ -1,0 +1,69 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": [
+      {
+        "id": "a1000000-0000-4000-8000-0000000000a1",
+        "appId": "b1000000-0000-4000-8000-0000000000a1",
+        "displayName": "deploy",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": [
+            {
+              "id": "c1000000-0000-4000-8000-000000000001",
+              "name": "github-main",
+              "issuer": "https://token.actions.githubusercontent.com",
+              "subject": "repo:acme/app:ref:refs/heads/main",
+              "description": null,
+              "audiences": [
+                "api://AzureADTokenExchange"
+              ],
+              "claimsMatchingExpression": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "refused",
+    "items": []
+  },
+  "refused": [
+    {
+      "call": "GET management.azure.com/subscriptions",
+      "on": "",
+      "code": "AuthorizationFailed",
+      "message": "The client (removed) with object id '(removed)' does not have authorization to perform action 'Microsoft.Resources/subscriptions/read' over scope '/'."
+    }
+  ],
+  "limits": []
+}

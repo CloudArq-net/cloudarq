@@ -23,8 +23,9 @@ var (
 		"StringEquals", "StringLike", "StringEqualsIgnoreCase", "StringNotEquals", "StringEqualsIfExists",
 		"ForAllValues:StringLike", "ForAnyValue:StringEquals", "Null", "ArnLike", "Bool",
 	}
-	// literalOperators compare the value as written; every other operator
-	// widens to Unknown, where the value does not matter.
+	// literalOperators compare the value as written. StringEqualsIgnoreCase
+	// compares it up to ASCII letter case on sub, and every other operator
+	// widens to Unknown: under neither does the value's casing matter.
 	literalOperators = []string{"StringEquals", "StringLike"}
 	genClaims        = []string{"sub", "aud", "repository_id", "environment"}
 	genPrincipals    = []string{
@@ -742,8 +743,9 @@ func TestKeyCaseInvarianceAndValueCaseSensitivity(t *testing.T) {
 				t.Fatalf("recasing %q under %s on %s left the grant unchanged: %s", c.values[j], c.operator, c.key, base[0].Admits)
 			}
 		case !literal || (s.effect == "Deny" && !base[0].Exact()):
-			// A widening operator ignores the value; a Deny that met any
-			// Unknown is not applied whatever the value.
+			// A widening operator ignores the value, StringEqualsIgnoreCase
+			// its casing; a Deny that met any Unknown is not applied
+			// whatever the value.
 			mustEqual++
 			if !same {
 				t.Fatalf("recasing %q under %s on %s changed the grant:\n%+v\n%+v", c.values[j], c.operator, c.key, coreOf(base[0]), coreOf(got[0]))

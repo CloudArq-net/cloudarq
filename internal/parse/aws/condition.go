@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -149,24 +150,132 @@ func enumerate(items []string) string {
 // effect is what the sentences are written for: a condition that passes
 // on an absent key restricts nothing in an Allow and denies more than it
 // reads in a Deny.
-func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string) (eval.AdmittedSet, []trust.Anomaly) {
-	term := p.identity()
+func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.AdmittedSet, []trust.Anomaly, []outcome) {
+	term, outcomes := b.read(p, effect, vocabulary, variables, src, run)
 	var caveats []eval.Caveat
 	var anomalies []trust.Anomaly
-	for _, c := range b.constraints {
-		o := c.evaluate(p, effect, vocabulary, variables, src)
-		if existing, ok := term[o.claim]; ok {
-			term[o.claim] = existing.Meet(o.set)
-		} else {
-			term[o.claim] = o.set
-		}
+	for _, o := range outcomes {
 		for _, a := range o.anomalies {
 			anomalies = append(anomalies, a)
 			caveats = append(caveats, eval.Caveat{Claim: o.claim, Reason: a.Message, Source: src})
 		}
 		anomalies = append(anomalies, o.notes...)
 	}
-	return withCaveats(eval.NewAdmittedSet(term), caveats), anomalies
+	return withCaveats(eval.NewAdmittedSet(term), caveats), anomalies, outcomes
+}
+
+// read evaluates each constraint for p and meets it with those before it
+// on its claim, in one Term starting from the principal's identity, and
+// gives the Term and each constraint's outcome in the block's order. Each
+// meet is paid for from run, the pairs the document's reading has left;
+// a constraint whose meet would cost more than is left is not read.
+func (b ConditionBlock) read(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.Term, []outcome) {
+	term := p.identity()
+	outcomes := make([]outcome, len(b.constraints))
+	for i, c := range b.constraints {
+		o := c.evaluate(p, effect, vocabulary, variables, src, run)
+		o.unread = len(o.anomalies) > 0
+		if existing, ok := term[o.claim]; ok {
+			if !run.pay(eval.Pairs(existing, o.set)) {
+				o.set = eval.Unknown(c.operator)
+				o.anomalies = append(o.anomalies, trust.Anomaly{Kind: trust.Unmodelled, Claim: o.claim, Construct: c.operator, Message: spellOperator(c.operator) + " on " + spellClaim(o.claim) + " is too large to read in time beside the other conditions on " + spellClaim(o.claim) + ", so " + spellClaim(o.claim) + " is read without it", Source: src})
+				o.unread = true
+			}
+			term[o.claim] = existing.Meet(o.set)
+			// Two constraints meet in Unknown only where whether a value
+			// one lists is among the values the other matches ignoring
+			// case rests on a folding AWS does not document.
+			if eval.IsUnknown(term[o.claim]) && !eval.IsUnknown(existing) && !eval.IsUnknown(o.set) {
+				o.anomalies = append(o.anomalies, trust.Anomaly{Kind: trust.Unmodelled, Claim: o.claim, Construct: "StringEqualsIgnoreCase", Message: "the conditions on " + spellClaim(o.claim) + " meet where " + eval.Reason(term[o.claim]), Source: src})
+			}
+		} else {
+			term[o.claim] = o.set
+		}
+		outcomes[i] = o
+	}
+	return term, outcomes
+}
+
+// documentBudget is the most pairs, as eval.Pairs counts them, that the
+// meets of one document's reading make together, over every statement,
+// principal and claim. A StringLike of patterns met with a
+// StringEqualsIgnoreCase of values on sub decides none of its pairs, and
+// each is a member of the claim's set that the answer renders, once for
+// every principal the statement names: the answer's time and memory grow
+// with the pairs, and a trust policy is input on a runner that reads it.
+// A constraint whose meet would take more than is left is not read, and
+// its claim keeps what the constraints before it say, an upper bound. It
+// is a count, not a clock, spent in the order the document is written,
+// so the answer is the same on every run and every machine.
+const documentBudget = 30_000
+
+// pass is one reading of a document: the pairs its meets have left to
+// spend, and the value lists it has read, each by the list as written
+// with what reads it (listKey), beside those of the reading it follows,
+// if any. A narrowing reads the policy again with one condition added,
+// and each list written as before is the set the first reading made of
+// it: valueSet is a function of what the key holds, so the set is the
+// same, and a list of 800 patterns costs as much to read as the rest of
+// the policy.
+type pass struct {
+	left         int
+	lists, prior map[string]listRead
+}
+
+// listRead is what valueSet gave for a list.
+type listRead struct {
+	set   eval.StringSet
+	facts []fact
+	notes []trust.Anomaly
+}
+
+// newPass is a reading of a document with all of its budget, following
+// the reading whose lists are prior, nil for none.
+func newPass(prior map[string]listRead) *pass {
+	return &pass{left: documentBudget, lists: map[string]listRead{}, prior: prior}
+}
+
+// pay takes pairs from the budget and reports whether they were there to
+// take; pairs that are not leave it as it was.
+func (r *pass) pay(pairs int) bool {
+	if pairs > r.left {
+		return false
+	}
+	r.left -= pairs
+	return true
+}
+
+// valueSet is c.valueSet, read once for each list this pass or the one it
+// follows read alike.
+func (r *pass) valueSet(c constraint, texts []string, claim trust.ClaimKey, like, ignoreCase bool, variables variableMode, src string) (eval.StringSet, []fact, []trust.Anomaly) {
+	key := listKey(c.operator, claim, like, ignoreCase, variables, src, texts)
+	if l, ok := r.lists[key]; ok {
+		return l.set, l.facts, l.notes
+	}
+	l, ok := r.prior[key]
+	if !ok {
+		l.set, l.facts, l.notes = c.valueSet(texts, claim, like, ignoreCase, variables, src)
+	}
+	r.lists[key] = l
+	return l.set, l.facts, l.notes
+}
+
+// listKey is everything valueSet reads, each part preceded by its length
+// so that no two differ only in where one part ends and the next begins.
+func listKey(operator string, claim trust.ClaimKey, like, ignoreCase bool, variables variableMode, src string, texts []string) string {
+	b := make([]byte, 0, 64+len(src)+len(operator)+len(claim))
+	part := func(s string) {
+		b = append(strconv.AppendInt(b, int64(len(s)), 10), ':')
+		b = append(b, s...)
+	}
+	part(operator)
+	part(string(claim))
+	part(strconv.FormatBool(like) + strconv.FormatBool(ignoreCase) + strconv.Itoa(int(variables)))
+	part(src)
+	for _, t := range texts {
+		part(t)
+	}
+	return string(b)
 }
 
 // outcome is one constraint evaluated for one principal. Every fact that
@@ -174,11 +283,16 @@ func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary Cla
 // the set Unknown; the facts are independent, so a vacuous operator on a
 // key that could not be placed is reported as both. Notes are facts that
 // change nothing about the set and are worth a sentence all the same.
+// unread is whether the constraint was not read: a fact kept it from
+// being evaluated, or its meet with those before it on its claim would
+// have cost more of the document's budget than was left. An anomaly of
+// the meet itself leaves it read.
 type outcome struct {
 	claim     trust.ClaimKey
 	set       eval.StringSet
 	anomalies []trust.Anomaly
 	notes     []trust.Anomaly
+	unread    bool
 }
 
 // keyScope is how a principal reads a condition key.
@@ -196,12 +310,12 @@ const (
 
 // identityKeys are the AWS principal keys that describe who the caller is,
 // lower-cased. Any other service key describes the request.
-var identityKeys = map[string]bool{
-	"aws:principalarn":      true,
-	"aws:principalaccount":  true,
-	"aws:principalorgid":    true,
-	"aws:principaltype":     true,
-	string(ExternalIDClaim): true,
+var identityKeys = []string{
+	"aws:principalarn",
+	"aws:principalaccount",
+	"aws:principalorgid",
+	"aws:principaltype",
+	string(ExternalIDClaim),
 }
 
 // ExternalIDClaim is the claim this parser files a condition on
@@ -233,7 +347,7 @@ func (p principal) scope(key string) (trust.ClaimKey, keyScope) {
 	case !strings.Contains(folded, ":"):
 		return trust.ClaimKey(folded), noPrefix
 	case IsServiceKey(trust.ClaimKey(folded)):
-		if p.awsIdentity() && identityKeys[folded] {
+		if p.awsIdentity() && slices.Contains(identityKeys, folded) {
 			return trust.ClaimKey(folded), identityClaim
 		}
 		return trust.ClaimKey(folded), requestContext
@@ -294,7 +408,7 @@ func MayName(key trust.ClaimKey, issuer trust.IssuerRef, claim trust.ClaimKey) b
 // the key is, and an operator this parser does not model is named even
 // when the key beside it has a story of its own. Any fact makes the claim
 // Unknown, with every fact as its reason.
-func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string) outcome {
+func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) outcome {
 	claim, scope := p.scope(c.key)
 	quotedKey := strconv.QuoteToASCII(c.key)
 	var facts []fact
@@ -329,6 +443,10 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	case noPrefix:
 		facts = append(facts, fact{string(claim), Malformed, c.key, "the condition key " + quotedKey + " has no provider prefix, so which request value it names is not known and the claim is not constrained"})
 	case requestContext:
+		if claim == samlRecipientKey {
+			facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + ` is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained`})
+			break
+		}
 		facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + " is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained"})
 	case unknownProvider:
 		facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + " is a claim of a provider this statement does not name; with every principal admitted, which provider populates it is not known, so the claim is not constrained"})
@@ -373,9 +491,9 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, c.nullMessage(on)})
 	case op.base == "StringNotEquals", op.base == "StringNotLike", op.base == "StringNotEqualsIgnoreCase":
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, complementSentence(on)})
-	case op.base == "StringEqualsIgnoreCase":
+	case op.base == "StringEqualsIgnoreCase" && claim != subjectClaim:
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, on + " matches the value in any casing, which this parser cannot express, so the claim is not constrained"})
-	case op.base != "StringEquals" && op.base != "StringLike":
+	case op.base != "StringEquals" && op.base != "StringLike" && op.base != "StringEqualsIgnoreCase":
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, "operator " + on + " is not modelled by this parser, so the claim is not constrained"})
 	}
 	// A request may carry several values for a key that may hold them, and a
@@ -406,7 +524,7 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	case modelled:
 		var valueFacts []fact
 		var valueNotes []trust.Anomaly
-		set, valueFacts, valueNotes = c.valueSet(texts, claim, op.base == "StringLike", variables, src)
+		set, valueFacts, valueNotes = run.valueSet(c, texts, claim, op.base == "StringLike", op.base == "StringEqualsIgnoreCase", variables, src)
 		facts = append(facts, valueFacts...)
 		notes = append(notes, valueNotes...)
 	}
@@ -437,6 +555,14 @@ func (c constraint) severalValues(values KeyReading, on string, issuer trust.Iss
 	}
 	return fact{"multi-valued claim", trust.Unmodelled, c.key, on + " has no set prefix, and a token of " + strconv.QuoteToASCII(string(issuer)) + " may carry several values in the claim AWS reads the condition key " + quotedKey + " from; how many of them AWS compares, and what an operator without a set prefix does on them, AWS does not document, so the claim is not constrained"}
 }
+
+// samlRecipientKey is the condition key saml:aud as this parser files it,
+// lower-cased. AWS fills it from the SAML assertion, not from the request
+// around it: "Except for saml:doc, all the values are derived from the
+// SAML assertion", and of this key, "The value for this key comes from the
+// SAML Recipient field in the assertion, not the Audience field."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html).
+const samlRecipientKey trust.ClaimKey = "saml:aud"
 
 // subjectClaim is the claim a web identity token names its subject by.
 const subjectClaim trust.ClaimKey = "sub"
@@ -477,15 +603,19 @@ type fact struct {
 	reason, kind, construct, message string
 }
 
-// valueSet is the set a StringEquals or StringLike lists: the union of its
-// values, or the facts that keep it from being one, and a note for every
-// value AWS reads as literal text where a variable may have been meant. A
+// valueSet is the set a StringEquals or StringLike lists, or a
+// StringEqualsIgnoreCase on sub, each value then in any ASCII letter
+// casing: the union of its values, or the facts that keep it from being
+// one, and a note for every value AWS reads as literal text where a
+// variable may have been meant. A value matched ignoring case that holds
+// a letter outside ASCII with case variants of its own keeps it from
+// being one, since AWS documents no folding for that letter. A
 // pattern that admits every string is a presence test, StringLike passing
 // only when the key is present; eval.Glob turns such a pattern into Any
 // and a Term drops an Any-valued claim, which would read "present, any
 // value" as "absent passes". Presence is not a set of values, so that
 // value is Unknown.
-func (c constraint) valueSet(texts []string, claim trust.ClaimKey, like bool, variables variableMode, src string) (eval.StringSet, []fact, []trust.Anomaly) {
+func (c constraint) valueSet(texts []string, claim trust.ClaimKey, like, ignoreCase bool, variables variableMode, src string) (eval.StringSet, []fact, []trust.Anomaly) {
 	sets := make([]eval.StringSet, 0, len(texts))
 	var notes []trust.Anomaly
 	for _, text := range texts {
@@ -496,9 +626,14 @@ func (c constraint) valueSet(texts []string, claim trust.ClaimKey, like bool, va
 		if reference, ok := variableReference(text); ok && variables == variablesLiteral {
 			notes = append(notes, trust.Anomaly{Kind: VariableIsLiteral, Claim: claim, Construct: reference, Message: "the value " + strconv.QuoteToASCII(text) + " on " + spellClaim(claim) + " holds " + strconv.QuoteToASCII(reference) + ", which is literal text because this document's Version does not resolve policy variables; if a variable was meant, the condition does not do what it looks like it does", Source: src})
 		}
-		if like {
+		switch {
+		case like:
 			sets = append(sets, eval.Glob(literal))
-		} else {
+		case ignoreCase && foldsBeyondASCII(literal):
+			return nil, []fact{{c.operator, trust.Unmodelled, c.operator, "the value " + strconv.QuoteToASCII(text) + " on " + spellClaim(claim) + " holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which values " + spellOperator(c.operator) + " matches is not known and the claim is not constrained"}}, notes
+		case ignoreCase:
+			sets = append(sets, eval.IgnoringCase(literal))
+		default:
 			sets = append(sets, eval.Exact(literal))
 		}
 	}
@@ -587,46 +722,22 @@ type Condition struct {
 	Values        []string
 }
 
-// Unread lists the conditions of the statement at index statement that the
-// grant projected from its principal w, for issuer, did not read: each key
-// under an operator against which the projection recorded a fact that kept
-// it from being evaluated, leaving its claim Unknown, whatever the grant's
-// terms then kept of that Unknown; and every key, where the statement or
-// the principal is one whose conditions are not read at all. A grant is
-// named by its statement and by the principal GrantsWritten gives beside
-// it, with its issuer, which tells the two faces of "*" apart. found is
-// false where the statement holds no principal so written with that
-// issuer, or more than one, as two principals whose strings were not read
-// may be, so that one is never guessed for the other.
-func (d Document) Unread(statement int, w Written, issuer trust.IssuerRef, vocabulary ClaimVocabulary) (unread []Condition, found bool) {
-	if statement < 0 || statement >= len(d.Statements) {
-		return nil, false
-	}
-	s := d.Statements[statement]
-	src := "statement[" + strconv.Itoa(statement) + "]"
-	var faces []principal
-	for _, p := range s.Principals.list {
-		if p.written() != w {
-			continue
-		}
-		for _, face := range p.faces(s.Actions, src+".Principal") {
-			if face.issuer == issuer {
-				faces = append(faces, face)
-			}
+// request is, for the face p of a statement's principal, the claims under
+// which this parser files each of the statement's condition keys that
+// describes the request rather than who makes it, the ones its note calls a
+// fact about the request: a service's key, beside a provider's token or an
+// AWS principal, except the keys that say who an AWS principal is. A claim
+// filed under the issuer's own prefix is the token's, whatever its name
+// holds, so the same text written alone and under the prefix are told
+// apart here, where the key is still whole.
+func (cs ConditionBlock) request(p principal) []trust.ClaimKey {
+	var out []trust.ClaimKey
+	for _, c := range cs.constraints {
+		if claim, scope := p.scope(c.key); scope == requestContext && !slices.Contains(out, claim) {
+			out = append(out, claim)
 		}
 	}
-	if len(faces) != 1 {
-		return nil, false
-	}
-	face := faces[0]
-	widened := len(s.findings.widenings)+len(face.findings.widenings) > 0
-	unread = []Condition{}
-	for _, c := range s.Conditions.constraints {
-		if widened || len(c.evaluate(face, s.Effect, vocabulary, d.variables, src+".Condition").anomalies) > 0 {
-			unread = append(unread, Condition{Operator: c.operator, Key: c.key, Values: valuesWritten(c.value)})
-		}
-	}
-	return unread, true
+	return out
 }
 
 // valuesWritten is what a condition lists, as Condition gives it.
@@ -724,13 +835,13 @@ type operator struct {
 // documentedOperators are the condition operators the operators page
 // lists. The suffix goes on any of them but Null, which the page says
 // takes none.
-var documentedOperators = map[string]bool{
-	"StringEquals": true, "StringNotEquals": true, "StringEqualsIgnoreCase": true, "StringNotEqualsIgnoreCase": true, "StringLike": true, "StringNotLike": true,
-	"NumericEquals": true, "NumericNotEquals": true, "NumericLessThan": true, "NumericLessThanEquals": true, "NumericGreaterThan": true, "NumericGreaterThanEquals": true,
-	"DateEquals": true, "DateNotEquals": true, "DateLessThan": true, "DateLessThanEquals": true, "DateGreaterThan": true, "DateGreaterThanEquals": true,
-	"Bool": true, "BinaryEquals": true, "IpAddress": true, "NotIpAddress": true,
-	"ArnEquals": true, "ArnLike": true, "ArnNotEquals": true, "ArnNotLike": true,
-	"Null": true,
+var documentedOperators = []string{
+	"StringEquals", "StringNotEquals", "StringEqualsIgnoreCase", "StringNotEqualsIgnoreCase", "StringLike", "StringNotLike",
+	"NumericEquals", "NumericNotEquals", "NumericLessThan", "NumericLessThanEquals", "NumericGreaterThan", "NumericGreaterThanEquals",
+	"DateEquals", "DateNotEquals", "DateLessThan", "DateLessThanEquals", "DateGreaterThan", "DateGreaterThanEquals",
+	"Bool", "BinaryEquals", "IpAddress", "NotIpAddress",
+	"ArnEquals", "ArnLike", "ArnNotEquals", "ArnNotLike",
+	"Null",
 }
 
 func parseOperator(text string) operator {
@@ -747,7 +858,7 @@ func parseOperator(text string) operator {
 		text = strings.TrimSuffix(text, "IfExists")
 	}
 	op.base = text
-	op.recognised = documentedOperators[text] && !(op.ifExists && text == "Null")
+	op.recognised = slices.Contains(documentedOperators, text) && !(op.ifExists && text == "Null")
 	op.negated = op.recognised && strings.Contains(text, "Not")
 	return op
 }

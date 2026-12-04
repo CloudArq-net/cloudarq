@@ -10,6 +10,7 @@ Only tokens whose subject begins repo:acme/ can assume this role.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
 Grants 1 and 2 refuse, so they are in no ring; the rings do not subtract them.
+github:acme: its name may pass to another owner.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 
 grant 1 of 3 · statement[1] "DenyEveryoneElse" · Deny · refused

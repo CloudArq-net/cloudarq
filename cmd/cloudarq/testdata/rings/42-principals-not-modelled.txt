@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 673 bytes · 29 lines · 3 statements
 sha256 faf57948ef327181a002206a847a7d72990323c7d7ccb5023755a57de2bb8db9
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone                unknown  grants 1, 2, 3  Anyone could assume this role: it trusts a principal whose kind is not read.
   Anyone on a platform  exact                    No grant is placed at a whole platform.

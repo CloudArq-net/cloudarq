@@ -333,6 +333,68 @@ func TestExactTracksCaveats(t *testing.T) {
 	}
 }
 
+// Two constraints that met in an Unknown neither was leave the set a bound,
+// and one caveat filed under their claim says so: each side was read whole,
+// and nothing else records that their Meet was not. A claim whose Meet is
+// decided, and an Unknown a side already was, add none.
+func TestMeetRecordsAClaimThatRestsOnFolding(t *testing.T) {
+	value := NewAdmittedSet(Term{"sub": Exact("ſet"), "aud": Exact("x")})
+	anyCase := NewAdmittedSet(Term{"sub": IgnoringCase("set"), "aud": IgnoringCase("X")})
+	want := Caveat{
+		Claim:  "sub",
+		Reason: `whether "\u017fet" is among anycase:"set" rests on how AWS folds a letter outside ASCII with case variants of its own, which no AWS page documents, so the claim is either that value or nothing`,
+		Source: "Meet",
+	}
+	for _, got := range []AdmittedSet{value.Meet(anyCase), anyCase.Meet(value)} {
+		if cs := got.Caveats(); len(cs) != 1 || cs[0] != want || !RestsOnFolding(cs[0]) {
+			t.Errorf("%s: caveats %v, want the one %v, read as resting on folding", got, cs, want)
+		}
+		if got.Exact() || got.IsEmpty() {
+			t.Errorf("%s: Exact() = %v, IsEmpty() = %v; want both false", got, got.Exact(), got.IsEmpty())
+		}
+	}
+	unread := NewAdmittedSet(Term{"sub": Unknown("r"), "aud": Exact("x")})
+	for _, got := range []AdmittedSet{unread.Meet(unread), unread.Meet(value), NewAdmittedSet(Term{"sub": Exact("set")}).Meet(anyCase)} {
+		if !got.Exact() {
+			t.Errorf("%s: caveats %v, want none", got, got.Caveats())
+		}
+	}
+}
+
+// A token is Inside where one Term certainly holds each of its claims,
+// Outside where every Term certainly refuses one, and Undecided where the
+// answer rests on a folding AWS does not document: a claim resting on it
+// beside one held certainly leaves the Term Undecided, one refused beside
+// it settles the Term, and a Term that holds settles the set whatever
+// another leaves open. A missing claim is held only by a constraint that
+// is top.
+func TestDecideATokenByItsTerms(t *testing.T) {
+	s := NewAdmittedSet(
+		Term{"sub": IgnoringCase("set"), "aud": Exact("x")},
+		Term{"sub": Exact("ſet"), "ref": Unknown("r"), "actor": Exact("me")},
+	)
+	for _, c := range []struct {
+		tok  token
+		want Membership
+	}{
+		{token{"sub": "SET", "aud": "x"}, Inside},
+		{token{"sub": "ſet", "aud": "x"}, Undecided},
+		{token{"sub": "ſet", "aud": "x", "actor": "me"}, Inside},
+		{token{"sub": "ſet", "actor": "me"}, Inside},
+		{token{"sub": "ſet", "aud": "y"}, Outside},
+		{token{"sub": "ſet"}, Outside},
+		{token{"aud": "x", "actor": "me"}, Outside},
+		{token{}, Outside},
+	} {
+		if got := s.Decide(c.tok); got != c.want {
+			t.Errorf("%s.Decide(%v) = %s, want %s", s, c.tok, membership(got), membership(c.want))
+		}
+	}
+	if got := Nothing().Decide(token{"sub": "set"}); got != Outside {
+		t.Errorf("a set of no Terms decides a token %s, want outside", membership(got))
+	}
+}
+
 func TestTermsIsADefensiveCopy(t *testing.T) {
 	input := Term{"sub": Exact("x")}
 	s := NewAdmittedSet(input)

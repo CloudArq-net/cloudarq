@@ -129,7 +129,7 @@ func Check(p Provider, parse Parser, documents map[string][]byte) []Failure {
 			failures = append(failures, Failure{c.Name, p, reasons})
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(documents)) {
+	for _, name := range eval.Sorted(maps.Keys(documents)) {
 		if !named[name] {
 			failures = append(failures, Failure{name, p, []string{"no case by this name; the document would be examined by nothing"}})
 		}
@@ -212,7 +212,7 @@ func (c Case) judge(p Provider, g Grant) []string {
 func undeclaredUnknowns(g Grant) []string {
 	var out []string
 	for _, term := range g.Admits.Terms() {
-		for _, k := range slices.Sorted(maps.Keys(term)) {
+		for _, k := range eval.Sorted(maps.Keys(term)) {
 			if eval.IsUnknown(term[k]) && !hasCaveat(g, k) {
 				out = append(out, string(k)+" is Unknown without a caveat: silence read as clean")
 			}
@@ -239,7 +239,7 @@ func Suite(parsers map[Provider]Parser, documents map[Provider]map[string][]byte
 		}
 		failures = append(failures, Check(p, parse, documents[p])...)
 	}
-	for _, p := range slices.Sorted(maps.Keys(parsers)) {
+	for _, p := range eval.Sorted(maps.Keys(parsers)) {
 		if !slices.Contains(Providers, p) {
 			failures = append(failures, Failure{Provider: p, Reasons: []string{"no triples are written for this provider; the parser would be examined by nothing"}})
 		}

@@ -9,7 +9,7 @@ import (
 )
 
 // The facts below stand in for the census, as internal/registry maps
-// census v0.2.0 into them, for a grant of a principal the parser modelled: every
+// the census into them, for a grant of a principal the parser modelled: every
 // value is one the census records with its vendor sentence, and
 // TestTheStandInIsTheCensus holds them to what internal/registry reads, so
 // that the corpus here and the answers the command prints rest on one
@@ -34,6 +34,7 @@ const (
 	aksIssuer        trust.IssuerRef = "https://eastus.oic.prod-aks.azure.com/" + aksTenantIDs
 	eksOtherRegion   trust.IssuerRef = "https://oidc.eks.eu-west-1.amazonaws.com/id/" + eksCluster
 	gkeIssuer        trust.IssuerRef = "https://container.googleapis.com/v1/projects/proj/locations/us-central1/clusters/c1"
+	hcpIssuer        trust.IssuerRef = "https://app.terraform.io"
 )
 
 // The tenants the census's Match names in the issuers above: an EKS
@@ -51,6 +52,12 @@ const (
 // "On GitHub.com, GitHub also adds an underscore and your enterprise's
 // shortcode to the end of each username."
 var githubOwnerCharacters = []CharRange{{'A', 'Z'}, {'a', 'z'}, {'0', '9'}, {'-', '-'}, {'_', '_'}}
+
+// githubRepositoryCharacters is letters, digits and the three characters
+// GitHub names: "The repository name must not exceed 100 characters, and
+// can only contain ASCII letters, digits, and the characters `.`, `-`, and
+// `_`."
+var githubRepositoryCharacters = []CharRange{{'A', 'Z'}, {'a', 'z'}, {'0', '9'}, {'.', '.'}, {'-', '-'}, {'_', '_'}}
 
 // githubFacts is GitHub Actions' entry, built afresh for every caller so
 // that a test that edits it edits nothing else. Census v0.2.0 records GitHub's
@@ -85,8 +92,40 @@ func githubFacts() Facts {
 				"actor", "actor_id", "job_workflow_ref", "job_workflow_sha", "enterprise", "workflow_ref", "environment", "ref", "event_name",
 				"runner_environment", "repository_visibility", "workflow", "head_ref", "base_ref", "repo_property_*", "aud", "issuer_scope",
 			},
-			NeverPin:        []string{"job_workflow_ref:", "repo_property_"},
-			OwnerCharacters: githubOwnerCharacters,
+			NeverPin:             []string{"job_workflow_ref:", "repo_property_"},
+			OwnerCharacters:      githubOwnerCharacters,
+			RepositoryCharacters: githubRepositoryCharacters,
+		},
+	}
+}
+
+// hcpOrganizationCharacters is the census's reading of "Organization names
+// can include numbers, letters, underscores (_), and hyphens (-).": that
+// the letters and numbers are ASCII is the census's reading, not
+// HashiCorp's words.
+var hcpOrganizationCharacters = []CharRange{{'A', 'Z'}, {'a', 'z'}, {'0', '9'}, {'-', '-'}, {'_', '_'}}
+
+// hcpTerraformFacts is HCP Terraform's entry, built afresh for every
+// caller. Its tokens name the organization performing the run, by a name
+// HashiCorp says "can be changed" and by an id it says nothing of passing
+// on. Both subject forms it documents, a workspace run's and a module test
+// run's, lead with organization: and the organization's name, which the
+// colon after it ends.
+func hcpTerraformFacts() Facts {
+	return Facts{
+		IssuerKind:        Shared,
+		AnonymousTokens:   No,
+		PrincipalModelled: true,
+		Tenancy: &Tenancy{
+			Claims: []TenancyClaim{
+				{Claim: "terraform_organization_name", Scope: ScopeOwner, Kind: KindName, Recyclable: Yes},
+				{Claim: "terraform_organization_id", Scope: ScopeOwner, Kind: KindID},
+			},
+			SubjectForms: []SubjectForm{
+				{Lead: "organization:", Scope: ScopeOwner, Parts: []Part{{KindName, ":"}}},
+				{Lead: "organization:", Scope: ScopeOwner, Parts: []Part{{KindName, ":"}}},
+			},
+			OwnerCharacters: hcpOrganizationCharacters,
 		},
 	}
 }
@@ -135,6 +174,7 @@ var standIn = []struct {
 		return perTenantFacts("ffffffff-eeee-dddd-cccc-bbbbbbbbbbb0", KindID, Unverified, MembershipUnverified)
 	}},
 	{enterpriseIssuer, func() Facts { return perTenantFacts("acme-ent", KindName, Yes, Controlled) }},
+	{hcpIssuer, hcpTerraformFacts},
 }
 
 // censusFacts is the stand-in's facts for issuer. An issuer it does not
@@ -161,6 +201,8 @@ func factsOf(t failer, g trust.Grant, d aws.Document) Facts {
 	facts := censusFacts(g.Issuer)
 	facts.Issuerless = s.IssuerlessPopulation()
 	facts.PrincipalModelled = s.ModelsPrincipalOf(g)
+	paths := aws.OrganisationPaths(s.Raw)
+	facts.Paths = &paths
 	return facts
 }
 
@@ -252,6 +294,7 @@ var awsKeys = map[trust.IssuerRef][]conditionKey{
 	bitbucketIssuer: defaultTabKeys,
 	entraPersonal:   defaultTabKeys,
 	entraWork:       defaultTabKeys,
+	hcpIssuer:       defaultTabKeys,
 }
 
 // standInKeys is whether AWS documents key for issuer's tokens, as the
@@ -272,9 +315,11 @@ func standInMultivalued(issuer trust.IssuerRef, key string) bool {
 // tokens may carry with several values, which
 // TestTheStandInReadsTheKeysAWSDocuments holds to the census: a Kubernetes
 // service account token "May be repeated to request a token valid for
-// multiple audiences", and a Bitbucket pipeline declares a list of them.
+// multiple audiences", a Bitbucket pipeline declares a list of them, and
+// an identity pool's signed-in user carries authenticated and the provider
+// in amr.
 var multiValuedClaims = map[trust.IssuerRef][]string{
-	eksIssuer: {"aud"}, eksOtherRegion: {"aud"}, aksIssuer: {"aud"}, gkeIssuer: {"aud"}, bitbucketIssuer: {"aud"},
+	eksIssuer: {"aud"}, eksOtherRegion: {"aud"}, aksIssuer: {"aud"}, gkeIssuer: {"aud"}, bitbucketIssuer: {"aud"}, cognitoIssuer: {"amr"},
 }
 
 // standInMultiValuedClaim is whether AWS reads key, for issuer's tokens,

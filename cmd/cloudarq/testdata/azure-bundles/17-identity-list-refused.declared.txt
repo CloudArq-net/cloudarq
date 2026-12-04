@@ -1,0 +1,46 @@
+"travel helper"  "a4000000-0000-4000-8000-0000000000a4"
+
+This application is an agentIdentityBlueprint, as Microsoft Graph's list of them names it, so whoever can sign in as it can also obtain tokens as each agentIdentity it created: Microsoft says the blueprint holds the credentials it acquires their tokens with, and that they hold none of their own.
+The agentIdentity objects it created in this tenant are not listed: the list of agentIdentity objects was not read whole, and the service principals' lines say why, once for every door.
+Through each agentIdentity, its agentUser account too, where one was created, since it authenticates only with a token issued to that agentIdentity; agentUser objects are not read.
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 463 bytes · 13 lines · 1 credential
+sha256 68083fdd54170d1e1b16400c42ed97d5721c0ae075bbbd8c0b412fdeee336f62
+
+Nothing outside your company can sign in as this blueprint through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact           No grant is placed with a named outsider.
+  Your pipelines        exact  grant 1  github:acme, declared as yours, can sign in as this blueprint through these credentials.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies that target this blueprint.
+owners declared  github:acme
+
+grant 1 of 1 · credential[0] "github-travel-production" · Allow · https://token.actions.githubusercontent.com · yours · exact
+This blueprint admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/travel:environment:production.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                     IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"               exactly this audience · line 8 audiences
+sub              "repo:acme/travel:environment:production"  exactly this subject · line 6 subject
+any other claim  any                                        unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/travel:environment:production"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-travel-production" · offset 14 · 437 bytes · lines 2-12 · issuer at line 5 issuer · sha256 314b021ffd3acb834ecfab59414b122d96f829e70f6d3314950abe7b362693d4
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.
+Whether any agentIdentity of this tenant was created from a blueprint this bundle holds as no application, no agentIdentityBlueprint and no vendor's service principal was not read: Microsoft Graph's list of agentIdentity objects was refused, as the collector was refused GET graph.microsoft.com/v1.0/servicePrincipals/microsoft.graph.agentIdentity with Authorization_RequestDenied, "Insufficient privileges to complete the operation."; whoever holds such a blueprint's credentials can also obtain tokens as each agentIdentity it created.

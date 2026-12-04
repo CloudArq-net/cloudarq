@@ -12,7 +12,7 @@ A named outsider can assume this role.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "PodWithTwoAudiences" · Allow · https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE · outsider · exact
-Who this statement admits is not known: StringEquals on aud has no set prefix, and a token of "https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE" may carry several values in the claim AWS reads the condition key "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud" from; how many of them AWS compares, and what an operator without a set prefix does on them, AWS does not document, so the claim is not constrained; StringLike on aud has no set prefix, and a token of "https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE" may carry several values in the claim AWS reads the condition key "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud" from; how many of them AWS compares, and what an operator without a set prefix does on them, AWS does not document, so the claim is not constrained.
+This role admits any token from oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE whose aud was not evaluated, so the set shown is an upper bound.
 The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN

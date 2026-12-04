@@ -1,0 +1,42 @@
+"deployer"  "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer"
+
+read as entra federated identity credentials · 670 bytes · 13 lines · 1 credential
+sha256 b9d8437f29b8eb6f2bde4ed6a5b17c727261ca8f550481715b7b8251d13ec72b
+
+Anyone on GitHub could sign in as this managed identity through these credentials; who else can is not known, since the credentials were read at api-version 2024-11-30 of Azure Resource Manager, which shows no flexible credential's claimsMatchingExpression and is not known to list every flexible credential.
+
+  Anyone            unknown           No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this managed identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · credential[0] "github-tags" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This managed identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 8 properties.audiences
+sub              ?("no subject constraint")    not evaluated · note 1
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show
+     caveat · sub · subject
+  2  same as note 1
+     anomaly · no-subject-constraint · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-tags" · offset 20 · 632 bytes · lines 2-12 · issuer at line 7 properties.issuer · sha256 9cbfed0cee831926c86ff3a9d7ebf1e8fa52e9ca71c7a8c0dcda0c66199984ea
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

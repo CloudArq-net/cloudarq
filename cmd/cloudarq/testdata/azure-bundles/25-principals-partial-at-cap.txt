@@ -1,0 +1,70 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 444 bytes · 13 lines · 1 credential
+sha256 5fc4799ff5ec0826b16e36cc5d63c5e764c44dc43d4d9bfcd885c5bc7200bce9
+
+A named outsider can sign in as this application through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can sign in as this application through these credentials and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-main" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This application admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"         exactly this audience · line 8 audiences
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 6 subject
+any other claim  any                                  unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/app:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-main" · offset 14 · 418 bytes · lines 2-12 · issuer at line 5 issuer · sha256 266659ada77abcac97d727baa56146ca48c647fd537acc01885b1006ef7e99b0
+
+"expense sync"  "5b000000-0000-4000-8000-0000000000f1"
+
+This service principal is of the application "expense sync" (appId 6b000000-0000-4000-8000-0000000000f1), registered in tenant fb000000-0000-4000-8000-0000000000f1; its verified publisher is "Fabrikam Ltd" (verifiedPublisherId 1234567).
+With no user present, it can act in this tenant with these application permissions: on "Microsoft Graph" (5e000000-0000-4000-8000-0000000000e1), Mail.Read.
+It holds no delegated scope granted for every user: Microsoft Graph lists no grant of it whose consentType is AllPrincipals.
+It holds no delegated scope granted user by user: Microsoft Graph lists no grant of it whose consentType is Principal.
+Not read: the Azure role assignments this service principal holds, the Microsoft Entra directory roles it holds and the groups it is a member of, each of which can give it more in this tenant; and the keyCredentials and passwordCredentials of the service principal itself, credentials held in this tenant, which are a door of their own and are not answered here.
+
+read from an entra bundle as a vendor's service principal · 819 bytes · 25 lines
+sha256 5dba1d8536a4a62899cb899473449323227e3ca8137609ad116868e122bb592f
+
+A named outsider, tenant fb000000-0000-4000-8000-0000000000f1, can sign in as this application through the credentials on its application object there; who in that tenant holds them is never readable from this one.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  Tenant fb000000-0000-4000-8000-0000000000f1, where this application is registered, can sign in as it through the credentials on its application object there, and cannot be declared as yours; who in that tenant holds them is never readable from this one.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · service principal of appId 6b000000-0000-4000-8000-0000000000f1 · Allow · outsider · exact
+This application admits whoever holds the credentials on its application object in tenant fb000000-0000-4000-8000-0000000000f1: who that is is never readable from this tenant.
+Who holds the credentials of an application is not computed here: no read of this tenant reaches them.
+
+notes
+  1  the credentials of this application are on its application object in tenant fb000000-0000-4000-8000-0000000000f1, which no read of this tenant reaches
+     caveat · appOwnerOrganizationId
+
+service principal of appId 6b000000-0000-4000-8000-0000000000f1 · offset 0 · 819 bytes · lines 1-25 · sha256 5dba1d8536a4a62899cb899473449323227e3ca8137609ad116868e122bb592f
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+The applications other organisations registered in this tenant are not known whole: Microsoft Graph's list of service principals was not read whole, as the collector says "GET graph.microsoft.com/v1.0/servicePrincipals was still paging after 9000 pages; Graph gives up to 100 service principals a page, and a tenant's default quota is 300,000 directory objects, so the collector stopped there"; the 1 vendor's service principal it gave is answered as a door.
+Of the service principals Microsoft Graph listed, 1 is of an application registered in Microsoft's services tenant and is counted, not answered one by one: Microsoft says "Microsoft first-party service principals are owned by the Microsoft Services tenant f8cdef31-a31e-4b4a-93e4-5f571e91255a", so each one's application, and the credentials on it, are Microsoft's; what each can do here, and any credential it holds in this tenant, were not read.
+Of the service principals Microsoft Graph listed, 1 more is counted by kind and not answered as vendors' doors: 1 of applications registered in this tenant, whose applications are this bundle's application doors, 0 of the type ManagedIdentity, 0 Legacy, 0 ServiceIdentity and 0 SocialIdp; any credential they hold in this tenant was not read.

@@ -1,0 +1,36 @@
+The project's list of service accounts was read whole and holds none, so no service account of it is a door here.
+
+"project"  "//cloudresourcemanager.googleapis.com/projects/acme-prod"
+
+read from a google cloud bundle as a project's bindings · 3526 bytes · 116 lines · 2 members
+sha256 a577f22cee31725338e053c5d916411135b2b2809d225974dafeda2b9dd805fc
+
+Anyone could hold a role on this project, and on everything in it, through workload identity federation; who else can is not known, since the providers of the pool projects/123456789012/locations/global/workloadIdentityPools/saml, which a member names and this bundle does not hold, were not read; a member counted outside federation, of the kind domain:, group: or serviceAccount:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone                unknown  grants 1, 2  Anyone could hold a role on this project, and on everything in it, through workload identity federation: a member names anyone, or a workload identity pool or a provider whose issuer was not read. Anyone with a Google account (allAuthenticatedUsers) could hold a role on this project, and on everything in it, outside workload identity federation.
+  Anyone on a platform  exact                 No grant is placed at a whole platform.
+  A named outsider      exact                 No grant is placed with a named outsider.
+  Your pipelines        exact                 No grant is confined to owners declared as yours.
+  Your people           exact                 No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can hold a role on this project, and on everything in it, through workload identity federation, and the answer reads none of them as narrowing it: whether a pool a member names is disabled or deleted, deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, a role on this project, and on everything in it, is held by 1 domain: member (domain:acme.example), 2 group: members, 1 principalSet:// member, 1 serviceAccount: member (serviceAccount:ci@other-project.iam.gserviceaccount.com) and 2 user: members, and 1 deleted:user: member, which is deleted, holds none while it is; the rings place none of them.
+
+grant 1 of 2 · member[0] "allAuthenticatedUsers" · Allow · anyone · unknown
+This member is allAuthenticatedUsers, which names anyone, so it is read as admitting every identity.
+Exact means the set is known exactly, not that it is small: no construct went unevaluated.
+
+member[0] "allAuthenticatedUsers" · offset 1321 · 23 bytes · line 54 · bound to roles/viewer on projects/acme-prod · sha256 7c3013ba3f5df22d60a0ca0c6fb5e0092599284fe74869915099a7061c36dbbf
+
+grant 2 of 2 · member[1] "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com" · Allow · anyone · unknown
+Who this member admits is not known: the member principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com names the pool projects/123456789012/locations/global/workloadIdentityPools/saml, which this bundle does not hold; what the pool admits is not stated and the grant is read as admitting everything.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+notes
+  1  the member principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com names the pool projects/123456789012/locations/global/workloadIdentityPools/saml, which this bundle does not hold; what the pool admits is not stated and the grant is read as admitting everything
+     caveat · policy.policy.bindings[2].members[0]
+  2  same as note 1
+     anomaly · unbound-member · principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com · policy.policy.bindings[2].members[0]
+
+member[1] "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com" · offset 1465 · 123 bytes · line 60 · bound to roles/iam.workloadIdentityUser on projects/acme-prod · sha256 b89323f54bd8e8c46921684d1d379e0d8d7f5cdfd418224de65613529a06d857

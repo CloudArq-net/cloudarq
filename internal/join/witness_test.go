@@ -143,6 +143,8 @@ func TestReadShape(t *testing.T) {
 		{`"with \"quotes\", a | and an & like:"`, shape{kind: exactValue, text: `with "quotes", a | and an & like:`}},
 		{`"\u00e9\x1b"`, shape{kind: exactValue, text: "é\x1b"}},
 		{`like:"repo:acme/*"`, shape{kind: globPattern, text: "repo:acme/*"}},
+		{`anycase:"repo:acme/infra"`, shape{kind: foldedValue, text: "repo:acme/infra"}},
+		{`(like:"REPO:*" & anycase:"repo:acme")`, shape{kind: allOf, members: []shape{{kind: globPattern, text: "REPO:*"}, {kind: foldedValue, text: "repo:acme"}}}},
 		{`(like:"*b" & like:"a*")`, shape{kind: allOf, members: []shape{{kind: globPattern, text: "*b"}, {kind: globPattern, text: "a*"}}}},
 		{`("a" | like:"b*")`, shape{kind: anyOf, members: []shape{{kind: exactValue, text: "a"}, {kind: globPattern, text: "b*"}}}},
 		{`("z" | (like:"*b" & like:"a*") | like:"c*")`, shape{kind: anyOf, members: []shape{
@@ -174,6 +176,9 @@ func TestReadShapeRefusesWhatEvalNeverRenders(t *testing.T) {
 		`(like:"a*")`,
 		`("a" | like:"b*" & like:"c*")`,
 		`("a" & "b")`,
+		`anycase:`,
+		`anycase:x`,
+		`("a" & anycase:"b")`,
 		`("a" | like:"b*"`,
 		`("a" | *)`,
 		`(`,
@@ -208,11 +213,27 @@ func TestShapeWitness(t *testing.T) {
 		{disjoint, "", false},
 		{shape{kind: anyOf, members: []shape{disjoint, {kind: exactValue, text: "z"}}}, "z", true},
 		{shape{kind: anyOf, members: []shape{disjoint, disjoint}}, "", false},
+		{shape{kind: foldedValue, text: "a*b"}, "a*b", true},
+		{shape{kind: allOf, members: []shape{{kind: globPattern, text: "REPO:*"}, {kind: foldedValue, text: "repo:acme"}}}, "REPO:acme", true},
+		{shape{kind: allOf, members: []shape{{kind: globPattern, text: "a*"}, {kind: foldedValue, text: "a*b"}}}, "a*b", true},
+		{shape{kind: allOf, members: []shape{{kind: globPattern, text: "b*"}, {kind: foldedValue, text: "a"}}}, "", false},
 	}
 	for _, c := range cases {
 		if got, found := c.shape.witness(); got != c.want || found != c.found {
 			t.Errorf("witness of %s = (%q, %v), want (%q, %v)", c.shape.describe(), got, found, c.want, c.found)
 		}
+	}
+}
+
+// TestAValueInAnyCaseIsWitnessedAsTheGlobSpellsIt: eval keeps a value
+// matched ignoring case in lower case, and a glob beside it in an
+// intersection compares exactly, so the walk takes each rune the glob
+// fixes as the glob writes it; the witness is one the set itself admits.
+func TestAValueInAnyCaseIsWitnessedAsTheGlobSpellsIt(t *testing.T) {
+	s := eval.Glob("REPO:*").Meet(eval.IgnoringCase("Repo:ACME/infra"))
+	w, ok := readShape(s.String()).witness()
+	if !ok || w != "REPO:acme/infra" || !s.Contains(w) {
+		t.Errorf("witness of %s = (%q, %v), contained %v; want REPO:acme/infra", s, w, ok, s.Contains(w))
 	}
 }
 
@@ -346,5 +367,25 @@ func TestWitnessOfAsksBothSides(t *testing.T) {
 	}
 	if w := witnessOf(pinned, pinned, everything); w == nil || w["sub"] != "repo:acme/infra:ref:refs/heads/main" {
 		t.Fatalf("witness %v, want the pinned subject", w)
+	}
+}
+
+// TestWitnessOfAsksEachSideForACertainAnswer: a side that may admit an
+// identity only where a letter outside ASCII with case variants of its own
+// folds in a way AWS does not document does not keep the promise, so no
+// witness is named. A value in any case that the identity spells in ASCII
+// letters keeps it. The overlap here is again wider than the sides yield.
+func TestWitnessOfAsksEachSideForACertainAnswer(t *testing.T) {
+	folding := eval.NewAdmittedSet(eval.Term{"sub": eval.Exact("repo:acme/infra:ref:refs/heads/mé")})
+	anyCase := eval.NewAdmittedSet(eval.Term{"sub": eval.IgnoringCase("repo:acme/infra:ref:refs/heads/main")})
+	if w := witnessOf(folding, anyCase, folding); w != nil {
+		t.Errorf("a witness %v the first side admits only on a folding AWS does not document", w)
+	}
+	if w := witnessOf(folding, folding, anyCase); w != nil {
+		t.Errorf("a witness %v the second side admits only on a folding AWS does not document", w)
+	}
+	capitals := eval.NewAdmittedSet(eval.Term{"sub": eval.Exact("repo:acme/infra:ref:refs/heads/MAIN")})
+	if w := witnessOf(capitals, anyCase, capitals); w == nil || w["sub"] != "repo:acme/infra:ref:refs/heads/MAIN" {
+		t.Errorf("witness %v, want the subject the value in any case holds", w)
 	}
 }

@@ -16,13 +16,16 @@ of the licences that require it follow the list.
    Licence: Unicode License v3, reproduced below and in
    internal/parse/casefold/testdata/license.txt.
 
-2. Azure REST API specifications: one example response
+2. Azure REST API specifications: two example responses
 
    testdata/credentials/28-managed-identity-resource.json is the body of
    the 200 response in
-   specification/msi/resource-manager/Microsoft.ManagedIdentity/ManagedIdentity/stable/2023-01-31/examples/FederatedIdentityCredentialGet.json
-   in https://github.com/Azure/azure-rest-api-specs (last changed there in
-   commit 37886acc4980d7ac8753fafe90619cae296eb477).
+   specification/msi/resource-manager/Microsoft.ManagedIdentity/ManagedIdentity/stable/2023-01-31/examples/FederatedIdentityCredentialGet.json,
+   and testdata/credentials/33-managed-identity-flexible-resource.json the
+   body of the 200 response in
+   specification/msi/resource-manager/Microsoft.ManagedIdentity/ManagedIdentity/preview/2025-01-31-preview/examples/FlexibleFederatedIdentityCredentialGet.json,
+   both in https://github.com/Azure/azure-rest-api-specs (each last changed
+   there in commit 37886acc4980d7ac8753fafe90619cae296eb477).
 
    Licence: MIT License, Copyright (c) 2017 Microsoft, reproduced below.
 
@@ -141,7 +144,8 @@ authorization of the copyright holder.
 
 ------------------------------------------------------------------------
 MIT License
-(testdata/credentials/28-managed-identity-resource.json)
+(testdata/credentials/28-managed-identity-resource.json and
+testdata/credentials/33-managed-identity-flexible-resource.json)
 ------------------------------------------------------------------------
 
 The MIT License (MIT)

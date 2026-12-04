@@ -1,0 +1,46 @@
+read as entra federated identity credentials · 517 bytes · 14 lines · 1 credential
+sha256 d0c4e1f1b4c71408a82fdc9334382b87425fd12e02c850334b356b166ba53684
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme and repository 456789 can sign in as this workload identity through these credentials; the repository cannot be declared.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-both" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_id is 456789 and whose sub matches repo:acme/*, or whose aud is api://AzureADTokenExchange and whose sub is repo:acme/infra:ref:refs/heads/main, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+term 1 of 2
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+repository_id    "456789"                      exactly this value · line 10 claimsMatchingExpression.value
+sub              like:"repo:acme/*"            any subject beginning repo:acme/ · line 5 subject, line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+term 2 of 2
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 6 audiences
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 5 subject, line 10 claimsMatchingExpression.value
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+notes
+  1  subject and claimsMatchingExpression are both set; Microsoft says they are mutually exclusive, so the credential is read as admitting what either alone would
+     caveat · sub · subject
+  2  same as note 1
+     anomaly · subject-and-expression · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant; the set is an upper bound, so the token is admitted by the bound, not proven admitted by the credential.
+
+credential[0] "github-infra-both" · offset 0 · 516 bytes · lines 1-14 · issuer at line 4 issuer · sha256 325439377cb5df857c9de28292bce084dc26c81561b726eceab07fdb67e2723d

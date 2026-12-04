@@ -25,6 +25,26 @@ type tenancyCase struct {
 	names bool
 }
 
+// TestScopeNamedByATenancyClaim: an organisation claim's value names an
+// organisation, and every other tenancy claim's an account.
+func TestScopeNamedByATenancyClaim(t *testing.T) {
+	want := map[trust.ClaimKey]TenantScope{accountClaim: AccountScope, arnClaim: AccountScope, orgClaim: OrganisationScope}
+	claims := TenancyClaims()
+	if len(claims) != len(want) {
+		t.Fatalf("TenancyClaims() = %v, %d of them; want %d", claims, len(claims), len(want))
+	}
+	for _, claim := range claims {
+		scope, listed := want[claim]
+		if !listed {
+			t.Errorf("TenancyClaims() holds %s, which names no scope here", claim)
+			continue
+		}
+		if got := ScopeNamedBy(claim); got != scope {
+			t.Errorf("ScopeNamedBy(%s) = %q, want %q", claim, got, scope)
+		}
+	}
+}
+
 func checkTenancy(t *testing.T, name string, read func(trust.ClaimKey, string) (Tenant, bool), cases []tenancyCase) {
 	t.Helper()
 	for _, c := range cases {
@@ -207,8 +227,15 @@ func TestTenancyClaimsPartitionTheIdentityKeys(t *testing.T) {
 		}
 		recorded[string(c)] = true
 	}
-	if !maps.Equal(recorded, identityKeys) {
-		t.Errorf("recorded %v; the parser reads %v as claims of %s", slices.Sorted(maps.Keys(recorded)), slices.Sorted(maps.Keys(identityKeys)), AWSPrincipalIssuer)
+	read := map[string]bool{}
+	for _, k := range identityKeys {
+		if read[k] {
+			t.Errorf("the parser lists %s twice as a claim of %s", k, AWSPrincipalIssuer)
+		}
+		read[k] = true
+	}
+	if !maps.Equal(recorded, read) {
+		t.Errorf("recorded %v; the parser reads %v as claims of %s", slices.Sorted(maps.Keys(recorded)), slices.Sorted(maps.Keys(read)), AWSPrincipalIssuer)
 	}
 	for _, c := range notTenancy {
 		if _, names := TenantOfValue(c, "111122223333"); names {
@@ -384,4 +411,247 @@ func TestTenancyNamesOnlyTheMintedAccount(t *testing.T) {
 		t.Fatalf("pinned=%d open=%d; both must be positive", pinned, open)
 	}
 	t.Logf("pinned=%d open=%d", pinned, open)
+}
+
+// pathsStatement is a statement of an AWS principal whose Condition is
+// condition, as its grant's Source carries it.
+func pathsStatement(condition string) []byte {
+	return []byte(`{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}`)
+}
+
+// orgPaths is a condition on aws:PrincipalOrgPaths under operator, the
+// values written as a JSON list.
+func orgPaths(operator string, values ...string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = `"` + v + `"`
+	}
+	return `"` + operator + `":{"aws:PrincipalOrgPaths":[` + strings.Join(quoted, ",") + `]}`
+}
+
+// TestOrganisationPathsPinTheOrganisationTheyRunThrough: AWS, on the global
+// condition keys page
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html),
+// read 25 November 2026, says of aws:PrincipalOrgPaths: "Value type –
+// Multivalued"; "This key is included in the request context only if the
+// principal is a member of an organization. Anonymous requests do not
+// include this key."; "When you use multiple values with the ForAnyValue
+// condition operator, the principal's path must match one of the paths
+// listed in the policy."; "Organization IDs are globally unique but OU IDs
+// and root IDs are unique only within an organization."; and of
+// "o-a1b2c3d4e5/*" that it "allows access for every principal in the
+// o-a1b2c3d4e5 organization, regardless of their parent OU."
+//
+// So ForAnyValue:StringEquals and ForAnyValue:StringLike, which fail on a
+// principal of no organisation, hold every caller to the organisations
+// their values run through, o-<id>/ with a valid id, where every value
+// does; a pattern whose literal prefix stops inside the id may name an
+// organisation whose id starts so and settles none; and a * in the id's
+// place, a path that does not start with o-, ForAllValues, which holds
+// where the key is absent, an IfExists, a negated operator, and an
+// operator with no set prefix pin nothing. The term the grant carries is
+// not this reading's to change: the key stays unread there.
+func TestOrganisationPathsPinTheOrganisationTheyRunThrough(t *testing.T) {
+	const org, other = "o-a1b2c3d4e5", "o-f6g7h8i9j0"
+	for _, c := range []struct {
+		name      string
+		condition string
+		pins      [][]Tenant
+		starts    []string
+	}{
+		{"every principal in the organisation", orgPaths("ForAnyValue:StringLike", org+"/*"), [][]Tenant{{organisation(org)}}, nil},
+		{"one path, exactly", orgPaths("ForAnyValue:StringEquals", org+"/r-ab12/ou-ab12-11111111/"), [][]Tenant{{organisation(org)}}, nil},
+		{"two roots of one organisation", orgPaths("ForAnyValue:StringLike", org+"/r-ab12/*", org+"/r-cd34/*"), [][]Tenant{{organisation(org)}}, nil},
+		{"two organisations", orgPaths("ForAnyValue:StringLike", org+"/*", other+"/*"), [][]Tenant{{organisation(org), organisation(other)}}, nil},
+		{"a ? past the id", orgPaths("ForAnyValue:StringLike", org+"/r-ab1?/*"), [][]Tenant{{organisation(org)}}, nil},
+		{"a prefix stopping inside the id", orgPaths("ForAnyValue:StringLike", "o-a1b2*"), nil, []string{"o-a1b2"}},
+		{"a * inside the id under StringEquals", orgPaths("ForAnyValue:StringEquals", "o-a1b2*"), nil, []string{"o-a1b2"}},
+		{"a prefix stopping at the id's end", orgPaths("ForAnyValue:StringLike", org+"*"), nil, []string{org}},
+		{"a ? inside the id", orgPaths("ForAnyValue:StringLike", "o-a1b2c3d4e?/*"), nil, []string{"o-a1b2c3d4e"}},
+		{"a prefix inside the id beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*", "o-f6g7*"), nil, []string{"o-f6g7"}},
+		{"a * in the id's place", orgPaths("ForAnyValue:StringLike", "o-*/r-ab12/*"), nil, nil},
+		{"a root id, unique only within an organisation", orgPaths("ForAnyValue:StringLike", "r-ab12/*"), nil, nil},
+		{"a wildcard", orgPaths("ForAnyValue:StringLike", "*"), nil, nil},
+		{"an id that is no organisation id", orgPaths("ForAnyValue:StringLike", "o-A1B2C3D4E5/*"), nil, nil},
+		{"a prefix that no organisation id can run on", orgPaths("ForAnyValue:StringLike", "o-A1*"), nil, nil},
+		{"an id with no path after it", orgPaths("ForAnyValue:StringEquals", org), nil, nil},
+		{"a policy variable", orgPaths("ForAnyValue:StringLike", "${aws:PrincipalTag/org}/*"), nil, nil},
+		{"a policy variable inside the id", orgPaths("ForAnyValue:StringLike", "o-a1b2${aws:PrincipalTag/x}/*"), nil, []string{"o-a1b2"}},
+		{"ForAllValues", orgPaths("ForAllValues:StringLike", org+"/*"), nil, nil},
+		{"IfExists", orgPaths("ForAnyValue:StringLikeIfExists", org+"/*"), nil, nil},
+		{"negated", orgPaths("ForAnyValue:StringNotLike", org+"/*"), nil, nil},
+		{"no set prefix", orgPaths("StringLike", org+"/*"), nil, nil},
+		{"another key", `"ForAnyValue:StringLike":{"aws:PrincipalOrgID":["` + org + `/*"]}`, nil, nil},
+		{"the key in another case", `"ForAnyValue:StringLike":{"AWS:principalorgpaths":["` + org + `/*"]}`, [][]Tenant{{organisation(org)}}, nil},
+		{"a value that is not a string", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":[7]}`, nil, nil},
+		{"no values", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":[]}`, nil, nil},
+		{"the key written twice", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":["` + org + `/*"],"aws:principalorgpaths":["` + org + `/*"]}`, nil, nil},
+		{"two conditions", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAnyValue:StringEquals", other+"/r-ab12/"), [][]Tenant{{organisation(org)}, {organisation(other)}}, nil},
+	} {
+		got := OrganisationPaths(pathsStatement(c.condition))
+		if !slices.EqualFunc(got.Pins, c.pins, slices.Equal) || !slices.Equal(got.Starts, c.starts) {
+			t.Errorf("%s: read %+v, want pins %v and starts %v", c.name, got, c.pins, c.starts)
+		}
+	}
+
+	// A whole path beside a value that settles none, a prefix or a path
+	// that names no organisation, may name the organisation it runs
+	// through, and requires none: it is named, and pins nothing. Where
+	// every value runs through an organisation, or none does, none is.
+	for _, c := range []struct {
+		name      string
+		condition string
+		names     []string
+	}{
+		{"a whole path beside a prefix", orgPaths("ForAnyValue:StringLike", other+"/*", "o-a1b2*"), []string{other}},
+		{"a whole path beside a root id", orgPaths("ForAnyValue:StringLike", org+"/*", "r-ab12/*"), []string{org}},
+		{"two whole paths beside a prefix", orgPaths("ForAnyValue:StringLike", org+"/*", other+"/r-ab12/*", "o-zz*"), []string{org, other}},
+		{"every value through an organisation", orgPaths("ForAnyValue:StringLike", org+"/*", other+"/*"), nil},
+		{"a prefix alone", orgPaths("ForAnyValue:StringLike", "o-a1b2*"), nil},
+		// StringEquals takes a * or a ? as itself, and no path AWS writes
+		// holds one, so such a value settles nothing: it is read as
+		// StringLike reads it, for what it may name
+		{"a * under StringEquals", orgPaths("ForAnyValue:StringEquals", org+"/*"), []string{org}},
+		{"a ? under StringEquals", orgPaths("ForAnyValue:StringEquals", org+"/r-ab1?/"), []string{org}},
+		{"a * under StringEquals beside a whole path", orgPaths("ForAnyValue:StringEquals", org+"/*", other+"/r-ab12/"), []string{org, other}},
+	} {
+		got := OrganisationPaths(pathsStatement(c.condition))
+		if !slices.Equal(got.Names, c.names) || len(c.names) > 0 && got.Pins != nil {
+			t.Errorf("%s: read %+v, want names %v and no pin", c.name, got, c.names)
+		}
+	}
+
+	// A form that pins nothing, ForAllValues, no set prefix or an
+	// IfExists, says nothing standing without a pin: ForAllValues holds
+	// where the key is absent, and so may the others. Beside a pin the key
+	// is present, so such a condition restricts there, and names the
+	// organisations its values run through whole, and the starts of an id
+	// they leave open, as a condition that settles none does; a negated
+	// one names none.
+	for _, c := range []struct {
+		name      string
+		condition string
+		pins      [][]Tenant
+		names     []string
+		starts    []string
+	}{
+		{"ForAllValues beside a pin", orgPaths("ForAnyValue:StringLike", "o-aaaaaaaaaa/*") + "," + orgPaths("ForAllValues:StringLike", "o-bbbbbbbbbb/*"), [][]Tenant{{organisation("o-aaaaaaaaaa")}}, []string{"o-bbbbbbbbbb"}, nil},
+		{"no set prefix beside a pin", orgPaths("ForAnyValue:StringLike", "o-aaaaaaaaaa/*") + "," + orgPaths("StringLike", "o-bbbbbbbbbb/*"), [][]Tenant{{organisation("o-aaaaaaaaaa")}}, []string{"o-bbbbbbbbbb"}, nil},
+		{"an IfExists beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAnyValue:StringEqualsIfExists", other+"/r-ab12/"), [][]Tenant{{organisation(org)}}, []string{other}, nil},
+		{"ForAllValues with a prefix beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAllValues:StringLike", "o-f6g7*"), [][]Tenant{{organisation(org)}}, nil, []string{"o-f6g7"}},
+		{"a negated form beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAllValues:StringNotLike", other+"/*"), [][]Tenant{{organisation(org)}}, nil, nil},
+		{"ForAllValues alone", orgPaths("ForAllValues:StringLike", other+"/*"), nil, nil, nil},
+		{"no set prefix alone", orgPaths("StringLike", other+"/*"), nil, nil, nil},
+		{"ForAllValues beside a prefix", orgPaths("ForAnyValue:StringLike", "o-a1b2*") + "," + orgPaths("ForAllValues:StringLike", other+"/*"), nil, nil, []string{"o-a1b2"}},
+	} {
+		got := OrganisationPaths(pathsStatement(c.condition))
+		if !slices.EqualFunc(got.Pins, c.pins, slices.Equal) || !slices.Equal(got.Names, c.names) || !slices.Equal(got.Starts, c.starts) || !got.Unsettled {
+			t.Errorf("%s: read %+v, want pins %v, names %v, starts %v, unsettled", c.name, got, c.pins, c.names, c.starts)
+		}
+	}
+
+	// A condition on the key that is not read, or that requires no
+	// organisation, leaves the reading unsettled, beside a pin or alone:
+	// it may narrow who is admitted, name another organisation, or match
+	// nothing. A condition on another key, or one that pins, does not.
+	for _, c := range []struct {
+		name      string
+		condition string
+		unsettled bool
+	}{
+		{"one pin", orgPaths("ForAnyValue:StringLike", org+"/*"), false},
+		{"two pins", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAnyValue:StringEquals", other+"/r-ab12/"), false},
+		{"a pin beside another key", orgPaths("ForAnyValue:StringLike", org+"/*") + `,"StringEquals":{"aws:PrincipalAccount":"111122223333"}`, false},
+		{"ForAllValues beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAllValues:StringLike", other+"/*"), true},
+		{"no set prefix beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("StringLike", other+"/*"), true},
+		{"a root id beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAnyValue:StringEquals", "r-ab12/ou-x/"), true},
+		{"a * in the id's place beside a pin", orgPaths("ForAnyValue:StringLike", org+"/*") + "," + orgPaths("ForAnyValue:StringEquals", "*/r-ab12/"), true},
+		{"a prefix inside the id", orgPaths("ForAnyValue:StringLike", "o-a1b2*"), true},
+		{"the key written twice", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":["` + org + `/*"],"aws:principalorgpaths":["` + org + `/*"]}`, true},
+	} {
+		if got := OrganisationPaths(pathsStatement(c.condition)); got.Unsettled != c.unsettled {
+			t.Errorf("%s: read %+v, want unsettled %v", c.name, got, c.unsettled)
+		}
+	}
+
+	// A statement whose Condition a decoder may drop, or that is not one,
+	// pins nothing.
+	for name, statement := range map[string]string{
+		"a Condition written twice": `{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Condition":{` + orgPaths("ForAnyValue:StringLike", org+"/*") + `},"Condition":{}}`,
+		"a member not modelled":     `{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Resource":"*","Condition":{` + orgPaths("ForAnyValue:StringLike", org+"/*") + `}}`,
+		"not JSON":                  `{"Condition":`,
+		"no statement at all":       ``,
+	} {
+		if got := OrganisationPaths([]byte(statement)); got.Pins != nil || got.Starts != nil {
+			t.Errorf("%s: read %+v, want nothing", name, got)
+		}
+	}
+
+	// The grant's set does not move: the key stays unread in its term.
+	d, err := ParseTrustPolicy([]byte(`{"Version":"2012-10-17","Statement":[` + string(pathsStatement(orgPaths("ForAnyValue:StringLike", org+"/*"))) + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range d.Grants(trust.TargetRef{Kind: "role"}, nil) {
+		if g.Issuer != AWSPrincipalIssuer {
+			continue
+		}
+		// an Unknown alone in its term is top, so the term may not hold the
+		// key at all; the caveat on it says it was not read
+		set, held := g.Admits.Terms()[0][OrgPathsClaim]
+		unread := slices.ContainsFunc(g.Admits.Caveats(), func(cv eval.Caveat) bool { return cv.Claim == OrgPathsClaim })
+		if !unread || held && set.String() == eval.Exact(org+"/*").String() {
+			t.Errorf("the grant reads aws:PrincipalOrgPaths as %v (held %v), a caveat on it %v; want it unread", set, held, unread)
+		}
+	}
+}
+
+// TestOrganisationPathsNameOnlyTheOrganisationsTheyRunThrough is the
+// soundness oracle at this seam: paths are minted for principals in
+// organisations one character apart, and every path a condition admits
+// that the reading pins starts with the id of an organisation of the pin.
+// The organisation is known because the test minted the path.
+func TestOrganisationPathsNameOnlyTheOrganisationsTheyRunThrough(t *testing.T) {
+	orgs := []string{"o-a1b2c3d4e5", "o-a1b2c3d4e6", "o-a1b2c3d4e5x", "o-f6g7h8i9j0"}
+	paths := []string{"/r-ab12/", "/r-ab12/ou-ab12-11111111/", "/r-cd34/ou-cd34-22222222/"}
+	pinned, admitted := 0, 0
+	rapid.Check(t, func(t *rapid.T) {
+		operator := rapid.SampledFrom([]string{"ForAnyValue:StringLike", "ForAnyValue:StringEquals"}).Draw(t, "operator")
+		values := rapid.SliceOfN(rapid.Custom(func(t *rapid.T) string {
+			v := rapid.SampledFrom(orgs).Draw(t, "org") + rapid.SampledFrom(paths).Draw(t, "path")
+			cut := rapid.IntRange(0, len(v)).Draw(t, "cut")
+			return v[:cut] + rapid.SampledFrom([]string{"", "*", "?", "*/", "?/*"}).Draw(t, "wildcard")
+		}), 1, 3).Draw(t, "values")
+		got := OrganisationPaths(pathsStatement(orgPaths(operator, values...)))
+		if len(got.Pins) == 0 {
+			return
+		}
+		pinned++
+		for _, org := range orgs {
+			for _, rest := range paths {
+				path := org + rest
+				if !slices.ContainsFunc(values, func(v string) bool { return pathMatches(operator, v, path) }) {
+					continue
+				}
+				admitted++
+				if !slices.Contains(got.Pins[0], organisation(org)) {
+					t.Fatalf("%s %q pins %v, and admits %q", operator, values, got.Pins, path)
+				}
+			}
+		}
+	})
+	if pinned == 0 || admitted == 0 {
+		t.Fatalf("pinned=%d admitted=%d; both must be positive", pinned, admitted)
+	}
+}
+
+// pathMatches is AWS's comparison of one path with one value, as the test
+// states it: equal under StringEquals, and under StringLike a match where
+// * is any run of characters and ? any one.
+func pathMatches(operator, value, path string) bool {
+	if operator == "ForAnyValue:StringEquals" {
+		return value == path
+	}
+	pattern := strings.NewReplacer(`\*`, ".*", `\?`, ".").Replace(regexp.QuoteMeta(value))
+	return regexp.MustCompile("^" + pattern + "$").MatchString(path)
 }

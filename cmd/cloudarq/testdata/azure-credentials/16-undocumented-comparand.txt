@@ -1,0 +1,38 @@
+read as entra federated identity credentials · 466 bytes · 14 lines · 1 credential
+sha256 3d1f322bb220b119c0ab3541e2a4ae64c6212737211788ceabb810849f8e82b2
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  Repository 456789 can sign in as this workload identity through these credentials and cannot be declared.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-its-main" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_id is 456789 and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+repository_id    "456789"                      exactly this value · line 10 claimsMatchingExpression.value
+sub              ?("escaped quote")            not evaluated · note 1 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  the comparand of "claims['sub'] eq 'repo:acme/it''s:ref:refs/heads/main'" holds a doubled single quote; Microsoft says single quotes are escape characters and does not say what a doubled quote means
+     caveat · sub · claimsMatchingExpression.value
+  2  same as note 1
+     anomaly · unmodelled-construct · sub · escaped quote · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-its-main" · offset 0 · 465 bytes · lines 1-14 · issuer at line 4 issuer · sha256 ad1942682456672e0a19a04d97e6c689dee92c593de000b36fb3b345e8888a87

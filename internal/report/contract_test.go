@@ -42,10 +42,13 @@ var sameNameAlready = map[string][]string{
 // as JSON: each case of testdata/rings with its own declaration, then with
 // lines the engine refuses added to it, and explained for a token; every
 // document of the grants and policy corpora; a document and a token that
-// cannot be read; a declaration past its bound; and the answers a scan's
+// cannot be read; a declaration past its bound; the answers a scan's
 // findings keep for roles trusting the account the scan read, which it
-// recognises, alone and beside an owner declared; and each case of
-// testdata/answers with its own declaration.
+// recognises, alone and beside an owner declared; each case of
+// testdata/answers with its own declaration; and every credential of
+// testdata/credentials answered as Azure's, alone and with owners declared,
+// as a managed identity's, whose bounds are others, and as an
+// application's a bundle read whole, the one door whose fixes are proven.
 func contractSamples(t *testing.T) [][]byte {
 	t.Helper()
 	token := []byte(`{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main","repository_owner_id":"123456"}`)
@@ -76,6 +79,7 @@ func contractSamples(t *testing.T) [][]byte {
 	for _, name := range answerCases(t) {
 		add(answerCase(t, name))
 	}
+	out = append(out, narrowingSamples(t)...)
 	doc, _ := ringsCase(t, "01-branch-pin-and-owner-prefix")
 	out = append(out,
 		Admits([]byte("not a document")),
@@ -87,6 +91,19 @@ func contractSamples(t *testing.T) [][]byte {
 		for i := range findingsOf(t, bundle, owners).Roles {
 			out = append(out, findingsOf(t, bundle, owners).Roles[i].Answer)
 		}
+	}
+	credentials, err := filepath.Glob("../../testdata/credentials/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range credentials {
+		doc, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		managed, _ := azureAnswerPlaced(doc, nil, managedIdentity, nil)
+		out = append(out, AzureAnswerFor(doc, nil).JSON(), AzureAnswerFor(doc, []byte("github:acme\ngitlab:x\n")).JSON(), AzureAnswer{managed, azureDialect}.JSON(),
+			AzureAnswer{answeredWhole(doc, []byte("github:acme\n")), azureDialect}.JSON())
 	}
 	if len(out) < 200 {
 		t.Fatalf("%d answers and explanations; the contract would be held over too few", len(out))
@@ -169,7 +186,7 @@ func qualified(v any, path string, report func(path string)) {
 func TestEveryMemberNameMeansOneThing(t *testing.T) {
 	seen := map[string][]metAt{}
 	unqualified := map[string]bool{}
-	all := contractSamples(t)
+	all := append(contractSamples(t), gcpContractSamples(t)...)
 	samples := len(all)
 	for _, sample := range all {
 		var v any
@@ -211,7 +228,7 @@ func TestEveryMemberNameMeansOneThing(t *testing.T) {
 	// every name the answer's types declare was met, so that no member
 	// passed by being absent from every sample
 	declared := map[string]bool{}
-	for _, v := range []any{Answer{}, Explanation{}} {
+	for _, v := range []any{Answer{}, Explanation{}, AzureAnswer{}, GCPAnswer{}} {
 		tagNames(reflect.TypeOf(v), declared, map[reflect.Type]bool{})
 	}
 	for name := range declared {
@@ -331,7 +348,11 @@ func enumerated() map[string][]string {
 		"Owner.scope":            scopes,
 		"Owner.kind":             names(func(i int) string { return ring.Kind(i).String() }, "kind"),
 		"RefusedLine.reason":     reasons,
-		"Bound.bound":            {rcpBound, scpBound, providersBound, settingsBound},
+		"Bound.bound":            {rcpBound, scpBound, providersBound, settingsBound, conditionalAccessBound, poolStateBound, providerStateBound, accountStateBound, denyPoliciesBound, accessBoundaryBound},
+		"AzureAnswer.dialect":    {azureDialect},
+		"GCPAnswer.dialect":      {gcpDialect},
+		"GCPOutsideMembers.kind": slices.Clone(outsideKinds),
+		"GCPOutsideMembers.by":   {byOpeningRole, byUnreadRole, byAttachingRole, byChangingRole, byCondition, byDeletedMember},
 		"Explanation.result":     {refusedResult, admittedResult, notProvenResult, notAdmittedResult, notKnownResult},
 		// a finding's rule, its inputs, and the kinds it names its callers
 		// by: a closed set each, as a consumer keys on them
@@ -368,7 +389,7 @@ func writtenValues(t *testing.T) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
 	fset := gotoken.NewFileSet()
-	for _, file := range []string{"answer.go", "explain.go", "finding.go"} {
+	for _, file := range []string{"answer.go", "explain.go", "finding.go", "gcp.go"} {
 		f, err := parser.ParseFile(fset, file, nil, parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)
@@ -414,6 +435,9 @@ var valueAt = map[string]string{
 	".grants[].populations[].owners[].kind":  "Owner.kind",
 	".declarations.refusedLines[].reason":    "RefusedLine.reason",
 	".bounds.items[].bound":                  "Bound.bound",
+	".dialect":                               "AzureAnswer.dialect",
+	".outside.members[].kind":                "GCPOutsideMembers.kind",
+	".outside.members[].by":                  "GCPOutsideMembers.by",
 	".result":                                "Explanation.result",
 
 	".grants[].populations[].finding.rule":                   "Finding.rule",
@@ -465,13 +489,18 @@ func TestTheValueSetsAreWritten(t *testing.T) {
 		}
 	}
 	met, unlisted := map[string]int{}, map[string]bool{}
-	for _, sample := range contractSamples(t) {
+	gcpSamples := gcpContractSamples(t)
+	all := append(contractSamples(t), gcpSamples...)
+	for i, sample := range all {
 		var v any
 		if err := json.Unmarshal(sample, &v); err != nil {
 			t.Fatal(err)
 		}
-		// an explanation's grants are outcomes, at the same paths
+		// an explanation's grants are outcomes, at the same paths; a Google
+		// Cloud answer's dialect is a GCPAnswer's, at the path an Azure
+		// answer's is at
 		_, explanation := v.(map[string]any)["token"]
+		gcpAnswer := i >= len(all)-len(gcpSamples)
 		valuesAt(v, "", func(path, value string) {
 			field, ok := valueAt[path]
 			if !ok {
@@ -479,6 +508,9 @@ func TestTheValueSetsAreWritten(t *testing.T) {
 			}
 			if rest, grant := strings.CutPrefix(field, "Grant."); grant && explanation {
 				field = "Outcome." + rest
+			}
+			if field == "AzureAnswer.dialect" && gcpAnswer {
+				field = "GCPAnswer.dialect"
 			}
 			met[field]++
 			if !slices.Contains(written[field], value) {

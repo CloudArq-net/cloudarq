@@ -68,6 +68,11 @@ func TestExplainAsksOfTheOrganizationInTheFindingsWords(t *testing.T) {
 	}
 }
 
+// issuedBefore is the sentence a proven fix to an Entra credential or to a
+// Google Cloud service account's binding ends on. An AWS trust policy's
+// ends on its own words.
+const issuedBefore = "Tokens and sessions issued before the change keep working until they expire."
+
 // With --explain, each population's fix follows what is asked of it: the
 // edit in one sentence, what a proven one takes out, the headline the
 // policy opens on after it and the digest of the policy it leaves, which is

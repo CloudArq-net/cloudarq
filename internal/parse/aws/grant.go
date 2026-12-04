@@ -140,21 +140,104 @@ type Written struct {
 // grants that mean the same keep their document order, the sort being
 // stable, so each keeps its own principal.
 func (d Document) GrantsWritten(target trust.TargetRef, vocabulary ClaimVocabulary) ([]trust.Grant, []Written) {
+	r := d.Read(target, vocabulary)
+	return r.Grants, r.Written
+}
+
+// Reading is a document read once: its grants and the principal each was
+// projected from, as GrantsWritten gives them, and the conditions each
+// grant did not read, as Unread gives them. The conditions are kept from
+// the reading itself, because whether a condition was read can rest on
+// what the statements and principals before it spent of the document's
+// budget, and reading them again would spend it again.
+type Reading struct {
+	Grants  []trust.Grant
+	Written []Written
+	unread  map[faceOf]unreadBy
+	// lists are the value lists the reading read, for a reading of a
+	// document written from this one (ReadAfter)
+	lists map[string]listRead
+}
+
+// faceOf names a grant as Unread is asked for it: its statement, the
+// principal as written and the issuer.
+type faceOf struct {
+	statement int
+	written   Written
+	issuer    trust.IssuerRef
+}
+
+// unreadBy is what the reading left unread of the grants named alike, and
+// how many there were.
+type unreadBy struct {
+	conditions []Condition
+	request    []trust.ClaimKey
+	grants     int
+}
+
+// Read reads the document for target: every statement, every principal of
+// it and every face of that principal, in the order written, which is the
+// order the meets of their conditions spend the document's budget in.
+func (d Document) Read(target trust.TargetRef, vocabulary ClaimVocabulary) Reading {
+	return d.read(target, vocabulary, newPass(nil))
+}
+
+// ReadAfter is Read, for a document written from the one prior read, as a
+// narrowing writes the policy with one condition added: a value list it
+// writes as the other did, under the same operator, on the same claim and
+// in a statement of the same index, is the set prior made of it, not read
+// again. The reading is Read's, and spends a budget of its own.
+func (d Document) ReadAfter(prior Reading, target trust.TargetRef, vocabulary ClaimVocabulary) Reading {
+	return d.read(target, vocabulary, newPass(prior.lists))
+}
+
+// read is Read, its lists read once in run.
+func (d Document) read(target trust.TargetRef, vocabulary ClaimVocabulary, run *pass) Reading {
 	var out []writtenGrant
+	unread := map[faceOf]unreadBy{}
 	for i, s := range d.Statements {
 		src := "statement[" + strconv.Itoa(i) + "]"
 		for _, p := range s.Principals.list {
 			for _, face := range p.faces(s.Actions, src+".Principal") {
-				out = append(out, writtenGrant{s.grant(face, src, target, vocabulary, d.variables), face.written()})
+				g, conditions := s.grant(face, src, target, vocabulary, d.variables, run)
+				out = append(out, writtenGrant{g, face.written()})
+				key := faceOf{i, face.written(), face.issuer}
+				unread[key] = unreadBy{conditions, s.Conditions.request(face), unread[key].grants + 1}
 			}
 		}
 	}
 	sortGrants(out)
-	grants, written := make([]trust.Grant, len(out)), make([]Written, len(out))
+	r := Reading{Grants: make([]trust.Grant, len(out)), Written: make([]Written, len(out)), unread: unread, lists: run.lists}
 	for i, w := range out {
-		grants[i], written[i] = w.grant, w.written
+		r.Grants[i], r.Written[i] = w.grant, w.written
 	}
-	return grants, written
+	return r
+}
+
+// Unread lists the conditions of the statement at index statement that the
+// grant projected from its principal w, for issuer, did not read: each key
+// under an operator against which the projection recorded a fact that kept
+// it from being evaluated, leaving its claim Unknown, whatever the grant's
+// terms then kept of that Unknown; each whose meet with the keys before it
+// on its claim was too large to read in time; and every key, where the
+// statement or the principal is one whose conditions are not read at all.
+// A grant is named by its statement and by the principal GrantsWritten
+// gives beside it, with its issuer, which tells the two faces of "*"
+// apart. found is false where the statement holds no principal so written
+// with that issuer, or more than one, as two principals whose strings were
+// not read may be, so that one is never guessed for the other.
+//
+// request is, of the same grant, the claims under which this parser files
+// each condition key of the statement that describes the request rather
+// than who makes it, the ones its note calls a fact about the request, as
+// ConditionBlock.request gives them, whether the condition was read or left
+// unread, by the budget or otherwise.
+func (r Reading) Unread(statement int, w Written, issuer trust.IssuerRef) (unread []Condition, request []trust.ClaimKey, found bool) {
+	u, ok := r.unread[faceOf{statement, w, issuer}]
+	if !ok || u.grants != 1 {
+		return nil, nil, false
+	}
+	return u.conditions, u.request, true
 }
 
 // written is the principal as Written gives it. A CanonicalUser's is
@@ -177,7 +260,8 @@ type writtenGrant struct {
 const denyNotApplied = "this Deny statement could not be fully evaluated, so it is not applied; the admitted set is an upper bound"
 
 // grant is the projection of one statement for one face of one of its
-// principals.
+// principals, and the conditions of the statement it did not read, as
+// Reading.Unread gives them. Its meets spend the document's budget.
 //
 // The conditions are projected first, whatever else the statement does,
 // because what they do not do is a fact the reporter prints even on a
@@ -196,9 +280,16 @@ const denyNotApplied = "this Deny statement could not be fully evaluated, so it 
 // policy does and report the role as narrower than it is. A Deny this
 // parser could not fully evaluate is therefore not applied at all, which
 // keeps the result an upper bound, and it says so.
-func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabulary ClaimVocabulary, variables variableMode) trust.Grant {
+func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabulary ClaimVocabulary, variables variableMode, run *pass) (trust.Grant, []Condition) {
 	g := trust.Grant{Target: target, Issuer: p.issuer, Effect: s.Effect, Source: s.Raw}
-	conditions, conditionAnomalies := s.Conditions.project(p, s.Effect, vocabulary, variables, src+".Condition")
+	conditions, conditionAnomalies, outcomes := s.Conditions.project(p, s.Effect, vocabulary, variables, src+".Condition", run)
+	widened := len(s.findings.widenings)+len(p.findings.widenings) > 0
+	unread := []Condition{}
+	for i, c := range s.Conditions.constraints {
+		if widened || outcomes[i].unread {
+			unread = append(unread, Condition{Operator: c.operator, Key: c.key, Values: valuesWritten(c.value)})
+		}
+	}
 	g.Anomalies = distinct(slices.Concat(s.findings.anomalies, p.findings.anomalies, conditionAnomalies))
 	assume := p.assumeActions()
 	var folding findings
@@ -207,12 +298,12 @@ func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabu
 		if len(folding.anomalies) == 0 {
 			g.Anomalies = append(g.Anomalies, trust.Anomaly{Kind: NotAnAssumeAction, Construct: "Action", Message: "the actions do not include " + spellActions(assume) + ", so this statement lets nobody assume the role through this principal", Source: src + ".Action"})
 			g.Admits = eval.Nothing()
-			return g
+			return g, unread
 		}
 		g.Anomalies = distinct(append(g.Anomalies, folding.anomalies...))
 	}
 	admits := conditions
-	if len(s.findings.widenings)+len(p.findings.widenings) > 0 {
+	if widened {
 		admits = withCaveats(eval.Everything(), admits.Caveats())
 	}
 	admits = withCaveats(admits, slices.Concat(s.findings.caveats(), p.findings.caveats(), folding.caveats()))
@@ -222,7 +313,7 @@ func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabu
 		admits = withCaveats(eval.Nothing(), append(admits.Caveats(), eval.Caveat{Reason: a.Message, Source: src}))
 	}
 	g.Admits = admits
-	return g
+	return g, unread
 }
 
 // distinct drops repeated anomalies, keeping the first of each. A key
@@ -240,11 +331,14 @@ func distinct(anomalies []trust.Anomaly) []trust.Anomaly {
 	return out
 }
 
-// sortGrants orders grants by what they mean, so that the output does not
-// depend on the order statements were written in. The key leaves out every
-// Source, which carries the statement index, and the statement's bytes;
-// two grants that mean the same keep their document order, the sort being
-// stable.
+// sortGrants orders grants by what they mean, so that the order they are
+// listed in does not depend on the order statements were written in. What
+// each grant reads can: the meets of a document's conditions spend one
+// budget in the order the document is written, so where they cost more
+// than it holds, which condition is left unread, with its note, depends on
+// that order. The key leaves out every Source, which carries the statement
+// index, and the statement's bytes; two grants that mean the same keep
+// their document order, the sort being stable.
 func sortGrants(gs []writtenGrant) {
 	type keyed struct {
 		key   string
@@ -254,7 +348,7 @@ func sortGrants(gs []writtenGrant) {
 	for i, g := range gs {
 		ks[i] = keyed{grantKey(g.grant), g}
 	}
-	slices.SortStableFunc(ks, func(a, b keyed) int { return strings.Compare(a.key, b.key) })
+	eval.Sort(ks, func(a, b keyed) int { return strings.Compare(a.key, b.key) })
 	for i, k := range ks {
 		gs[i] = k.grant
 	}

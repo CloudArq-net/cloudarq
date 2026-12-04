@@ -1,0 +1,43 @@
+read as entra federated identity credentials · 573 bytes · 14 lines · 1 credential
+sha256 21a585350cc0dc960c637eb15579737480a6eecc5e64c1316fca3a6de6a8e7a4
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can sign in as this workload identity through these credentials and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-extra-claims" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose environment was not evaluated, whose repository_id was not evaluated and whose sub is repo:acme/infra:ref:refs/heads/main, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 6 audiences
+environment      ?("undocumented claim")                not evaluated · note 1 · line 10 claimsMatchingExpression.value
+repository_id    ?("undocumented operator")             not evaluated · note 2 · line 10 claimsMatchingExpression.value
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 10 claimsMatchingExpression.value
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+notes
+  1  Microsoft does not list claims['environment'] for issuer "https://token.actions.githubusercontent.com", so whether Entra refuses the expression, applies "claims['environment'] eq 'production'" as written or drops that clause alone is not documented, and environment is not read
+     caveat · environment · claimsMatchingExpression.value
+  2  Microsoft lists "eq" for claims['repository_id'] under issuer "https://token.actions.githubusercontent.com", not "matches", so whether Entra evaluates "claims['repository_id'] matches '45*'" is not documented
+     caveat · repository_id · claimsMatchingExpression.value
+  3  same as note 1
+     anomaly · unmodelled-construct · environment · claims['environment'] · claimsMatchingExpression.value
+  4  same as note 2
+     anomaly · unmodelled-construct · repository_id · matches · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; environment and repository_id are not shown because they were not evaluated, so whether they exclude a token is not decided here.
+
+credential[0] "github-infra-main-extra-claims" · offset 0 · 572 bytes · lines 1-14 · issuer at line 4 issuer · sha256 0afc23245765a5ee324a147c9f77497542fab7e4d9317af5140015fbe65accfb

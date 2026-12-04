@@ -17,6 +17,8 @@ change when a name does, and says the owner's and the repository's ids are immut
 enterprise's id it says only that a slug change leaves it alone, which is less, so the enterprise's
 id reads as recyclable (census v0.2.0).
 
+Each grant also carries the note `no-identity-provider-control`, which places nothing: no statement tests `sub` or `job_workflow_ref`, the keys the census records AWS requiring a trust policy on GitHub's issuer to test one of (`aws_identity_provider_control_keys`), so IAM would refuse to create or update this policy today.
+
 > "This example template enables predictable OIDC claims with system-generated GUIDs that do not change between renames of entities (such as renaming a repository)." — https://docs.github.com/en/actions/reference/security/oidc · read 2026-09-23 (recorded in the census, `tenancy_claims`)
 > "For repositories using immutable subject claims, the `sub` format includes immutable owner and repository IDs (not available on GitHub Enterprise Server)." — https://docs.github.com/en/actions/reference/security/oidc · read 2026-09-23 (recorded in the census, `tenancy_claims`)
 > "The enterprise ID, which can be used as an alternative to the slug in many cases, is not affected by a slug change." — https://docs.github.com/en/enterprise-cloud@latest/admin/managing-your-enterprise-account/changing-the-url-for-your-enterprise · read 2026-09-23 (recorded in the census, `tenancy_claims`)

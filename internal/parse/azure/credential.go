@@ -16,7 +16,7 @@ import (
 
 // The anomaly kinds this parser defines beside trust.Unmodelled, spelt as
 // the AWS parser spells the same defects so that a reporter switching on
-// the kind treats one defect one way. The first six change what a grant
+// the kind treats one defect one way. The first six and the last change what a grant
 // admits and are paired with a caveat whenever they do; the rest are facts
 // a reporter prints and admission does not depend on. Every anomaly names
 // a construct: the member it is about, the operator, claim lookup, pattern
@@ -32,14 +32,16 @@ const (
 	Malformed = "malformed"
 	// NoSubjectConstraint marks a credential that constrains the subject by
 	// neither subject nor claimsMatchingExpression, the shape a flexible
-	// credential has when read through Graph v1.0.
+	// credential has when read through Graph v1.0 or through Resource
+	// Manager at a stable api-version.
 	NoSubjectConstraint = "no-subject-constraint"
 	// SubjectAndExpression marks a credential that sets both, which
 	// Microsoft says cannot be; the credential is read as admitting what
 	// either alone would.
 	SubjectAndExpression = "subject-and-expression"
-	// ClaimFolded marks a claim name read as the documented claim it
-	// differs from only in case.
+	// ClaimFolded marks a claim name in an expression that differs from a
+	// documented claim only in case. That claim alone is Unknown, the
+	// clauses beside it hold, and the clause meets no rule the issuer sets.
 	ClaimFolded = "claim-folded"
 	// AudienceCount marks an audiences list that does not hold the one
 	// audience Microsoft requires. An empty list, or one past what this
@@ -65,6 +67,10 @@ const (
 	// whether Entra accepts such a credential, and if it does, the clause
 	// admits every value, which is what the set says.
 	UndocumentedAcceptance = "undocumented-acceptance"
+	// UnknownMember marks a credential that writes members this parser does
+	// not know, which may ask for more than what it reads, or admit more:
+	// the whole set is caveated, once, naming them.
+	UnknownMember = "unknown-member"
 )
 
 // Credential is one federated identity credential as the document states
@@ -74,10 +80,12 @@ const (
 // and handed out by Grants, so that a Credential and its Grant can never
 // disagree. Only the parser makes a Credential that states a Grant.
 //
-// Graph must be read at /beta: v1.0 omits claimsMatchingExpression, so a
-// flexible credential read there looks like one with no subject at all.
-// That reading is the first thing this parser refuses to mistake for an
-// unconstrained credential.
+// Graph must be read at /beta, and Resource Manager at a preview
+// api-version that defines claimsMatchingExpression: Graph v1.0 and every
+// stable Resource Manager version omit the member, so a flexible credential
+// read there looks like one with no subject at all. That reading is the
+// first thing this parser refuses to mistake for an unconstrained
+// credential.
 type Credential struct {
 	ID         string // Graph's id, or the resource id
 	Name       string
@@ -106,14 +114,32 @@ type Expression struct {
 
 // credentialMembers are the members that state what a credential admits,
 // and whose presence, in any ASCII case, makes an object a credential
-// rather than something else that is JSON; labelMembers name it. A member
-// named otherwise, @odata annotations and Resource Manager's type included,
-// is ignored; one that matches only in case is recorded and not read.
+// rather than something else that is JSON; labelMembers name it, and
+// envelopeMembers are what Graph, Resource Manager and the Azure CLI write
+// beside either of the object and not of what it admits. A member that
+// matches only in case is recorded and not read, and one that is none of
+// these is said to be unknown.
 var (
 	credentialMembers = []string{"issuer", "subject", "audiences", "claimsMatchingExpression"}
 	labelMembers      = []string{"id", "name", "description"}
+	envelopeMembers   = []string{
+		"@odata.context", "@odata.type", "@odata.id", "@odata.etag", "@odata.editLink", "@odata.readLink", "@microsoft.graph.tips",
+		"type", "systemData", "resourceGroup",
+	}
 	expressionMembers = []string{"value", "languageVersion"}
 )
+
+// otherDialects are the members that only another platform's document
+// holds, in lower case, and what each is of: an object that holds one is
+// that document, or is written to be read as two, and no credential.
+var otherDialects = map[string]string{
+	"statement":           "an AWS trust policy",
+	"oidc":                "a Google Cloud workload identity pool provider",
+	"attributemapping":    "a Google Cloud workload identity pool provider",
+	"attribute_mapping":   "a Google Cloud workload identity pool provider",
+	"attributecondition":  "a Google Cloud workload identity pool provider",
+	"attribute_condition": "a Google Cloud workload identity pool provider",
+}
 
 // ParseFederatedCredentials reads a document from either API that returns
 // federated identity credentials and returns one Credential per credential
@@ -126,8 +152,9 @@ var (
 // the input is not a credential document at all: not one JSON value in
 // valid UTF-8 with every escape representable, nested deeper than the
 // reader follows, not one of those shapes, an object with no member that
-// states a credential, or one that could be read as two of the shapes at
-// once. Everything else is read, and what cannot be understood is Unknown
+// states a credential, one that could be read as two of the shapes at
+// once, one that holds another platform's document, or a collection that
+// may be a page of a longer one. Everything else is read, and what cannot be understood is Unknown
 // with the reason attached.
 func ParseFederatedCredentials(raw []byte) ([]Credential, error) {
 	root, err := readDocument(raw)
@@ -209,7 +236,15 @@ func resourcesIn(root *value) ([]resource, error) {
 		return []resource{own}, nil
 	case container == nil:
 		return nil, errors.New(notACredential("the document"))
-	case container.kind == kindList:
+	}
+	held := 1
+	if container.kind == kindList {
+		held = len(container.items)
+	}
+	if err := whole(root.members, held); err != nil {
+		return nil, err
+	}
+	if container.kind == kindList {
 		return listedResources(container, "value")
 	}
 	single, err := resourceOf(container, "value")
@@ -227,11 +262,20 @@ func resourcesIn(root *value) ([]resource, error) {
 // does, which is how Resource Manager returns a managed identity's. The
 // credential is nil when the object holds none. An object that could be
 // read both ways, or whose properties member is written more than once, is
-// refused, because under either reading a credential would vanish.
+// refused, because under either reading a credential would vanish, and so
+// is one that holds a member only another platform's document has.
 func resourceOf(object *value, where string) (resource, error) {
+	if err := ofAnotherDialect(object, where); err != nil {
+		return resource{}, err
+	}
 	properties := members(object.members, "properties")
 	if len(properties) > 1 {
 		return resource{}, fmt.Errorf("the member \"properties\" is written %d times, so %s is not one resource", len(properties), where)
+	}
+	if len(properties) == 1 {
+		if err := ofAnotherDialect(properties[0], where+"'s properties"); err != nil {
+			return resource{}, err
+		}
 	}
 	own := isCredential(object.members)
 	held := len(properties) == 1 && properties[0].kind == kindObject && isCredential(properties[0].members)
@@ -244,6 +288,17 @@ func resourceOf(object *value, where string) (resource, error) {
 		return resource{object: object, credential: properties[0]}, nil
 	}
 	return resource{object: object}, nil
+}
+
+// ofAnotherDialect refuses an object that holds a member only another
+// platform's document has.
+func ofAnotherDialect(object *value, where string) error {
+	for _, m := range object.members {
+		if document, ok := otherDialects[lowered(m.name)]; ok {
+			return fmt.Errorf("%s holds the member %s, which is of %s and of no federated identity credential, so it is not read as one", where, quote(m.name), document)
+		}
+	}
+	return nil
 }
 
 // miscasedCollection finds a member that matches the collection member
@@ -382,7 +437,7 @@ func parseCredential(res resource) Credential {
 			Kind:      NoSubjectConstraint,
 			Claim:     "sub",
 			Construct: "subject",
-			Message:   "neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read omits claimsMatchingExpression, so a constraint on sub may exist that this document does not show",
+			Message:   "neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show",
 			Source:    "subject",
 		})
 		terms = []eval.Term{{"sub": eval.Unknown("no subject constraint")}}
@@ -399,12 +454,87 @@ func parseCredential(res resource) Credential {
 			term["aud"] = aud
 		}
 	}
+	if r.strangers(res) {
+		// What the members that are read say may not be all the credential
+		// asks for, nor all it admits, so every token of its issuer may be
+		// admitted, declared by the caveat.
+		terms = []eval.Term{{}}
+	}
 	c.admits = eval.NewAdmittedSet(terms...)
 	for _, caveat := range r.caveats {
 		c.admits = c.admits.WithCaveat(caveat)
 	}
 	c.Anomalies = canonical(r.anomalies)
 	return c
+}
+
+// unknownNamed is how many unknown members one sentence names.
+const unknownNamed = 3
+
+// strangers records the members of a credential this parser does not know,
+// those that match a member stating what it admits only in case among them,
+// and reports whether there are any: what each does to what the credential
+// admits is not known, so the whole set is caveated, in one sentence however
+// many there are.
+func (r *reading) strangers(res resource) bool {
+	seen := map[string]bool{}
+	var names []string
+	unknown := func(ms []member, where string, knownLists ...[]string) {
+		known := slices.Concat(knownLists...)
+		for _, m := range ms {
+			if name := where + m.name; !seen[name] && !slices.Contains(known, m.name) {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	if res.credential == res.object {
+		unknown(withoutLabels(res.object.members), "", credentialMembers, envelopeMembers)
+	} else {
+		unknown(withoutLabels(res.object.members), "", envelopeMembers, []string{"properties"})
+		unknown(res.credential.members, "properties.", credentialMembers)
+	}
+	for _, expression := range members(res.credential.members, "claimsMatchingExpression") {
+		unknown(expression.members, "claimsMatchingExpression.", expressionMembers, []string{"@odata.type"})
+	}
+	if len(names) == 0 {
+		return false
+	}
+	slices.Sort(names)
+	construct, _ := clip(names[0])
+	r.doubt(trust.Anomaly{
+		Kind:      UnknownMember,
+		Construct: construct,
+		Message:   unknownWords(names),
+		Source:    construct,
+	})
+	return true
+}
+
+// withoutLabels is the members that name nothing: a label's name in another
+// case names the credential no more than in Graph's, and asks for nothing.
+func withoutLabels(ms []member) []member {
+	return slices.DeleteFunc(slices.Clone(ms), func(m member) bool {
+		return slices.ContainsFunc(labelMembers, func(label string) bool { return equalFoldASCII(label, m.name) })
+	})
+}
+
+// unknownWords says which members are not known, the first of them named
+// and the rest counted.
+func unknownWords(names []string) string {
+	const not = " none this parser knows of a federated identity credential, so what "
+	if len(names) == 1 {
+		return "the member " + quote(names[0]) + " is" + not + "it does to what it admits is not known"
+	}
+	named := make([]string, 0, unknownNamed)
+	for _, name := range names[:min(len(names), unknownNamed)] {
+		named = append(named, quote(name))
+	}
+	last := len(named) - 1
+	if more := len(names) - len(named); more > 0 {
+		return "the members " + strings.Join(named, ", ") + " and " + strconv.Itoa(more) + " more are" + not + "they do to what it admits is not known"
+	}
+	return "the members " + strings.Join(named[:last], ", ") + " and " + named[last] + " are" + not + "they do to what it admits is not known"
 }
 
 // canonical sorts the anomalies so that a reordered document reports the

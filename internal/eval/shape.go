@@ -17,13 +17,14 @@ import "unicode/utf8"
 type Shape struct {
 	Kind ShapeKind
 	// Text is the value of an exact set, every character literal, or the
-	// pattern of a glob, as Exact and Glob were given them. It is empty for
-	// every other kind.
+	// pattern of a glob, as Exact and Glob were given them, or the value a
+	// set matches ignoring case, in ASCII lower case as IgnoringCase keeps
+	// it. It is empty for every other kind.
 	Text string
-	// Members are the alternatives of a union, each an exact value, a glob
-	// or an intersection, or the patterns of an intersection, each a glob:
-	// two or more, in the order String renders them. Every other kind has
-	// none.
+	// Members are the alternatives of a union, each an exact value, a glob,
+	// a value ignoring case or an intersection, or the patterns of an
+	// intersection, each a glob or a value ignoring case: two or more, in
+	// the order String renders them. Every other kind has none.
 	Members []Shape
 }
 
@@ -51,6 +52,10 @@ const (
 	// patterns share a string is undecided in this package, so a Shape of
 	// this kind may admit nothing; it never says so.
 	ShapeIntersection
+	// ShapeIgnoringCase is every string that differs from Text in ASCII
+	// letter case alone, every character of Text literal, and the strings
+	// IgnoringCase admits beyond them for a letter outside ASCII.
+	ShapeIgnoringCase
 )
 
 // ShapeOf reads the node s is. A StringSet this package did not build is
@@ -63,6 +68,8 @@ func ShapeOf(s StringSet) Shape {
 		return Shape{Kind: ShapeExact, Text: n.v}
 	case glob:
 		return Shape{Kind: ShapeGlob, Text: n.pattern}
+	case folded:
+		return Shape{Kind: ShapeIgnoringCase, Text: n.v}
 	case full:
 		return Shape{Kind: ShapeAny}
 	case empty:

@@ -98,7 +98,8 @@ func TestABundlesTextRecognisesTheAccountItWasReadFrom(t *testing.T) {
 
 // A role that declaring its Organization's management account would move
 // says so under its name, with the question and what it would then read,
-// before its answer, which stays as its trust policy gives it.
+// before its answer, which stays as its trust policy gives it; and so does
+// declaring the Organization, which the bundle holds that account to be in.
 func TestARoleTheOrganizationsQuestionWouldMoveSaysSoUnderItsName(t *testing.T) {
 	const managementTrust = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}]}`
 	_, raw := writtenBundle(t, map[string]string{"deploy": managementTrust, "worker": bundleServiceTrust}, []any{}, []any{})
@@ -124,6 +125,8 @@ func TestARoleTheOrganizationsQuestionWouldMoveSaysSoUnderItsName(t *testing.T) 
 	want := `"deploy"  "arn:aws:iam::123456789012:role/deploy"` + "\n\n" +
 		"aws:111122223333 · Is this account, which manages your AWS Organization, yours? A reseller or a managed service provider may run it.\n" +
 		"If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.\n\n" +
+		"aws:o-exampleorgid · Is every account in this AWS Organization yours?\n" +
+		"If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.\n\n" +
 		b.AnswerFor(b.Roles[0], nil).Text(report.Options{}) +
 		"\n" + `"worker"  "arn:aws:iam::123456789012:role/worker"` + "\n\n" + b.AnswerFor(b.Roles[1], nil).Text(report.Options{})
 	if got.code != exitAnswered || got.stdout != want {
@@ -131,6 +134,55 @@ func TestARoleTheOrganizationsQuestionWouldMoveSaysSoUnderItsName(t *testing.T) 
 	}
 	if declared := ask(t, "--bundle", path, "--owner", "aws:111122223333"); strings.Contains(declared.stdout, "If aws:111122223333 is yours") {
 		t.Fatalf("declared, the management account is still asked about:\n%s", declared.stdout)
+	}
+}
+
+// Declaring the Organization the bundle holds its management account to be
+// in answers both questions a role it would move was asked: the role is
+// asked neither whether that account is yours nor whether the
+// Organization is, in the text or in the findings, and reads what a yes to
+// either said it would.
+func TestARoleTheOrganizationDeclaredMovedIsAskedNeitherQuestion(t *testing.T) {
+	const managementTrust = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}]}`
+	_, raw := writtenBundle(t, map[string]string{"deploy": managementTrust}, []any{}, []any{})
+	var bundle map[string]any
+	if err := json.Unmarshal(raw, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	bundle["organization"] = map[string]any{"status": "member", "id": "o-exampleorgid", "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+		"management_account": "111122223333", "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333", "feature_set": "ALL"}
+	raw, err := json.Marshal(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "member.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := ask(t, "--bundle", path)
+	declared := ask(t, "--bundle", path, "--owner", "aws:o-exampleorgid")
+	for _, question := range []string{"If aws:111122223333 is yours", "If aws:o-exampleorgid is yours"} {
+		if !strings.Contains(asked.stdout, question) {
+			t.Fatalf("with nothing declared, the role is not asked %q:\n%s", question, asked.stdout)
+		}
+		if strings.Contains(declared.stdout, question) {
+			t.Errorf("with the Organization declared, the role is still asked %q:\n%s", question, declared.stdout)
+		}
+	}
+	if declared.code != exitAnswered || !strings.Contains(declared.stdout, "\nNothing outside your company can assume this role.\n") {
+		t.Errorf("with the Organization declared, exit %d, and the role does not read as a yes said it would:\n%s", declared.code, declared.stdout)
+	}
+	var findings struct {
+		Roles []struct {
+			Name      string            `json:"name"`
+			WouldMove []json.RawMessage `json:"would_move"`
+		} `json:"roles"`
+	}
+	if err := json.Unmarshal([]byte(ask(t, "--bundle", path, "--json", "--owner", "aws:o-exampleorgid").stdout), &findings); err != nil {
+		t.Fatal(err)
+	}
+	if len(findings.Roles) != 1 || findings.Roles[0].Name != "deploy" || len(findings.Roles[0].WouldMove) != 0 {
+		t.Errorf("with the Organization declared, the findings' roles are %+v, want deploy moved by nothing", findings.Roles)
 	}
 }
 
@@ -199,7 +251,7 @@ func TestABundleTakesNoDocumentAndNoTokenBesideIt(t *testing.T) {
 	path, _ := writtenBundle(t, map[string]string{"worker": bundleServiceTrust}, []any{}, []any{})
 	for _, args := range [][]string{{"--bundle", path, path}, {"--bundle", path, "--token", "a.b.c"}} {
 		got := ask(t, args...)
-		if got.code != exitUsage || got.stdout != "" || !strings.Contains(got.stderr, "--bundle answers the roles of the bundle it names") {
+		if got.code != exitUsage || got.stdout != "" || !strings.Contains(got.stderr, "--bundle answers every role or door of the bundle it names") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, got.code, got.stdout, got.stderr)
 		}
 	}
@@ -418,5 +470,47 @@ func TestTheCommandNeverSaysTheManagementAccountsEmailAddress(t *testing.T) {
 	}
 	if asked != 12 {
 		t.Fatalf("%d runs of the command; the check examined too few", asked)
+	}
+}
+
+// The account a bundle was read from is the reader's because the scan read
+// it, and they did not declare it by declaring its Organization: with the
+// Organization alone declared, a role that trusts that account still says
+// so in the words that recognise it, and its owner is recognised and not
+// declared, as it is with nothing declared; and the role lands where it
+// does then.
+func TestTheAccountReadIsStillRecognisedWithItsOrganizationDeclared(t *testing.T) {
+	for _, c := range []struct{ name, account string }{{"04-member-account", "123456789012"}, {"05-management-account-declared", "111122223333"}} {
+		path := filepath.Join(bundleCases, c.name, "bundle.json")
+		sentence := "aws:" + c.account + ", recognised: the account this scan read, can assume this role."
+		for _, owners := range [][]string{nil, {"--owner", "aws:o-exampleorgid"}} {
+			text := ask(t, slices.Concat([]string{"--bundle", path}, owners)...)
+			if text.code != exitAnswered || !strings.Contains(text.stdout, sentence) || strings.Contains(text.stdout, "aws:"+c.account+", declared as yours") {
+				t.Errorf("%s, %v: exit %d, and break-glass does not say %q:\n%s", c.name, owners, text.code, sentence, text.stdout)
+			}
+			got := ask(t, slices.Concat([]string{"--bundle", path, "--json"}, owners)...)
+			type role struct {
+				Name   string        `json:"name"`
+				Answer report.Answer `json:"answer"`
+			}
+			var findings struct {
+				Roles []role `json:"roles"`
+			}
+			if err := json.Unmarshal([]byte(got.stdout), &findings); err != nil {
+				t.Fatalf("%s, %v: the findings are not JSON: %v", c.name, owners, err)
+			}
+			i := slices.IndexFunc(findings.Roles, func(r role) bool { return r.Name == "break-glass" })
+			if i < 0 {
+				t.Fatalf("%s: no role break-glass", c.name)
+			}
+			a := findings.Roles[i].Answer
+			if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Place != "yours" || a.Grants[0].Populations[0].State != "exact" {
+				t.Fatalf("%s, %v: break-glass lands %+v, want yours exact", c.name, owners, a.Grants)
+			}
+			o := a.Grants[0].Populations[0].Owners
+			if len(o) != 1 || o[0].Declaration != "aws:"+c.account || o[0].Declared || !o[0].Recognised {
+				t.Errorf("%s, %v: break-glass's owner is %+v, want aws:%s recognised and not declared", c.name, owners, o, c.account)
+			}
+		}
 	}
 }

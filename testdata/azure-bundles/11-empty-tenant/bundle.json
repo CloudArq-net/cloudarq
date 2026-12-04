@@ -1,0 +1,40 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "partial",
+    "items": []
+  },
+  "refused": [],
+  "limits": [
+    "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+  ]
+}

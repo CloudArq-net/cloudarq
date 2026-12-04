@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 172 bytes · 11 lines · 1 statement
 sha256 cbf1f4025982f6fe8e937967160e58128970bc1582a5daf82555f8e28a6de6d2
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone            unknown  grant 1  Anyone could assume this role: by the engine's reading of AWS's documentation, identity-pool guests may.
   Anyone on AWS     exact    grant 2  Anyone on AWS can assume this role; no condition confines callers to one account or organisation.

@@ -1,0 +1,26 @@
+"deploy"  "deploy@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 3731 bytes · 113 lines · 1 member
+sha256 7e63a95909bac9a4aa9fd90c276b7617905f579d3bdc6a2d5c7552e705566a6f
+
+Anyone could act as this service account through workload identity federation; who else can is not known, since the providers of the pool projects/999999999999/locations/global/workloadIdentityPools/shared, which a member names and this bundle does not hold, were not read.
+
+  Anyone                unknown  grant 1  Anyone could act as this service account through workload identity federation: a member names anyone, or a workload identity pool or a provider whose issuer was not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: whether a pool a member names is disabled or deleted, deny policies and Principal Access Boundary policies.
+
+grant 1 of 1 · member[0] "principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/shared/*" · Allow · anyone · unknown
+Who this member admits is not known: the member principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/shared/* names the pool projects/999999999999/locations/global/workloadIdentityPools/shared, which this bundle does not hold; what the pool admits is not stated and the grant is read as admitting everything.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+notes
+  1  the member principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/shared/* names the pool projects/999999999999/locations/global/workloadIdentityPools/shared, which this bundle does not hold; what the pool admits is not stated and the grant is read as admitting everything
+     caveat · serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+  2  same as note 1
+     anomaly · unbound-member · principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/shared/* · serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+
+member[0] "principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/shared/*" · offset 2217 · 105 bytes · line 81 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · sha256 5077a64f9b26380a9b232cf4b66f3a3bfe6d21967069b4d4042ead8bd0733c06

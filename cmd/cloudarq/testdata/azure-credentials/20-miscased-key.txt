@@ -1,0 +1,33 @@
+read as entra federated identity credentials · 347 bytes · 10 lines · 1 credential
+sha256 91d3082b2bc99786d65ccff6fef61a0c23d5d4d6f5f0608f12eae9af51e05071
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-Subject" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+Who this credential admits is not known: the member "Subject" is none this parser knows of a federated identity credential, so what it does to what it admits is not known; neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · nothing in the credential narrows it
+
+notes
+  1  the member "Subject" is none this parser knows of a federated identity credential, so what it does to what it admits is not known
+     caveat · Subject
+  2  neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show
+     caveat · sub · subject
+  3  the member "Subject" differs from Graph's "subject" only in case; Graph member names are exact, so it is not read as subject
+     anomaly · miscased-key · Subject · Subject
+  4  same as note 2
+     anomaly · no-subject-constraint · sub · subject · subject
+  5  same as note 1
+     anomaly · unknown-member · Subject · Subject
+
+credential[0] "github-infra-main-Subject" · offset 0 · 346 bytes · lines 1-10 · issuer at line 4 issuer · sha256 b19cfe0c1b0861150a7c73e1a2ac073f3d3b6dac2b55a1991d48201ca85ae694

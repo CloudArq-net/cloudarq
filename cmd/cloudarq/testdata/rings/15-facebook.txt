@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 360 bytes · 18 lines · 1 statement
 sha256 4a489a36ddb2c98538d956a14c1cfff2c1582ee172659d4fddd185853d330d88
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone                unknown  grant 1  Anyone could assume this role: nothing read shows Facebook requires an account.
   Anyone on a platform  exact             No grant is placed at a whole platform.

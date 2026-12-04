@@ -1,0 +1,137 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "gcp",
+  "project": {
+    "status": "read",
+    "id": "acme-prod",
+    "number": "123456789012",
+    "parent": "organizations/111111111111"
+  },
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "ancestors": {
+    "status": "read",
+    "items": [
+      {
+        "name": "organizations/111111111111",
+        "parent": "",
+        "policy": {
+          "status": "read",
+          "policy": {
+            "version": 1,
+            "bindings": [
+              {
+                "role": "roles/resourcemanager.organizationAdmin",
+                "members": [
+                  "group:(removed)"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "policy": {
+    "status": "read",
+    "policy": {
+      "version": 1,
+      "bindings": [
+        {
+          "role": "roles/owner",
+          "members": [
+            "user:(removed)"
+          ]
+        }
+      ]
+    }
+  },
+  "pools": {
+    "status": "read",
+    "items": [
+      {
+        "name": "projects/123456789012/locations/global/workloadIdentityPools/github",
+        "state": "ACTIVE",
+        "mode": "FEDERATION_ONLY",
+        "providers": {
+          "status": "read",
+          "items": [
+            {
+              "name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions",
+              "displayName": "(removed)",
+              "state": "ACTIVE",
+              "attributeMapping": {
+                "google.subject": "assertion.sub",
+                "attribute.repository": "assertion.repository",
+                "attribute.repository_owner": "assertion.repository_owner"
+              },
+              "attributeCondition": "assertion.repository_owner_id == '123456'",
+              "oidc": {
+                "issuerUri": "https://token.actions.githubusercontent.com"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "serviceAccounts": {
+    "status": "read",
+    "items": []
+  },
+  "roles": {
+    "status": "read",
+    "items": [
+      {
+        "name": "roles/storage.objectViewer",
+        "includedPermissions": [
+          "resourcemanager.projects.get",
+          "storage.managedFolders.get",
+          "storage.managedFolders.list",
+          "storage.objects.get",
+          "storage.objects.list"
+        ]
+      }
+    ]
+  },
+  "assets": {
+    "status": "read",
+    "items": [
+      {
+        "resource": "//storage.googleapis.com/acme-artifacts",
+        "assetType": "storage.googleapis.com/Bucket",
+        "project": "projects/123456789012",
+        "organization": "organizations/111111111111",
+        "policy": {
+          "bindings": [
+            {
+              "role": "roles/storage.objectViewer",
+              "members": [
+                "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra",
+                "user:(removed)"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "refused": [],
+  "limits": [
+    "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies searched the policies set on the project's resources for policy:workloadIdentityPools, which was observed to find a workload identity pool's principal:// and principalSet:// members alike, and one whose subject holds a percent escape, but not all asset types are searchable, so a workload identity pool's principal bound directly on a resource may hold a role this bundle does not show; and Google returns only the bindings a query matches, so a binding on a resource to allUsers, allAuthenticatedUsers, principalSet://goog/public:all or a Kubernetes service account written serviceAccount:PROJECT_ID.svc.id.goog[NAMESPACE/KSA_NAME], none of which holds the word workloadIdentityPools, is not looked for, and anyone, or such an account, may hold a role there that this bundle does not show"
+  ],
+  "people": [
+    {
+      "policy": "the allow policy in assets.items[0]",
+      "removed": 1
+    },
+    {
+      "policy": "the allow policy of organizations/111111111111",
+      "removed": 1
+    },
+    {
+      "policy": "the allow policy of projects/acme-prod",
+      "removed": 1
+    }
+  ]
+}

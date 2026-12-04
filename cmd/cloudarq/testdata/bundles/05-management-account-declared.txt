@@ -72,11 +72,11 @@ If aws:o-exampleorgid is yours, this role reads: Any cloud service can assume th
 read as an aws trust policy · version 2012-10-17 · 176 bytes · 1 line · 1 statement
 sha256 707ab52451651f0982581a6bd71c0d39c769000b58d727f73bac84a716f767f4
 
-A named outsider can assume this role; so can cloud services.
+Not ruled out: a named outsider; cloud services can assume it.
 
   Anyone                unknown           No grant is placed with people who have no account anywhere.
   Anyone on a platform  exact             No grant is placed at a whole platform.
-  A named outsider      exact    grant 2  aws:o-exampleorgid can assume this role and is not declared as yours.
+  A named outsider      unknown  grant 2  aws:o-exampleorgid could assume this role and is not declared as yours, and the AWS Organization's members were not read.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
   ──
@@ -106,7 +106,7 @@ notes
 
 statement[0] · offset 37 · 137 bytes · line 1 · issuer at line 1 Principal · sha256 079cea8182434178acbebea207866b5dbe33f77125509e95c5f51d1f7f1ab818
 
-grant 2 of 2 · statement[0] · Allow · aws:sts · outsider · exact
+grant 2 of 2 · statement[0] · Allow · aws:sts · outsider · unknown
 This role admits any AWS principal whose aws:principalorgid is o-exampleorgid.
 Who holds those identities now is not computed here: no network request is made.
 

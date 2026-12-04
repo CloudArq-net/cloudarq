@@ -130,11 +130,11 @@ func TestAnExactSubjectSaysHowExact(t *testing.T) {
 		{"two stars at the end", []map[string]any{gitHubSubject("Allow", "StringLike", "repo:acme/api:**")}, "",
 			"A named outsider can assume this role."},
 		{"a star StringEquals compares as written", []map[string]any{gitHubSubject("Allow", "StringEquals", "repo:acme/api:*")}, "",
-			"A named outsider could assume this role."},
+			"Not ruled out: a named outsider."},
 		{"an effect not read", []map[string]any{gitHubSubject("Maybe", "StringEquals", main)}, "",
-			"A named outsider could assume this role."},
+			"Not ruled out: a named outsider."},
 		{"a subject in any casing", []map[string]any{gitHubSubject("Allow", "StringEqualsIgnoreCase", main)}, "",
-			"Anyone on GitHub could assume this role."},
+			"Not ruled out: a named outsider."},
 		{"a prefix that names no owner", []map[string]any{gitHubSubject("Allow", "StringLike", "repo:acme*")}, "",
 			"Anyone on GitHub can assume this role."},
 	}
@@ -145,6 +145,35 @@ func TestAnExactSubjectSaysHowExact(t *testing.T) {
 		}
 		if a.Headline.Sentence != c.headline {
 			t.Errorf("%s: headline %q, want %q", c.name, a.Headline.Sentence, c.headline)
+		}
+	}
+}
+
+// TestADeclaredOwnerAdmittedInAnyLetterCaseIsNotYetYours: a subject matched
+// ignoring case admits its owner's name in every letter case. While the
+// census does not settle whether names that differ only in letter case are
+// one owner, another casing may be another owner, so declaring every owner
+// the grant names leaves it a named outsider, unknown, and the sentence
+// says why.
+func TestADeclaredOwnerAdmittedInAnyLetterCaseIsNotYetYours(t *testing.T) {
+	const main = "repo:acme/infra:ref:refs/heads/main"
+	why := " admitted in any letter case, and whether names that differ only in letter case name one owner is not known."
+	cases := []struct{ name, owners, outsider string }{
+		{"one owner", "github:acme", "github:acme could assume this role and is declared as yours, but its name is" + why},
+		{"two owners", "github:acme\ngithub:beta", "github:acme and github:beta could assume this role and are declared as yours, but their names are" + why},
+		{"three owners", "github:acme\ngithub:beta\ngithub:gamma", "3 owners could assume this role; all are declared as yours, but their names are" + why},
+	}
+	values := []string{main, "repo:beta/api:ref:refs/heads/main", "repo:gamma/web:ref:refs/heads/main"}
+	for i, c := range cases {
+		a := AnswerFor(encodedPolicy(t, gitHubSubject("Allow", "StringEqualsIgnoreCase", values[:i+1])), []byte(c.owners))
+		if a.Error != "" || a.Headline == nil || a.Headline.Sentence != "Not ruled out: a named outsider." {
+			t.Fatalf("%s: error %q, headline %+v", c.name, a.Error, a.Headline)
+		}
+		if got := ringSentence(a, "outsider"); got != c.outsider {
+			t.Errorf("%s: the outsider ring says\n  %q\nwant\n  %q", c.name, got, c.outsider)
+		}
+		if got := ringSentence(a, "yours"); got != "" {
+			t.Errorf("%s: the yours ring says %q, want nothing", c.name, got)
 		}
 	}
 }
@@ -390,5 +419,53 @@ func TestOnlyAnExactSubjectSaysOnly(t *testing.T) {
 		if said[why] == 0 {
 			t.Errorf("no generated policy was %q; the property examined none of them", why)
 		}
+	}
+}
+
+// AWS documents no folding for a letter outside ASCII that has case
+// variants of its own, so whether StringEqualsIgnoreCase matches a value
+// holding one is not known. An answer that rests on such a match is
+// neither admitted nor refused, and a set built on one is not exact.
+const (
+	foldedGitHubIssuer = "https://token.actions.githubusercontent.com"
+	foldedPrincipal    = `{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"}`
+)
+
+func foldedToken(sub string) []byte {
+	b, _ := json.Marshal(map[string]string{"iss": foldedGitHubIssuer, "aud": "sts.amazonaws.com", "sub": sub})
+	return b
+}
+
+func TestATokenSubjectHoldingALetterAWSMayFoldIsNotProvenAdmittedIgnoringCase(t *testing.T) {
+	policy := []byte(`{"Version":"2012-10-17","Statement":[{"Sid":"IC","Effect":"Allow","Principal":` + foldedPrincipal + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},"StringEqualsIgnoreCase":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}]}`)
+	e := ExplanationOf(policy, foldedToken("é"))
+	if e.Result != "not proven" {
+		t.Errorf("a token whose sub is \"é\" against StringEqualsIgnoreCase on an ASCII value: result %q, want \"not proven\": %s", e.Result, e.Sentence)
+	}
+}
+
+func TestAnExactSubjectMetWithAValueIgnoringCaseOnALetterAWSMayFoldIsNotExact(t *testing.T) {
+	policy := []byte(`{"Version":"2012-10-17","Statement":[{"Sid":"Both","Effect":"Allow","Principal":` + foldedPrincipal + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"é"},"StringEqualsIgnoreCase":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}]}`)
+	a := AnswerOf(policy)
+	if len(a.Grants) != 1 {
+		t.Fatalf("%d grants, want 1", len(a.Grants))
+	}
+	if a.Grants[0].Exact {
+		t.Errorf("sub \"é\" met with sub ignoring case on an ASCII value is held exactly, as %s", a.Grants[0].Admits)
+	}
+	for _, r := range a.Rings {
+		if slices.Contains(r.GrantNumbers, 1) && r.State == "exact" {
+			t.Errorf("ring %q holds grant 1 exactly: %s", r.Label, r.Sentence)
+		}
+	}
+}
+
+func TestADenyIgnoringCaseOnALetterAWSMayFoldDoesNotRefuse(t *testing.T) {
+	policy := []byte(`{"Version":"2012-10-17","Statement":[` +
+		`{"Sid":"Allow","Effect":"Allow","Principal":` + foldedPrincipal + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/*"}}},` +
+		`{"Sid":"Deny","Effect":"Deny","Principal":` + foldedPrincipal + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEqualsIgnoreCase":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}]}`)
+	e := ExplanationOf(policy, foldedToken("repo:acme/infra:ref:refs/heads/mé"))
+	if e.Result != "not proven" {
+		t.Errorf("a Deny ignoring case against a sub holding \"é\": result %q, want \"not proven\": %s", e.Result, e.Sentence)
 	}
 }

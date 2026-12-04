@@ -370,7 +370,7 @@ func asksNoExternalID(g trust.Grant, term eval.Term) bool {
 func anyValue(s eval.Shape) bool {
 	switch s.Kind {
 	case eval.ShapeGlob:
-		return strings.Trim(s.Text, "*?") == ""
+		return strings.Count(s.Text, "*")+strings.Count(s.Text, "?") == len(s.Text)
 	case eval.ShapeUnion:
 		return slices.ContainsFunc(s.Members, anyValue)
 	case eval.ShapeIntersection:
@@ -414,12 +414,13 @@ func refused(w wayIn) bool {
 // within reports whether every token term admits, deny admits too, proven
 // claim by claim: each claim deny constrains, term constrains to a set
 // whose meet with deny's is that set, which eval decides for a value by
-// membership and for a pattern only against the same pattern. A claim
+// membership and for a pattern only against the same pattern, member by
+// member, as eval.Within answers it without building the meet. A claim
 // either holds as Unknown proves nothing.
 func within(term, deny eval.Term) bool {
 	for claim, d := range deny {
 		t, constrained := term[claim]
-		if !constrained || eval.IsUnknown(t) || eval.IsUnknown(d) || t.Meet(d).String() != t.String() {
+		if !constrained || eval.IsUnknown(t) || eval.IsUnknown(d) || !eval.Within(t, d) {
 			return false
 		}
 	}

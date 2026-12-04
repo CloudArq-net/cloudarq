@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 372 bytes · 18 lines · 1 statement
 sha256 3c4341476df79f59278dd982501f224bcac3990aecffdce108bbe2d826c1b22f
 
-Anyone on www.amazon.com could assume this role.
+Not ruled out: anyone on www.amazon.com.
 
   Anyone                    exact             No grant is placed with people who have no account anywhere.
   Anyone on www.amazon.com  unknown  grant 1  Anyone on www.amazon.com could assume this role; which claims name an owner is not recorded.

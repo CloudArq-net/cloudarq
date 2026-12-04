@@ -38,6 +38,15 @@ func TestShapeOfEachNode(t *testing.T) {
 			{Kind: ShapeGlob, Text: "*b"},
 			{Kind: ShapeGlob, Text: "a*"},
 		}}},
+		{"value ignoring case, kept in lower case", IgnoringCase("Repo:ACME/x*"), Shape{Kind: ShapeIgnoringCase, Text: "repo:acme/x*"}},
+		{"value ignoring case beside a value", IgnoringCase("B").Join(Exact("a")), Shape{Kind: ShapeUnion, Members: []Shape{
+			{Kind: ShapeExact, Text: "a"},
+			{Kind: ShapeIgnoringCase, Text: "b"},
+		}}},
+		{"value ignoring case met with a glob", IgnoringCase("AB").Meet(Glob("a*")), Shape{Kind: ShapeIntersection, Members: []Shape{
+			{Kind: ShapeGlob, Text: "a*"},
+			{Kind: ShapeIgnoringCase, Text: "ab"},
+		}}},
 		{"union holding an intersection", Glob("a*").Meet(Glob("*b")).Join(Exact("c")), Shape{Kind: ShapeUnion, Members: []Shape{
 			{Kind: ShapeExact, Text: "c"},
 			{Kind: ShapeIntersection, Members: []Shape{
@@ -111,6 +120,8 @@ func (sh Shape) admits(v string) bool {
 		return v == sh.Text
 	case ShapeGlob:
 		return Glob(sh.Text).Contains(v)
+	case ShapeIgnoringCase:
+		return IgnoringCase(sh.Text).Contains(v)
 	case ShapeUnion:
 		for _, m := range sh.Members {
 			if m.admits(v) {
@@ -148,8 +159,12 @@ func genShaped() *rapid.Generator[StringSet] {
 		intersection := func() StringSet {
 			return Glob(genString().Draw(t, "p") + "?*").Meet(Glob("*?" + genString().Draw(t, "q")))
 		}
+		anyCase := func(label string) StringSet { return IgnoringCase(genString().Draw(t, label)) }
 		builders := []func() StringSet{
 			intersection,
+			func() StringSet { return pattern("glob").Meet(anyCase("met")) },
+			func() StringSet { return anyCase("beside").Join(leaf("leaf")) },
+			func() StringSet { return anyCase("anycase") },
 			func() StringSet { return intersection().Join(leaf("beside")) },
 			func() StringSet { return leaf("left").Join(leaf("right")) },
 			func() StringSet { return pattern("glob") },
@@ -184,7 +199,7 @@ func (c *shapeCensus) count(sh Shape) {
 
 func (c *shapeCensus) check(t *testing.T) {
 	t.Helper()
-	for _, k := range []ShapeKind{ShapeAny, ShapeUnknown, ShapeNone, ShapeExact, ShapeGlob, ShapeUnion, ShapeIntersection} {
+	for _, k := range []ShapeKind{ShapeAny, ShapeUnknown, ShapeNone, ShapeExact, ShapeGlob, ShapeIgnoringCase, ShapeUnion, ShapeIntersection} {
 		if c.kinds[k] == 0 {
 			t.Fatalf("no draw had kind %d (counts %v, nested %d); the law was never exercised on it", k, c.kinds, c.nestedCompound)
 		}
@@ -264,6 +279,8 @@ func rendered(sh Shape) string {
 		return strconv.QuoteToASCII(sh.Text)
 	case ShapeGlob:
 		return "like:" + strconv.QuoteToASCII(sh.Text)
+	case ShapeIgnoringCase:
+		return "anycase:" + strconv.QuoteToASCII(sh.Text)
 	case ShapeAny:
 		return "*"
 	case ShapeNone:
@@ -316,8 +333,9 @@ func TestShapeKindAgreesWithThePredicates(t *testing.T) {
 
 // TestShapeHoldsTheNodeInvariants: a union has two or more members, none of
 // them everything, nothing or another union; an intersection has two or
-// more patterns; only an exact value or a pattern has Text, and only a
-// compound has members. A caller walking the view relies on each.
+// more patterns; only an exact value, a pattern or a value ignoring case
+// has Text, and only a compound has members. A caller walking the view
+// relies on each.
 func TestShapeHoldsTheNodeInvariants(t *testing.T) {
 	var check func(t *rapid.T, sh Shape)
 	check = func(t *rapid.T, sh Shape) {
@@ -325,17 +343,17 @@ func TestShapeHoldsTheNodeInvariants(t *testing.T) {
 		if compound != (len(sh.Members) > 0) {
 			t.Fatalf("%+v: members %d on kind %d", sh, len(sh.Members), sh.Kind)
 		}
-		if sh.Text != "" && sh.Kind != ShapeExact && sh.Kind != ShapeGlob {
+		if sh.Text != "" && sh.Kind != ShapeExact && sh.Kind != ShapeGlob && sh.Kind != ShapeIgnoringCase {
 			t.Fatalf("%+v: text on kind %d", sh, sh.Kind)
 		}
 		if compound && len(sh.Members) < 2 {
 			t.Fatalf("%+v: a compound of one", sh)
 		}
 		for _, m := range sh.Members {
-			if sh.Kind == ShapeIntersection && m.Kind != ShapeGlob {
+			if sh.Kind == ShapeIntersection && m.Kind != ShapeGlob && m.Kind != ShapeIgnoringCase {
 				t.Fatalf("%+v: an intersection member of kind %d", sh, m.Kind)
 			}
-			if sh.Kind == ShapeUnion && m.Kind != ShapeExact && m.Kind != ShapeGlob && m.Kind != ShapeIntersection {
+			if sh.Kind == ShapeUnion && m.Kind != ShapeExact && m.Kind != ShapeGlob && m.Kind != ShapeIgnoringCase && m.Kind != ShapeIntersection {
 				t.Fatalf("%+v: a union member of kind %d", sh, m.Kind)
 			}
 			check(t, m)

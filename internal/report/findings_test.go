@@ -5,12 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 
@@ -488,7 +492,11 @@ const recognitionEchoed = `,"recognitions":[{"declaration":"aws:123456789012","s
 // finding says and a policy alone does not: an account its Organization's
 // management account manages (located), and the finding's keys, which every
 // finding of the role carries. Recognising moves nothing there, and says
-// nothing else.
+// nothing else. The one thing the bundle says beside is what the members
+// of its Organization it read say: a role pinned to the Organization,
+// beside an account declared, which its policy alone leaves a named
+// outsider not known, is one exactly, since the management account, a
+// member, is declared by nobody.
 func TestARoleNotPinnedToTheAccountIsAnsweredAsItsPolicyAlone(t *testing.T) {
 	bundle := bundleOf(t, organizationMember(management, nil), testRole{"deploy", githubTrust}, testRole{"stranger", strangerTrust},
 		testRole{"managed", managementTrust}, testRole{"org", orgTrust}, testRole{"worker", serviceTrust})
@@ -498,6 +506,14 @@ func TestARoleNotPinnedToTheAccountIsAnsweredAsItsPolicyAlone(t *testing.T) {
 			got := f.Roles[i].Answer
 			if bytes.Count(got, []byte(recognitionEchoed)) != 1 {
 				t.Fatalf("owners %+q, %s: the account is not echoed as recognised once:\n%s", owners, f.Roles[i].Name, got)
+			}
+			if document == orgTrust && owners == "aws:444455556666" {
+				alone := placesStated(answerOf(t, AdmitsFor([]byte(document), []byte(owners))))
+				if bundled := placesStated(answerOf(t, got)); !slices.EqualFunc(bundled, [][]string{{"service unknown"}, {"outsider exact"}}, slices.Equal) ||
+					!slices.EqualFunc(alone, [][]string{{"service unknown"}, {"outsider unknown"}}, slices.Equal) {
+					t.Errorf("owners %+q, %s: lands %v in the bundle and %v alone, want outsider exact and outsider unknown", owners, f.Roles[i].Name, bundled, alone)
+				}
+				continue
 			}
 			if want := located(AdmitsFor([]byte(document), []byte(owners)), "no"); !bytes.Equal(roleUnkeyed(t, bytes.Replace(got, []byte(recognitionEchoed), nil, 1)), want) {
 				t.Errorf("owners %+q, %s: the answer is not AdmitsFor's\n got %s\nwant %s", owners, f.Roles[i].Name, got, want)
@@ -679,11 +695,17 @@ func TestARoleAnAnswerWouldMoveSaysWhatItWouldRead(t *testing.T) {
 	}
 	bundle := bundleOf(t, organizationMember(management, nil), roles...)
 	f := findingsOf(t, bundle, "")
+	// the bundle holds the management account in the Organization, so a
+	// yes to either question moves a role pinned to that account
+	movesManaged := []moveShape{
+		{"aws:" + management, managementQuestion, "If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.", nil},
+		{"aws:" + orgID, organizationQuestion, "If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.", nil},
+	}
 	want := [][]moveShape{
-		{{"aws:" + management, managementQuestion, "If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.", nil}},
+		movesManaged,
 		{{"aws:" + orgID, organizationQuestion, "If aws:o-exampleorgid is yours, this role reads: Any cloud service can assume this role.", nil}},
 		{}, {}, {},
-		{{"aws:" + management, managementQuestion, "If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.", nil}},
+		movesManaged,
 	}
 	for i, role := range f.Roles {
 		if role.WouldMove == nil || len(role.WouldMove) != len(want[i]) {
@@ -818,7 +840,9 @@ func populationPlaces(a Answer) [][]string {
 }
 
 // asDeclared is a sentence's spans with the words that say an owner was
-// recognised put as the words a declaration of it is said in, and each run
+// recognised put as the words a declaration of it is said in, without what
+// a line says of an Organization's members beside it, which the echo of
+// one declared says instead (withoutMembersClause), and each run
 // of unmarked text joined into one span, so that a sentence that names an
 // owner recognised compares span for span with the one that names it
 // declared.
@@ -827,6 +851,7 @@ func asDeclared(in []Span) []Span {
 	for _, s := range in {
 		s.Text = strings.ReplaceAll(s.Text, "owners declared or recognised as yours", "owners declared as yours")
 		s.Text = strings.ReplaceAll(s.Text, "recognised: the account this scan read", "declared as yours")
+		s.Text = withoutMembersClause(s.Text)
 		if s.Mark == "" && s.Note == 0 && s.Text == ", declared as yours, and " {
 			s.Text = " and "
 		}
@@ -1097,10 +1122,11 @@ func oneRoleFindings(t fataler, bundle []byte, owners string) findingsShape {
 // for the Organization; a yes that would move nothing; an owner asked about
 // that the declaration already declares; a near miss of one declared,
 // which declares something else; an Organization managed by the account
-// read, which is recognised and so not asked about; and declarations
-// refused whole.
+// read, which is recognised and so not asked about; declarations refused
+// whole; and populations the members the bundle holds settle, which the
+// bundle naming none leaves not known.
 type suggestionCounts struct {
-	asked, managementMoves, organizationMoves, movesNothing, declared, nearMiss, managedByTheAccountRead, refusedWhole int
+	asked, managementMoves, organizationMoves, movesNothing, declared, nearMiss, managedByTheAccountRead, refusedWhole, settled int
 }
 
 func (c *suggestionCounts) add(d suggestionCounts) {
@@ -1112,21 +1138,28 @@ func (c *suggestionCounts) add(d suggestionCounts) {
 	c.nearMiss += d.nearMiss
 	c.managedByTheAccountRead += d.managedByTheAccountRead
 	c.refusedWhole += d.refusedWhole
+	c.settled += d.settled
 }
 
 // holdSuggesting holds one policy, read from account in the Organization
 // id managed by management, with one declaration, to the property: an owner
 // the findings ask about moves nothing until it is declared, and declared,
-// it is an owner declared by hand. The role's answer is the one it gives
-// in a bundle that names no Organization, byte for byte, but for where the
-// role is, which every finding of it says (located), and that one is its
+// it is an owner declared by hand, the Organization with the accounts the
+// bundle holds to be in it. The role's answer is the one it gives in a
+// bundle that names no Organization, byte for byte, but for where the
+// role is, which every finding of it says (located), or, with the
+// Organization declared, where it lands, as held says, and that one is its
 // policy's with the account read recognised, but for the keys every
 // finding of the role carries; the findings ask
 // about the management account, unless it is the account read, and the
 // Organization, each said to be declared exactly when the declaration
 // declares it; and declaring one gives the answer a bundle that names no
 // Organization gives with it declared, the role saying beforehand what it
-// would read exactly when that yes moves a population of it.
+// would read exactly when that yes moves a population of it. The one
+// thing the Organization does before it is declared is what its members
+// read say: a population pinned to an AWS account or Organization that the
+// bundle naming none leaves a named outsider not known, those members not
+// read, the members the bundle holds may place exactly, and nowhere else.
 func holdSuggesting(t fataler, policy []byte, account, management, id, owners string) (c suggestionCounts) {
 	member, none := oneRoleBundle(t, policy, account, management, id), oneRoleBundle(t, policy, account, "", "")
 	f, g := oneRoleFindings(t, member, owners), oneRoleFindings(t, none, owners)
@@ -1137,8 +1170,35 @@ func holdSuggesting(t fataler, policy []byte, account, management, id, owners st
 	if management == account {
 		where = "yes"
 	}
+	// held is whether the answer a bundle in the Organization gives with
+	// owners is the one a bundle naming none gives: byte for byte where the
+	// Organization is not declared; and where it is, each population where
+	// it lands and in what state, with the account that manages it declared
+	// by hand as well, since the bundle holds that account, and the account
+	// read, which is recognised, to be in it. Either way but for the
+	// populations the members read settle (settles), and, where none is,
+	// for the echo of an owner declared whose doubt they settle while
+	// another's stays.
+	held := func(owners string, answer []byte) bool {
+		var other []byte
+		if pastABound(owners) || !declaredIn(owners, "aws:"+id) {
+			other = located(oneRoleFindings(t, none, owners).Roles[0].Answer, where)
+			if bytes.Equal(answer, other) {
+				return true
+			}
+		} else {
+			byHand := withOwner(owners, "aws:"+management)
+			if pastABound(byHand) {
+				fail("declaring %s beside the owners passes a bound; the property needs a smaller declaration", management)
+			}
+			other = oneRoleFindings(t, none, byHand).Roles[0].Answer
+		}
+		settled, ok := settles(answerOf(t, other), answerOf(t, answer))
+		c.settled += settled
+		return ok && (settled > 0 || declaredIn(owners, "aws:"+id) && !pastABound(owners) || bytes.Equal(withoutEcho(t, other), withoutEcho(t, answer)))
+	}
 	answer := f.Roles[0].Answer
-	if !bytes.Equal(answer, located(g.Roles[0].Answer, where)) || !bytes.Equal(roleUnkeyed(t, g.Roles[0].Answer), admitsWith(nil, policy, []byte(owners), Bundle{Account: account}.recognised())) {
+	if !held(owners, answer) || !bytes.Equal(roleUnkeyed(t, g.Roles[0].Answer), admitsWith(nil, policy, []byte(owners), Bundle{Account: account}.recognised())) {
 		fail("the Organization moved the answer\nnamed %s\n none %s", answer, g.Roles[0].Answer)
 	}
 	if len(g.Suggested) != 0 || len(g.Roles[0].WouldMove) != 0 {
@@ -1181,7 +1241,7 @@ func holdSuggesting(t fataler, policy []byte, account, management, id, owners st
 			fail("declaring %s beside the owners passes a bound; the property needs a smaller declaration", s.Declaration)
 		}
 		fy, gy := oneRoleFindings(t, member, yes), oneRoleFindings(t, none, yes)
-		if !bytes.Equal(fy.Roles[0].Answer, located(gy.Roles[0].Answer, where)) {
+		if !held(yes, fy.Roles[0].Answer) {
 			fail("%s declared is not %s declared by hand\nasked %s\n hand %s", s.Declaration, s.Declaration, fy.Roles[0].Answer, gy.Roles[0].Answer)
 		}
 		if at := slices.IndexFunc(fy.Suggested, func(d suggestedShape) bool { return d.Declaration == s.Declaration }); at < 0 || !fy.Suggested[at].Declared {
@@ -1216,6 +1276,64 @@ func holdSuggesting(t fataler, policy []byte, account, management, id, owners st
 	return c
 }
 
+// withoutMembersClause is a sentence without what a line says of an AWS
+// Organization's members not read beside an account recognised, which an
+// owner declared says in its echo instead.
+func withoutMembersClause(s string) string {
+	for _, said := range []string{", and the AWS Organization's members were not read.", ", and the AWS Organizations' members were not read."} {
+		s = strings.ReplaceAll(s, said, ".")
+	}
+	return s
+}
+
+// withoutEcho is an answer with the owners declared that no grant is
+// pinned to, and why, left out, and what its lines say of an
+// Organization's members not read (withoutMembersClause).
+func withoutEcho(t fataler, answer []byte) []byte {
+	var a map[string]any
+	if err := json.Unmarshal(answer, &a); err != nil {
+		t.Fatalf("not an answer: %v\n%s", err, answer)
+	}
+	if d, ok := a["declarations"].(map[string]any); ok {
+		delete(d, "unmatched")
+	}
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	return []byte(withoutMembersClause(string(out)))
+}
+
+// settles is how many populations of after the members a bundle holds
+// place exactly where before, the same policy's answer without them, leaves
+// them not known: each pinned to an AWS account or Organization, a named
+// outsider in both; and whether every other population lands where it
+// does in before, in the state it is in there.
+func settles(before, after Answer) (settled int, ok bool) {
+	if len(before.Grants) != len(after.Grants) {
+		return 0, false
+	}
+	for i, g := range before.Grants {
+		if len(g.Populations) != len(after.Grants[i].Populations) {
+			return 0, false
+		}
+		for j, b := range g.Populations {
+			a := after.Grants[i].Populations[j]
+			aws := slices.ContainsFunc(a.Owners, func(o Owner) bool { return o.Scope == "account" || o.Scope == "organisation" })
+			switch {
+			case a.Place != b.Place:
+				return 0, false
+			case a.State == b.State:
+			case a.Place == "outsider" && b.State == "unknown" && a.State == "exact" && aws:
+				settled++
+			default:
+				return 0, false
+			}
+		}
+	}
+	return settled, true
+}
+
 // nearlyDeclares reports whether a declaration holds a line one step from
 // declaring the owner: a near miss of it, or a beginning of it.
 func nearlyDeclares(owners, owner string) bool {
@@ -1224,11 +1342,32 @@ func nearlyDeclares(owners, owner string) bool {
 	})
 }
 
+// TestAHeldAccountBesideAnUnreadConstraintNamingItIsInDoubt is a draw of
+// the property below (seed 10253294512420093091): read from 444455556666 in
+// the Organization o-f6g7h8i9j0, managed by 111122223333, with the
+// Organization declared, the grant pinned to a role of 111122223333 or of
+// 111122223334 is a named outsider not known, beside aws:PrincipalAccount
+// IfExists left unread, which may confine it to 111122223333, an account
+// the Organization holds: as it is with the Organization and 111122223333
+// declared by hand, and not exactly an outsider.
+func TestAHeldAccountBesideAnUnreadConstraintNamingItIsInDoubt(t *testing.T) {
+	policy := policyOf(
+		`{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalArn":["arn:aws:iam::111122223333:role/*","arn:aws:iam::111122223333:role/*","arn:aws:iam::111122223334:role/*"]},"StringEqualsIfExists":{"aws:PrincipalAccount":["111122223333","111122223333","111122223333"]}}}`,
+		`{"Effect":"Allow","Principal":{"AWS":"111122223333"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalOrgID":"o-f6g7h8i9j0"}}}`)
+	const account, management, id, owners = "444455556666", "111122223333", "o-f6g7h8i9j0", "aws:o-f6g7h8i9j0"
+	f := oneRoleFindings(t, oneRoleBundle(t, policy, account, management, id), owners)
+	if got := placesStated(answerOf(t, f.Roles[0].Answer)); len(got) != 3 || !slices.Equal(got[2], []string{"outsider unknown"}) {
+		t.Errorf("with %s declared, the grants land %v; grant 3 must be a named outsider, unknown", owners, got)
+	}
+	holdSuggesting(t, policy, account, management, id, owners)
+}
+
 // TestAnOwnerAskedAboutMovesNothingUntilDeclared is the property behind
 // the questions the findings ask of an AWS Organization, over every JSON
 // file under testdata and over generated policies: the management account
 // and the Organization the bundle names are never the reader's until they
-// declare them, and declared, each is any owner declared. Each document is
+// declare them, and declared, each is any owner declared, the Organization
+// with the accounts the bundle holds to be in it. Each document is
 // read in an Organization managed by each AWS account it pins, by an
 // account it does not and by the account read itself, and in each
 // Organization it pins and one it does not, with no owner, all it pins,
@@ -1271,7 +1410,7 @@ func TestAnOwnerAskedAboutMovesNothingUntilDeclared(t *testing.T) {
 	})
 	t.Logf("corpus: %d documents, %+v", len(docs), corpusSeen)
 	if corpusSeen.managementMoves == 0 || corpusSeen.organizationMoves == 0 || corpusSeen.movesNothing == 0 || corpusSeen.declared == 0 ||
-		corpusSeen.nearMiss == 0 || corpusSeen.managedByTheAccountRead == 0 || corpusSeen.refusedWhole == 0 {
+		corpusSeen.nearMiss == 0 || corpusSeen.managedByTheAccountRead == 0 || corpusSeen.refusedWhole == 0 || corpusSeen.settled == 0 {
 		t.Fatalf("over the corpus the property saw %+v; each count must be positive", corpusSeen)
 	}
 
@@ -1314,4 +1453,290 @@ func TestAnOwnerAskedAboutMovesNothingUntilDeclared(t *testing.T) {
 		generated.managedByTheAccountRead == 0 || generated.refusedWhole == 0 {
 		t.Fatalf("over generated policies the property saw %+v; each count but nearMiss must be positive", generated)
 	}
+}
+
+// placesStated is where each population of an answer lands, and in what
+// state, grant by grant.
+func placesStated(a Answer) [][]string {
+	out := make([][]string, len(a.Grants))
+	for i, g := range a.Grants {
+		for _, p := range g.Populations {
+			out[i] = append(out[i], p.Place+" "+p.State)
+		}
+	}
+	return out
+}
+
+// roleNamed is the answer the findings give the role of that name.
+func roleNamed(t *testing.T, f findingsShape, name string) (Answer, []moveShape) {
+	t.Helper()
+	for _, r := range f.Roles {
+		if r.Name == name {
+			return answerOf(t, r.Answer), r.WouldMove
+		}
+	}
+	t.Fatalf("no role %s in %+v", name, f.Roles)
+	return Answer{}, nil
+}
+
+// TestBundle04sManagementAccountIsYoursWithItsOrganizationDeclared: the
+// bundle read the account that manages its Organization, and the
+// Organization's id, whole, in the answer DescribeOrganization gave, so
+// with the Organization declared, OrganizationAccountAccessRole, which
+// trusts that account, is the reader's exactly, the account declared as
+// theirs through it; and the Organization's question says beforehand that
+// a yes moves it. Nothing more is recognised.
+func TestBundle04sManagementAccountIsYoursWithItsOrganizationDeclared(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "bundles", "04-member-account", "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := findingsOf(t, raw, "aws:"+orgID)
+	a, _ := roleNamed(t, f, "OrganizationAccountAccessRole")
+	if got := placesStated(a); !slices.EqualFunc(got, [][]string{{"yours exact"}}, slices.Equal) {
+		t.Fatalf("with %s declared, OrganizationAccountAccessRole lands %v, want yours exact", orgID, got)
+	}
+	if o := a.Grants[0].Populations[0].Owners; len(o) != 1 || o[0].Declaration != "aws:"+management || !o[0].Declared || o[0].Recognised {
+		t.Errorf("the owner is %+v, want aws:%s declared", o, management)
+	}
+	if len(a.Declarations.Unmatched) != 0 {
+		t.Errorf("the Organization declared moved the role and is said to match nothing: %+v", a.Declarations.Unmatched)
+	}
+	if len(f.Recognised) != 1 || f.Recognised[0].Declaration != "aws:"+bundleAccount {
+		t.Errorf("recognised %+v, want the account read alone", f.Recognised)
+	}
+	before := findingsOf(t, raw, "")
+	a, moves := roleNamed(t, before, "OrganizationAccountAccessRole")
+	if got := placesStated(a); !slices.EqualFunc(got, [][]string{{"outsider exact"}}, slices.Equal) {
+		t.Fatalf("with nothing declared, OrganizationAccountAccessRole lands %v, want outsider exact", got)
+	}
+	if !slices.ContainsFunc(moves, func(m moveShape) bool { return m.Declaration == "aws:"+orgID }) {
+		t.Errorf("the Organization's yes moves OrganizationAccountAccessRole, and the role says %+v", moves)
+	}
+}
+
+// TestTheAccountReadIsYoursThroughItsOrganizationToo: the account the
+// bundle was read from is held in the Organization as the account that
+// manages it is, and with the Organization declared a role pinned to it is
+// the reader's exactly, as it is recognised; so is the management account
+// where it is the account read.
+func TestTheAccountReadIsYoursThroughItsOrganizationToo(t *testing.T) {
+	for _, c := range []struct{ policy, management string }{{ownAccountTrust, management}, {ownAccountTrust, bundleAccount}, {managementTrust, management}} {
+		f := oneRoleFindings(t, oneRoleBundle(t, []byte(c.policy), bundleAccount, c.management, orgID), "aws:"+orgID)
+		if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{"yours exact"}}, slices.Equal) {
+			t.Errorf("managed by %s, %s lands %v, want yours exact", c.management, c.policy, got)
+		}
+	}
+}
+
+// TestNoMembershipIsHeldOfAnOrganizationNotReadWhole: where the bundle
+// read no Organization, was refused it, or reads the account in none, the
+// management account is the named outsider it is with no membership held,
+// and not known beside the Organization declared, whose members were not
+// read; where it names another Organization than the one declared, it is
+// a named outsider exactly, held in that other one. Where it writes the account,
+// the Organization or a member of it twice, in one letter case or two, the
+// bundle is refused whole, as one writing any member twice is, and no
+// membership is held of it either.
+func TestNoMembershipIsHeldOfAnOrganizationNotReadWhole(t *testing.T) {
+	member := string(oneRoleBundle(t, []byte(managementTrust), bundleAccount, management, orgID))
+	twice := func(from, to string) string {
+		if !strings.Contains(member, from) {
+			t.Fatalf("the bundle holds no %s", from)
+		}
+		return strings.Replace(member, from, to, 1)
+	}
+	none := string(oneRoleBundle(t, []byte(managementTrust), bundleAccount, "", ""))
+	withOrg := func(o string) string { return strings.Replace(none, `"pages":`, `"organization":`+o+`,"pages":`, 1) }
+	cases := map[string]struct{ bundle, owners, want string }{
+		"no Organization read": {none, "aws:" + orgID, "outsider unknown"},
+		"not a member":         {withOrg(`{"status":"not-a-member"}`), "aws:" + orgID, "outsider unknown"},
+		"refused": {strings.Replace(withOrg(`{"status":"refused"}`), `"refused":[]`,
+			`"refused":[{"call":"organizations:DescribeOrganization","code":"AccessDeniedException","message":"no"}]`, 1), "aws:" + orgID, "outsider unknown"},
+		"another Organization": {member, "aws:o-a1b2c3d4e5", "outsider exact"},
+	}
+	for name, c := range cases {
+		f := oneRoleFindings(t, []byte(c.bundle), c.owners)
+		if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{c.want}}, slices.Equal) {
+			t.Errorf("%s: the management account lands %v, want %s", name, got, c.want)
+		}
+	}
+	const notAsWritten = ", so this bundle is not as cloudarq-collect wrote it"
+	refused := map[string]struct{ bundle, want string }{
+		"the id twice": {twice(`"id":"`+orgID+`"`, `"id":"o-a1b2c3d4e5","id":"`+orgID+`"`),
+			`the bundle's organization holds the member "id" twice, and which of the two is meant is not known` + notAsWritten},
+		"the id twice alike": {twice(`"id":"`+orgID+`"`, `"id":"`+orgID+`","id":"`+orgID+`"`),
+			`the bundle's organization holds the member "id" twice, and which of the two is meant is not known` + notAsWritten},
+		"the id twice in two cases": {twice(`"id":"`+orgID+`"`, `"ID":"o-a1b2c3d4e5","id":"`+orgID+`"`),
+			`the bundle's organization holds the member "ID", which differs from "id" only by case` + notAsWritten},
+		"the management account twice": {twice(`"management_account":"`+management+`"`, `"management_account":"444455556666","management_account":"`+management+`"`),
+			`the bundle's organization holds the member "management_account" twice, and which of the two is meant is not known` + notAsWritten},
+		"the account twice": {twice(`"account":"`+bundleAccount+`"`, `"Account":"`+bundleAccount+`","account":"`+bundleAccount+`"`),
+			`the bundle's top level holds the member "Account", which differs from "account" only by case` + notAsWritten},
+		"the Organization twice": {twice(`"organization":{`, `"organization":{"status":"not-a-member"},"organization":{`),
+			`the bundle's top level holds the member "organization" twice, and which of the two is meant is not known` + notAsWritten},
+	}
+	for name, c := range refused {
+		var f findingsShape
+		if err := json.Unmarshal(Findings([]byte(c.bundle), []byte("aws:"+orgID), "cloudarq test"), &f); err != nil || f.Error != c.want || len(f.Roles) != 0 {
+			t.Errorf("%s: the findings are %v, %q, %d roles, want the bundle refused: %q", name, err, f.Error, len(f.Roles), c.want)
+		}
+	}
+	f := oneRoleFindings(t, []byte(member), "aws:"+orgID)
+	if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{"yours exact"}}, slices.Equal) {
+		t.Errorf("written once, the management account lands %v, want yours exact", got)
+	}
+}
+
+// TestTheMembersABundleReadDecideWhereTheyCan: bundle 04 read, in the
+// answer DescribeOrganization gave, that the account it was read from and
+// the account that manages o-exampleorgid are its members. Where the
+// members read hold an account, they decide: with the Organization
+// declared, OrganizationAccountAccessRole, which trusts the management
+// account, is yours, and with another declared it is a named outsider,
+// exactly; organization-reader, pinned to the Organization, is a named
+// outsider exactly, since a member read is an account nobody declared. An
+// account the members read do not hold, partner-audit's, is a named
+// outsider not known beside the Organization declared, and the
+// Organization is echoed with words saying its members were not read; so
+// is organization-reader where every member read is the reader's. A bundle
+// read from the management account, the one member it read, recognised,
+// leaves the Organization a named outsider not known.
+func TestTheMembersABundleReadDecideWhereTheyCan(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "bundles", "04-member-account", "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const unread = ", and the AWS Organization's members were not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known"
+	for _, c := range []struct {
+		owners, role string
+		want         [][]string
+		echo         string
+	}{
+		{"aws:" + orgID, "OrganizationAccountAccessRole", [][]string{{"yours exact"}}, ""},
+		{"aws:o-a1b2c3d4e5", "OrganizationAccountAccessRole", [][]string{{"outsider exact"}}, ""},
+		{"", "organization-reader", [][]string{{"service unknown"}, {"outsider exact"}}, ""},
+		{"aws:" + orgID, "partner-audit", [][]string{{"outsider unknown"}},
+			"taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:444455556666" + unread},
+		{"aws:o-a1b2c3d4e5", "partner-audit", [][]string{{"outsider unknown"}},
+			"taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:444455556666" + unread},
+		{"aws:" + management, "organization-reader", [][]string{{"service unknown"}, {"outsider unknown"}},
+			"taken, though no grant that admits is pinned to it: grant 2 is pinned to aws:" + orgID + unread},
+	} {
+		a, _ := roleNamed(t, findingsOf(t, raw, c.owners), c.role)
+		if got := placesStated(a); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("%s with %q declared lands %v, want %v", c.role, c.owners, got, c.want)
+		}
+		var echoed []string
+		for _, u := range a.Declarations.Unmatched {
+			echoed = append(echoed, u.Sentence)
+		}
+		if c.echo != "" && !slices.Contains(echoed, c.echo) || c.echo == "" && slices.ContainsFunc(echoed, func(s string) bool { return strings.Contains(s, "members were not read") }) {
+			t.Errorf("%s with %q declared echoes %q, want %q", c.role, c.owners, echoed, c.echo)
+		}
+	}
+	f := oneRoleFindings(t, oneRoleBundle(t, []byte(orgTrust), management, management, orgID), "")
+	if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{"service unknown"}, {"outsider unknown"}}, slices.Equal) {
+		t.Errorf("read from the management account, its one member read, organization-reader lands %v, want outsider unknown", got)
+	}
+}
+
+// TestARecognisedAccountBesideItsOrganizationSaysTheMembersWereNotRead:
+// bundle 05 was read from the management account, the one member of
+// o-exampleorgid it read, which is recognised and never echoed; so
+// organization-reader, pinned to the Organization, is a named outsider not
+// known, and its line says why, in the words the echo of an owner declared
+// says it: the AWS Organization's members were not read. The line of
+// bundle 04's, whose management account, a member read, nobody declared,
+// is exact and says nothing of them.
+func TestARecognisedAccountBesideItsOrganizationSaysTheMembersWereNotRead(t *testing.T) {
+	const said = "aws:o-exampleorgid could assume this role and is not declared as yours, and the AWS Organization's members were not read."
+	for _, c := range []struct {
+		bundle, owners, want string
+	}{
+		{"05-management-account-declared", "", said},
+		{"05-management-account-declared", "aws:111122223333", said},
+		{"04-member-account", "", "aws:o-exampleorgid can assume this role and is not declared as yours."},
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "bundles", c.bundle, "bundle.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := roleNamed(t, findingsOf(t, raw, c.owners), "organization-reader")
+		i := slices.IndexFunc(a.Rings, func(r Row) bool { return r.Place == "outsider" })
+		if i < 0 || a.Rings[i].Sentence != c.want || !slices.Equal(a.Rings[i].GrantNumbers, []int{2}) {
+			t.Errorf("%s with %q declared: the named outsider's line is %+v, want grant 2, %q", c.bundle, c.owners, a.Rings, c.want)
+		}
+		if w := a.Grants[1].Populations[0].Way; w == nil || w.Who == nil || w.Who.Sentence != c.want {
+			t.Errorf("%s with %q declared: grant 2's population says %+v, want %q", c.bundle, c.owners, w, c.want)
+		}
+		if text := a.Text(Options{}); !strings.Contains(text, "grant 2  "+c.want+"\n") {
+			t.Errorf("%s with %q declared: the text does not say %q:\n%s", c.bundle, c.owners, c.want, text)
+		}
+	}
+}
+
+// TestAnOrganizationOfManyMembersTakesTimeOfTheBundle: whether a bundle
+// writes each member of its Organization once is asked of every member the
+// bundle writes there, and the members the engine does not read are as
+// many as the bundle carries, so the answer must take time that grows as
+// the bundle does. Found by comparing each member with every one before
+// it, bundle 04 with four times the members took sixteen times as long.
+//
+// The smaller bundle is timed read four times over, so that each sample
+// of either size holds the same members and runs about as long: a sample
+// short enough to finish before the scheduler hands its processor to
+// another program is otherwise faster on a busy machine than a long one,
+// and a ratio of the two then grows with the load and not the code. Each
+// sample is taken after a collection, so that none pays for the garbage
+// of the one before, and the two sizes are sampled in turn, the fastest
+// of each kept, so that a load that comes and goes slows both or neither.
+func TestAnOrganizationOfManyMembersTakesTimeOfTheBundle(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "bundles", "04-member-account", "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = `"organization": {`
+	if bytes.Count(raw, []byte(at)) != 1 {
+		t.Fatalf("bundle 04 does not write %s once", at)
+	}
+	written := func(n int) []byte {
+		var members bytes.Buffer
+		for i := range n {
+			fmt.Fprintf(&members, `"x%07d":0,`, i)
+		}
+		return bytes.Replace(raw, []byte(at), append([]byte(at), members.Bytes()...), 1)
+	}
+	// read is the time reading bundle times times takes, each read of it
+	// holding the bundle's two memberships.
+	read := func(n int, bundle []byte, times int) time.Duration {
+		bundles := make([]Bundle, times)
+		runtime.GC()
+		start := time.Now()
+		for i := range bundles {
+			b, err := ReadBundle(bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundles[i] = b
+		}
+		took := time.Since(start)
+		for _, b := range bundles {
+			if len(b.members) != 2 {
+				t.Fatalf("with %d members more, bundle 04 holds the memberships %+v, want its two", n, b.members)
+			}
+		}
+		return took
+	}
+	const n = 10000
+	small, large := written(n), written(4*n)
+	one, four := time.Hour, time.Hour
+	for range 7 {
+		one = min(one, read(n, small, 4)/4)
+		four = min(four, read(4*n, large, 1))
+	}
+	if four > 9*one {
+		t.Errorf("%d members more took %s and %d took %s, %.1f times as long", 4*n, four.Round(time.Microsecond), n, one.Round(time.Microsecond), float64(four)/float64(one))
+	}
+	t.Logf("%d members more took %s and %d took %s, %.1f times as long", 4*n, four.Round(time.Microsecond), n, one.Round(time.Microsecond), float64(four)/float64(one))
 }

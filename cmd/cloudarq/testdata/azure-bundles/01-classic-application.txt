@@ -1,0 +1,60 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 900 bytes · 24 lines · 2 credentials
+sha256 ce2aedf7112ab3ac7af60914f12d963c9443d44b1990408c6faab9660831b2c3
+
+A named outsider can sign in as this application through these credentials.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grants 1, 2  github:acme can sign in as this application through these credentials and is not declared as yours.
+  Your pipelines        exact               No grant is confined to owners declared as yours.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 2 · credential[0] "github-main" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This application admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"         exactly this audience · line 8 audiences
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 6 subject
+any other claim  any                                  unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/app:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-main" · offset 14 · 433 bytes · lines 2-12 · issuer at line 5 issuer · sha256 c85ec6e6ad0f5e8ec108c651976ffb2632496ccc666acbd9fe28ea9bb80b8b03
+
+grant 2 of 2 · credential[1] "github-production" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This application admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:environment:production.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                  IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"            exactly this audience · line 19 audiences
+sub              "repo:acme/app:environment:production"  exactly this subject · line 17 subject
+any other claim  any                                     unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/app:environment:production"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[1] "github-production" · offset 461 · 427 bytes · lines 13-23 · issuer at line 16 issuer · sha256 0120c3f7d376486548a7817e4615cff64c844cdf0b4208d4a737a3d47d8da6ad
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

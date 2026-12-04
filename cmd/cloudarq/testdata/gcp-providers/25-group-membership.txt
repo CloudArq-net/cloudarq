@@ -1,0 +1,37 @@
+read as google workload identity pool providers · 593 bytes · 17 lines · 1 provider
+sha256 fd7a57f35308cfc153a872f6bf21b4f9a1409dc16ab09651b62ca893b7f40387
+
+Anyone could obtain a federated token through these providers.
+
+  Anyone                unknown  grant 1  Anyone could obtain a federated token through these providers: whether acme.okta.com/oauth2/default requires an account was not surveyed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/okta, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/okta/providers/okta" · Allow · https://acme.okta.com/oauth2/default · anyone · unknown
+This provider admits any token from acme.okta.com/oauth2/default whose aud is https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/okta/providers/okta, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+CLAIM            ADMITS                                                                                                         IN WORDS · AS WRITTEN
+aud              "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/okta/providers/okta"  exactly this audience · line 10 attributeCondition, line 13 oidc.allowedAudiences
+any other claim  any                                                                                                            unconstrained · nothing in the provider narrows it
+
+notes
+  1  "'admins' in google.groups" tests membership of google.groups, which maps to the claim groups; a list-valued claim is outside what this parser models, so groups is read as unconstrained
+     caveat · groups · attributeCondition
+  2  same as note 1
+     anomaly · unmodelled-construct · groups · in · attributeCondition
+
+a token this grant admits
+  {
+    "iss": "https://acme.okta.com/oauth2/default",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/okta/providers/okta"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant; the set is an upper bound, so the token is admitted by the bound, not proven admitted by the provider.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/okta/providers/okta" · offset 0 · 592 bytes · lines 1-17 · issuer at line 12 oidc.issuerUri · sha256 96943825c09b4aa83e5dc137cb2bdcac04d88354e1454429b6f0f133d349d6eb

@@ -1,0 +1,48 @@
+read as entra federated identity credentials · 496 bytes · 14 lines · 1 credential
+sha256 0c53de8c1139ad23693aaaa3caeadb40266717567a855d800941276e7a15b330
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-shouting" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("required claim missing")   not evaluated · note 2 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  claims['REPOSITORY_ID'] differs from claims['repository_id'] only in case; Microsoft does not say whether claim names are case-sensitive, so whether Entra refuses the expression, applies the clause as written, reads it as claims['repository_id'] or drops that clause alone is not documented, and repository_id is not read
+     caveat · repository_id · claimsMatchingExpression.value
+  2  claims['SUB'] differs from claims['sub'] only in case; Microsoft does not say whether claim names are case-sensitive, so whether Entra refuses the expression, applies the clause as written, reads it as claims['sub'] or drops that clause alone is not documented, and sub is not read
+     caveat · sub · claimsMatchingExpression.value
+  3  the expression names no clause on repository_id or repository_owner_id; Microsoft says a flexible federated identity credential for issuer "https://token.actions.githubusercontent.com" must match one of them, so whether Entra accepts or evaluates this expression is not documented
+     caveat · sub · claimsMatchingExpression.value
+  4  the expression names no clause on sub; Microsoft says a flexible federated identity credential for issuer "https://token.actions.githubusercontent.com" must match it, so whether Entra accepts or evaluates this expression is not documented
+     caveat · sub · claimsMatchingExpression.value
+  5  same as note 1
+     anomaly · claim-folded · repository_id · claims['REPOSITORY_ID'] · claimsMatchingExpression.value
+  6  same as note 2
+     anomaly · claim-folded · sub · claims['SUB'] · claimsMatchingExpression.value
+  7  same as note 3
+     anomaly · unmodelled-construct · sub · missing required claim · claimsMatchingExpression.value
+  8  same as note 4
+     anomaly · unmodelled-construct · sub · missing required claim · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-infra-main-shouting" · offset 0 · 495 bytes · lines 1-14 · issuer at line 4 issuer · sha256 5167250a5a53201b5303d58c45ffd9b46d9236fd02eb5b387eafbee54a032a38

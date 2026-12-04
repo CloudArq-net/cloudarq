@@ -177,7 +177,23 @@ func (e *encoder) answer(a Answer) {
 	e.listing("nobody", a.Nobody)
 	e.declarations(a.Declarations)
 	e.bounds(a.Bounds)
+	if len(a.Remarks) > 0 {
+		e.strings("remarks", a.Remarks)
+	}
 	e.end(saved)
+}
+
+// azureAnswer writes an Azure answer: the Answer as answer writes it, then
+// the dialect, as encoding/json writes the AzureAnswer that embeds it. It
+// is kept out of answer, which the WebAssembly engine carries and which
+// writes AWS's answers alone.
+func (e *encoder) azureAnswer(a AzureAnswer) {
+	e.answer(a.Answer)
+	// answer always writes v first, so the object it closed has a member
+	// and the dialect follows a comma.
+	e.b = append(e.b[:len(e.b)-1], `,"dialect":`...)
+	e.quote(a.Dialect)
+	e.b = append(e.b, '}')
 }
 
 // bounds writes what was not read that could narrow the rings, and nothing
@@ -306,7 +322,8 @@ func (e *encoder) leaf(l *Leaf) {
 	e.end(saved)
 }
 
-// fix writes how the policy could shut a population out.
+// fix writes how the policy could shut a population out, and the
+// narrowing of it the reader asked for.
 func (e *encoder) fix(f *Fix) {
 	saved := e.begin()
 	e.str("status", f.Status)
@@ -325,6 +342,31 @@ func (e *encoder) fix(f *Fix) {
 		e.leaf(&d.Leaf)
 		e.numbers("grantNumbers", d.GrantNumbers)
 		e.str("sha256", d.SHA256)
+		if a := d.Adds; a != nil {
+			e.key("adds")
+			added := e.begin()
+			e.key("conditions")
+			if a.Conditions == nil {
+				e.null()
+			} else {
+				e.b = append(e.b, '[')
+				for i, c := range a.Conditions {
+					e.comma(i)
+					one := e.begin()
+					e.str("key", c.Key)
+					e.str("value", c.Value)
+					e.end(one)
+				}
+				e.b = append(e.b, ']')
+			}
+			e.str("operator", a.Operator)
+			e.str("form", a.Form)
+			e.num("offset", a.Offset)
+			e.num("length", a.Length)
+			e.str("text", a.Text)
+			e.num("line", a.Line)
+			e.end(added)
+		}
 		e.end(inner)
 	}
 	for _, s := range []struct {
@@ -339,6 +381,11 @@ func (e *encoder) fix(f *Fix) {
 		e.str("sentence", s.s.Sentence)
 		e.spans("spans", s.s.Spans)
 		e.end(inner)
+	}
+	// a narrowing the reader asked for, written as a fix is
+	if f.Narrow != nil {
+		e.key("narrow")
+		e.fix(f.Narrow)
 	}
 	e.end(saved)
 }

@@ -122,11 +122,11 @@ func (a artefact) inspect(inst instance, row ResourceType) reading {
 // parser read the value, and with no value read when the value was
 // unknown, absent or could not be read. A mark is never dropped because
 // there was nothing to redact.
-func (r reading) sensitiveNote(read bool) []trust.Anomaly {
+func (r *reading) sensitiveNote(read bool) []trust.Anomaly {
 	if len(r.sensitive) == 0 {
 		return nil
 	}
-	return []trust.Anomaly{{Kind: SensitiveValue, Construct: strings.Join(r.sensitive, ", "), Message: sensitiveSentence(r, read), Source: r.inst.address}}
+	return []trust.Anomaly{{Kind: SensitiveValue, Construct: strings.Join(r.sensitive, ", "), Message: sensitiveSentence(*r, read), Source: r.inst.address}}
 }
 
 // consulted lists the marked paths beneath an attribute that the reader
@@ -192,7 +192,7 @@ func (a artefact) widening(r reading) (trust.Grant, bool) {
 // referencesClause says what the configuration knows about the unknown
 // value's expression: the references it lists, that it lists none, or
 // that it does not describe the instance at all.
-func (r reading) referencesClause() string {
+func (r *reading) referencesClause() string {
 	var clause string
 	switch {
 	case len(r.refs) > 0:

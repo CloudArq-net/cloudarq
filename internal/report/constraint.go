@@ -16,9 +16,10 @@ import (
 // that rendering; a rendering this reader was never taught is an error, not
 // a guess.
 type Constraint struct {
-	// Kind is exact, like, union, intersection, unknown or any.
+	// Kind is exact, like, anycase, union, intersection, unknown or any.
 	Kind string `json:"kind"`
-	// Value is the value of an exact or the pattern of a like.
+	// Value is the value of an exact, the pattern of a like, or the value
+	// an anycase matches ignoring ASCII letter case, in ASCII lower case.
 	Value string `json:"value,omitempty"`
 	// Reason is why an unknown was not evaluated, as the engine recorded it.
 	Reason string `json:"reason,omitempty"`
@@ -30,6 +31,7 @@ type Constraint struct {
 const (
 	kindExact        = "exact"
 	kindLike         = "like"
+	kindAnycase      = "anycase"
 	kindUnion        = "union"
 	kindIntersection = "intersection"
 	kindUnknown      = "unknown"
@@ -57,12 +59,16 @@ func constraintOf(s eval.StringSet) (Constraint, error) {
 
 // parseConstraint reads one constraint from the front of eval's rendering
 // and returns what follows it: a quoted value, "like:" and a quoted
-// pattern, or a parenthesised list joined by " | " or " & ".
+// pattern, "anycase:" and a quoted value, or a parenthesised list joined by
+// " | " or " & ".
 func parseConstraint(text string) (Constraint, string, error) {
 	switch {
 	case strings.HasPrefix(text, "like:"):
 		pattern, rest, err := unquote(text[len("like:"):])
 		return Constraint{Kind: kindLike, Value: pattern}, rest, err
+	case strings.HasPrefix(text, "anycase:"):
+		value, rest, err := unquote(text[len("anycase:"):])
+		return Constraint{Kind: kindAnycase, Value: value}, rest, err
 	case strings.HasPrefix(text, `"`):
 		value, rest, err := unquote(text)
 		return Constraint{Kind: kindExact, Value: value}, rest, err
@@ -92,8 +98,9 @@ func parseMembers(text string) (Constraint, string, error) {
 	if len(members) < 2 || !strings.HasPrefix(rest, ")") {
 		return Constraint{}, "", fmt.Errorf("unclosed list at %+q", rest)
 	}
-	// eval intersects patterns only; anything else in one is not its rendering
-	if kind == kindIntersection && slices.ContainsFunc(members, func(m Constraint) bool { return m.Kind != kindLike }) {
+	// eval intersects patterns only, a glob or a value ignoring case;
+	// anything else in one is not its rendering
+	if kind == kindIntersection && slices.ContainsFunc(members, func(m Constraint) bool { return m.Kind != kindLike && m.Kind != kindAnycase }) {
 		return Constraint{}, "", fmt.Errorf("an intersection of something other than patterns at %+q", text)
 	}
 	return Constraint{Kind: kind, Members: members}, rest[1:], nil
@@ -110,7 +117,8 @@ func unquote(text string) (string, string, error) {
 }
 
 // witness is the simplest value the constraint admits: an exact is its own
-// value, a pattern has every star removed and every ? replaced by x, a
+// value, as is an anycase, whose lower-case value is one of the casings it
+// admits, a pattern has every star removed and every ? replaced by x, a
 // union takes the first alternative that has one. An intersection has
 // none, because eval does not decide pattern overlap; the join package
 // walks it privately, and a second walk here would be a second decision
@@ -118,7 +126,7 @@ func unquote(text string) (string, string, error) {
 // unknown have none either, because a witness leaves such claims out.
 func (c Constraint) witness() (string, bool) {
 	switch c.Kind {
-	case kindExact:
+	case kindExact, kindAnycase:
 		return c.Value, true
 	case kindLike:
 		return strings.Map(func(r rune) rune {

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -9,8 +10,8 @@ import (
 // The answer as a terminal shows it. The words are the ones the JSON
 // carries, taken from the answer verbatim; what this file composes is the
 // column headings, the numbering, the labels, the evidence line, where the
-// blank lines fall, the row every term ends with, and the three sentences
-// about which dialect was applied to the bytes. Those are the whole of it,
+// blank lines fall, the row every term ends with, and the sentences about
+// which dialect was applied to the bytes. Those are the whole of it,
 // and ownWords in text_test.go is the same list asserted against every
 // rendering: anything else composed here would be a second copy of the
 // rules in words.go, and the two would drift apart the first time either
@@ -56,6 +57,13 @@ func (a Answer) JSON() []byte {
 	return e.b
 }
 
+// JSON is the Azure answer as the command writes it, with its dialect.
+func (a AzureAnswer) JSON() []byte {
+	e := &encoder{}
+	e.azureAnswer(a)
+	return e.b
+}
+
 // JSON is the explanation as the WebAssembly engine returns it, written by
 // the same encoder Explain writes with.
 func (x Explanation) JSON() []byte {
@@ -68,12 +76,37 @@ func (x Explanation) JSON() []byte {
 // comes first because a document in another dialect is answered as the
 // IAM grammar reads it and the reader must know that before any answer;
 // then the headline, the rings, the lines beside them, the grants in no
-// ring, what was not read that could narrow the rings, and the owners
-// declared; then one line per finding; then one block per grant — the
+// ring, a line for each owner whose name or id may pass to another, what
+// was not read that could narrow the rings, and the owners declared; then
+// one line per finding; then one block per grant — the
 // sentence, the terms as a table, the notes, a token the grant admits, and
 // where the statement is written.
-func (a Answer) Text(o Options) string {
-	t := &text{colour: o.Colour}
+func (a Answer) Text(o Options) string { return a.render(o, "") }
+
+// Text is the Azure answer as a terminal shows it: as an Answer is shown,
+// with its parts named as credentials, and with one blank line between
+// blocks wherever the shared rendering would leave two. An answer with no
+// bounds line, as a managed identity's is when nothing unread could narrow
+// its rings, ends the block of bounds and owners declared on nothing, just
+// after the rings' own block has ended. The extra blank line is taken out
+// here, from the finished text, and not in the rendering an AWS answer
+// shares: that rendering is compiled into the WebAssembly module, which
+// answers AWS alone, and an AWS answer with rings always carries a bounds
+// line (boundsOf in rings.go). No line of the text is empty but where a
+// block ends, since every string taken from the answer passes through
+// withoutControls, which leaves no newline in it.
+func (a AzureAnswer) Text(o Options) string {
+	rendered := a.render(o, a.Dialect)
+	for strings.Contains(rendered, "\n\n\n") {
+		rendered = strings.ReplaceAll(rendered, "\n\n\n", "\n\n")
+	}
+	return rendered
+}
+
+// render is the answer as a terminal shows it in the dialect it was read
+// in, "" for AWS's.
+func (a Answer) render(o Options, dialect string) string {
+	t := &text{colour: o.Colour, dialect: dialect}
 	if a.Error != "" {
 		t.unreadDocument(a.Error, a.beyondABound)
 		return t.String()
@@ -111,13 +144,19 @@ func (x Explanation) Text(o Options) string {
 }
 
 // text accumulates the rendering. Every string it takes from the answer
-// passes through withoutControls on its way in: a Sid, a claim name and a
-// claim's value are all written by whoever wrote the policy, and an escape
-// inside one rewrites the line it is printed on, and can make a grant that
-// admits everyone look like one that admits nobody.
+// passes through withoutControls on its way in, or is quoted with each
+// control written as its escape: a Sid, a claim name and a claim's value
+// are all written by whoever wrote the policy, and an escape inside one
+// rewrites the line it is printed on, and can make a grant that admits
+// everyone look like one that admits nobody. Either way the control is
+// named where it stands, never left out, so that a value holding one does
+// not read as the value without it.
 type text struct {
 	b      strings.Builder
 	colour bool
+	// dialect is the answer's: "" for an AWS trust policy, whose parts
+	// are statements, azure for credentials and gcp for providers.
+	dialect string
 }
 
 func (t *text) String() string {
@@ -146,17 +185,22 @@ func (t *text) block() { t.b.WriteByte('\n') }
 // already names the three shapes a token may arrive in.
 func (t *text) refusal(why string) { t.line(withoutControls(why)) }
 
-// The three things the rendering says about the dialect, which are the
-// only facts here that are about this command rather than about the
-// document. The engine's sentences are about the bytes it was given; which
-// dialects have a reader at all is not something it says, and a reader
-// holding an Azure credential is owed it. The first line says how the
+// The things the rendering says about the dialect, which are the only
+// facts here that are about this command rather than about the document.
+// The engine's sentences are about the bytes it was given; which dialect
+// this command read them in is not something it says, and a reader holding
+// an Azure credential read as AWS's is owed it. The first line says how the
 // bytes were read rather than what they are: "aws trust policy" stated
-// flat is the rendering asserting something no reading established.
+// flat is the rendering asserting something no reading established. A
+// document read in the dialect the reader named with --dialect is told
+// nothing more: they chose it, and the engine's sentence says what in the
+// bytes it could not read.
 const (
 	readAsAWS       = "read as an aws trust policy"
-	readAsAWSAnyway = "This command reads no other dialect, so each member the IAM policy grammar does not define was read as a statement."
-	notReadAsAWS    = "The document was not read as an AWS trust policy, and this command reads no other dialect."
+	readAsAWSAnyway = "This command reads the document as an AWS trust policy unless given --dialect, so each member the IAM policy grammar does not define was read as a statement."
+	notReadAsAWS    = "The document was not read as an AWS trust policy, and this command reads it as one unless given --dialect."
+	readAsAzure     = "read as entra federated identity credentials"
+	readAsGCP       = "read as google workload identity pool providers"
 )
 
 // unreadDocument adds the one thing the engine's sentence deliberately
@@ -171,7 +215,7 @@ const (
 // the whole reason.
 func (t *text) unreadDocument(why string, beyondABound bool) {
 	t.refusal(why)
-	if !beyondABound {
+	if !beyondABound && t.dialect == "" {
 		t.line(notReadAsAWS)
 	}
 }
@@ -181,13 +225,19 @@ func (t *text) document(d *Document) {
 		return
 	}
 	shape := []string{readAsAWS}
+	switch t.dialect {
+	case azureDialect:
+		shape = []string{readAsAzure}
+	case gcpDialect:
+		shape = []string{readAsGCP}
+	}
 	if d.Version != "" {
 		shape = append(shape, "version "+withoutControls(d.Version))
 	}
 	shape = append(shape,
 		counted(d.Bytes, "byte"),
 		counted(d.Lines, "line"),
-		counted(len(d.Statements), "statement"),
+		counted(len(d.Statements), t.part()),
 	)
 	t.line(strings.Join(shape, " · "))
 	t.line("sha256 ", d.SHA256)
@@ -207,7 +257,7 @@ func (t *text) document(d *Document) {
 }
 
 func (t *text) grant(g *Grant, d *Document, total int) {
-	head := []string{"grant " + strconv.Itoa(g.Number) + " of " + strconv.Itoa(total), statementName(g.Sid, g.Statement)}
+	head := []string{"grant " + strconv.Itoa(g.Number) + " of " + strconv.Itoa(total), t.partName(g.Sid, g.Statement)}
 	if g.Effect != "" {
 		head = append(head, withoutControls(g.Effect))
 	}
@@ -232,7 +282,7 @@ func (t *text) grant(g *Grant, d *Document, total int) {
 	}
 	t.notes("notes", g.Notes)
 	t.witness(g)
-	t.line(evidence(g, d))
+	t.line(t.evidence(g, d))
 	t.block()
 }
 
@@ -252,7 +302,8 @@ func placedAt(placement []string, state string) []string {
 // rings is what the answer says of the rings, above the document: the
 // headline, the five rings and, after a rule, the lines beside them, each
 // row with its state, its grants and its sentence; the grants in no ring;
-// the bounds line; and the owners declared.
+// a line for each owner whose name or id may pass to another; the bounds
+// line; and the owners declared.
 func (t *text) rings(a Answer) {
 	if a.Headline == nil {
 		return
@@ -275,6 +326,9 @@ func (t *text) rings(a Answer) {
 		if l != nil {
 			t.line(t.paint(l.Spans))
 		}
+	}
+	for _, r := range a.Remarks {
+		t.line(withoutControls(r))
 	}
 	t.boundsAndDeclarations(a.Bounds, a.Declarations)
 }
@@ -357,11 +411,35 @@ func (t *text) declarations(d *Declarations) {
 // statementName is the statement a grant came from, as the head names it
 // and the evidence line repeats it.
 func statementName(sid string, index int) string {
-	at := "statement[" + strconv.Itoa(index) + "]"
-	if sid == "" {
+	return partName("statement", sid, index)
+}
+
+// part is what the rendering calls the parts of the document a grant comes
+// from: a policy's statements, the credentials an Azure answer reads, and
+// the providers a Google Cloud answer reads.
+func (t *text) part() string {
+	switch t.dialect {
+	case azureDialect:
+		return "credential"
+	case gcpDialect:
+		return "provider"
+	}
+	return "statement"
+}
+
+// partName is the part a grant came from, as statementName names a
+// statement, in the answer's dialect. The name is quoted, a control in it
+// written as its escape, which names it where it stands.
+func (t *text) partName(name string, index int) string {
+	return partName(t.part(), name, index)
+}
+
+func partName(part, name string, index int) string {
+	at := part + "[" + strconv.Itoa(index) + "]"
+	if name == "" {
 		return at
 	}
-	return at + " " + strconv.QuoteToASCII(withoutControls(sid))
+	return at + " " + strconv.QuoteToASCII(asRunes(name))
 }
 
 // terms is one alternative of the admitted set: one row per claim it
@@ -392,10 +470,24 @@ func (t *text) terms(rows []Claim) {
 	// claim — a statement no condition constrains — is this row alone,
 	// which is the whole of what such a term says and was printed as
 	// nothing at all.
-	table = append(table, []cell{{text: "any other claim"}, {text: "any"}, {text: "unconstrained · no condition names it"}})
+	table = append(table, []cell{{text: "any other claim"}, {text: "any"}, {text: t.unconstrained()}})
 	for _, line := range t.columns(table) {
 		t.line(line)
 	}
+}
+
+// unconstrained is the words of the row every term ends with: a policy
+// names its claims by its conditions, a credential by its subject,
+// audiences and expression, and a provider by its audiences, its account
+// and its attributeCondition.
+func (t *text) unconstrained() string {
+	switch t.dialect {
+	case azureDialect:
+		return "unconstrained · nothing in the credential narrows it"
+	case gcpDialect:
+		return "unconstrained · nothing in the provider narrows it"
+	}
+	return "unconstrained · no condition names it"
 }
 
 func unknownOnly(mark string) string {
@@ -427,7 +519,11 @@ func written(ws []Written) string {
 // it is and where it came from. The caveat that makes a set an upper bound
 // and the anomaly that records the construct behind it carry one message,
 // so a message an earlier note printed is not printed again: the note keeps
-// its number and its provenance, and points at the one that printed it.
+// its number and its provenance, and points at the one that printed it. A
+// message is the same as written, not as printed: one holding a character
+// the words name, a control among them, and one holding the typed name of
+// it are two. Two bytes that are not UTF-8 are both printed as U+FFFD, and
+// are one.
 func (t *text) notes(heading string, notes []Note) {
 	if len(notes) == 0 {
 		return
@@ -435,12 +531,12 @@ func (t *text) notes(heading string, notes []Note) {
 	t.line(heading)
 	printed := map[string]int{}
 	for _, n := range notes {
-		message := withoutControls(n.Message)
-		if first, ok := printed[message]; ok {
+		said := asRunes(cmp.Or(n.written, n.Message))
+		if first, ok := printed[said]; ok {
 			t.line("  ", strconv.Itoa(n.Number), "  same as note ", strconv.Itoa(first))
 		} else {
-			printed[message] = n.Number
-			t.line("  ", strconv.Itoa(n.Number), "  ", message)
+			printed[said] = n.Number
+			t.line("  ", strconv.Itoa(n.Number), "  ", withoutControls(n.Message))
 		}
 		provenance := []string{n.Kind}
 		for _, part := range []string{n.Anomaly, n.Claim, n.Construct, n.Source} {
@@ -477,8 +573,8 @@ func (t *text) witness(g *Grant) {
 // names its issuer, and the digest of the statement's bytes, so that a
 // sentence can be taken back to the document it came from and the quotation
 // checked against the file.
-func evidence(g *Grant, d *Document) string {
-	at := []string{statementName(g.Sid, g.Statement)}
+func (t *text) evidence(g *Grant, d *Document) string {
+	at := []string{t.partName(g.Sid, g.Statement)}
 	if d != nil && g.Statement < len(d.Statements) {
 		s := d.Statements[g.Statement]
 		at = append(at,

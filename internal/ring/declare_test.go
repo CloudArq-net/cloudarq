@@ -204,3 +204,35 @@ func TestSpelledLike(t *testing.T) {
 		}
 	}
 }
+
+// TestTwoDeclarationsMayBeOneOwner: two declarations may name one owner
+// where nothing they say tells two owners apart: a GitHub name declared
+// beside an id, or beside a name and id that holds it, or names that
+// differ in letter case alone, which the census may not say are two. Two
+// names, or two ids, that differ, are two owners at any one time, and so
+// are owners of other namespaces or scopes, and an AWS account beside
+// another.
+func TestTwoDeclarationsMayBeOneOwner(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		one  bool
+	}{
+		{"github:acme", "github:@123456", true},
+		{"github:acme", "github:acme@123456", true},
+		{"github:acme@123456", "github:@123456", true},
+		{"github:acme", "github:ACME", true},
+		{"github:acme", "github:globex", false},
+		{"github:@123456", "github:@999", false},
+		{"github:acme@123456", "github:globex@999", false},
+		{"github:acme@123456", "github:acme@999", false},
+		{"github:acme@123456", "github:globex", false},
+		{"aws:111122223333", "aws:444455556666", false},
+		{"aws:111122223333", "aws:o-aaaaaaaaaa", false},
+		{"github:acme", "aws:111122223333", false},
+	} {
+		a, b := ReadDeclarations(c.a).Owners[0], ReadDeclarations(c.b).Owners[0]
+		if got := a.MayBeOneOwnerWith(b); got != c.one || b.MayBeOneOwnerWith(a) != got {
+			t.Errorf("%s beside %s: may be one owner %v, want %v", c.a, c.b, got, c.one)
+		}
+	}
+}

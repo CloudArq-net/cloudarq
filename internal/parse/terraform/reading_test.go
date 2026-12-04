@@ -635,3 +635,40 @@ func TestDeferredBeatsPrior(t *testing.T) {
 		t.Errorf("a stale rendering was attached: %s", render([]trust.Grant{g}))
 	}
 }
+
+// TestABindingWhoseMembersAreUnknownAdmitsEverything: a binding whose
+// members are known only after apply states one grant on its service
+// account that admits everything, declared, the members named as unknown;
+// it is not read as the binding of no member, which admits nothing.
+func TestABindingWhoseMembersAreUnknownAdmitsEverything(t *testing.T) {
+	binding := created("google_service_account_iam_binding.b", "google_service_account_iam_binding", `{"service_account_id": "sa", "role": "r"}`, `{"members": true, "etag": true}`, `{}`)
+	g := oneWidened(t, planGrants(t, planOf(binding)), KnownAfterApply, "members of google_service_account_iam_binding.b is known only after apply; the configuration does not describe it")
+	if g.Target.ID != "sa" {
+		t.Errorf("target %q, want the service account the binding states", g.Target.ID)
+	}
+}
+
+// TestAnUnknownTheConfigurationNamesNoReferenceFor: a value known only
+// after apply, of an instance the configuration describes with no
+// reference for that value, widens the grant to everything and says the
+// configuration names none, not that it does not describe the instance.
+func TestAnUnknownTheConfigurationNamesNoReferenceFor(t *testing.T) {
+	role := created("aws_iam_role.a", "aws_iam_role", `{"name": "a"}`, `{"assume_role_policy": true, "arn": true}`, `{}`)
+	config := `"configuration": {"root_module": {"resources": [{"address": "aws_iam_role.a", "expressions": {"name": {"constant_value": "a"}}}]}}`
+	oneWidened(t, planGrants(t, planOf(role, config)), KnownAfterApply, "assume_role_policy of aws_iam_role.a is known only after apply; the configuration names no reference for it, so what the grant admits is not stated and it is read as admitting everything")
+}
+
+// TestATargetIsNamedPastAReferenceToNoResource: a target known only after
+// apply whose expression references the workspace and then one resource
+// instance of the plan is named by that instance: the reference to no
+// resource is passed over, not read as the end of the references.
+func TestATargetIsNamedPastAReferenceToNoResource(t *testing.T) {
+	member := created("google_service_account_iam_member.m", "google_service_account_iam_member", `{"role": "r", "member": "user:a"}`, `{"service_account_id": true, "etag": true}`, `{}`)
+	account := created("google_service_account.s", "google_service_account", `{"account_id": "s"}`, `{"email": true, "name": true}`, `{}`)
+	config := `"configuration": {"root_module": {"resources": [{"address": "google_service_account_iam_member.m", "expressions": {"service_account_id": {"references": ["terraform.workspace", "google_service_account.s.email", "google_service_account.s"]}}}]}}`
+	gs := planGrants(t, planOf(member+", "+account, config))
+	const want = "service_account_id of google_service_account_iam_member.m is known only after apply; the target is named by the address of the resource the expression references, google_service_account.s"
+	if len(gs) != 1 || gs[0].Target.ID != "google_service_account.s" || anomalyOf(gs[0], TargetAfterApply).Message != want {
+		t.Errorf("want one grant on google_service_account.s, noted %q; got %s", want, render(gs))
+	}
+}

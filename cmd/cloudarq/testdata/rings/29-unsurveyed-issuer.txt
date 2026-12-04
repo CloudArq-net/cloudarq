@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 442 bytes · 19 lines · 1 statement
 sha256 d9620ca63e4c0e236d138acd6ed236dd66d86991522270a6c4be317b5112b142
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone                unknown  grant 1  Anyone could assume this role: whether ci.example.com requires an account was not surveyed.
   Anyone on a platform  exact             No grant is placed at a whole platform.

@@ -19,6 +19,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
+	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
 // thisBuild is the engine that wrote the answer kept and the one that
@@ -105,6 +106,29 @@ type remarks struct {
 	moved int // of those, answers in which the owners now moved a grant
 	// declinedForOwners are the declines for a declaration refused whole.
 	declinedForOwners int
+	// declinedSettlingADoubt are the declines of an answer whose population
+	// pinned to an owner's name the owners now would place exact.
+	declinedSettlingADoubt int
+}
+
+// settlesADoubt reports whether a population pinned to an owner's name that
+// the answer kept placed unknown is placed exact in the answer now.
+func settlesADoubt(kept, now Answer) bool {
+	if len(kept.Grants) != len(now.Grants) {
+		return false
+	}
+	for i, g := range kept.Grants {
+		if len(g.Populations) != len(now.Grants[i].Populations) {
+			return false
+		}
+		for j, k := range g.Populations {
+			byName := slices.ContainsFunc(k.Owners, func(o Owner) bool { return o.Scope == "owner" && o.Kind == "name" })
+			if n := now.Grants[i].Populations[j]; byName && k.Term == n.Term && k.State == "unknown" && n.State == "exact" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *remarks) count(equal, moved, declinedForOwners int) {
@@ -160,10 +184,13 @@ func (a *answers) placements(t fataler, owners string) [][]string {
 // kept can say what AdmitsFor would: the answer kept refused the owners at
 // upload whole, after reading the document, and so kept no grant; or the
 // answer kept is an error and the owners now are refused whole, where an
-// error does not say whether its document was read. A decline that says
-// the answer is not one this build writes, on an answer this build wrote,
-// fails: it would hide the class of policy Remark cannot rebuild. It
-// reports whether Remark gave AdmitsFor's bytes.
+// error does not say whether its document was read. The one decline of
+// the answer allowed is where AdmitsFor's answer now places exact a
+// population pinned to an owner's name that the answer kept placed
+// unknown: a re-mark moves a state only from exact to unknown. Any other
+// decline that says the answer is not one this build writes, on an answer
+// this build wrote, fails: it would hide the class of policy Remark cannot
+// rebuild. It reports whether Remark gave AdmitsFor's bytes.
 func (r *remarks) hold(t fataler, name string, policy *answers, upload, now string, form func(fataler, []byte) []byte) bool {
 	kept, want := policy.with(upload), policy.with(now)
 	got := Remark(form(t, kept), []byte(now), thisBuild, thisBuild)
@@ -183,6 +210,12 @@ func (r *remarks) hold(t fataler, name string, policy *answers, upload, now stri
 			r.count(0, 0, 1)
 			return false
 		}
+	}
+	if declined && d.Declined == "answer" && settlesADoubt(answerOf(t, kept), answerOf(t, want)) {
+		r.mu.Lock()
+		r.declinedSettlingADoubt++
+		r.mu.Unlock()
+		return false
 	}
 	at := firstDifference(got, want)
 	t.Fatalf("%s: kept with owners %q, re-marked with %q:\nRemark    ...%s...\nAdmitsFor ...%s...\npolicy: %s",
@@ -547,6 +580,221 @@ func TestRemarkKeepsPinsApart(t *testing.T) {
 	}
 }
 
+// TestRemarkMovesAPinMatchedIgnoringCase: a subject matched ignoring case
+// admits the owner it names in every casing, and GitHub's census does not
+// say whether names that differ only so are one owner, so the outsider it
+// names, acme@1234567, is not known for certain. Declaring github:@1234567
+// declares the owner id's pin whole, which moves the population to the
+// user's own pipelines, for certain; declaring nobody moves it back. Both
+// owners are pinned by id, not by name, and each re-mark is AdmitsFor's
+// answer byte for byte.
+func TestRemarkMovesAPinMatchedIgnoringCase(t *testing.T) {
+	policy := policyOf(`{"Sid":"Deploy","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:repository_owner_id":"1234567"},` +
+		`"StringEqualsIgnoreCase":{"token.actions.githubusercontent.com:sub":"repo:acme@1234567/infra:ref:refs/heads/main"}}}`)
+	for _, c := range []struct{ upload, now, place, state string }{
+		{"", "github:@1234567", "yours", "exact"},
+		{"github:@1234567", "", "outsider", "unknown"},
+	} {
+		got, want := remarkNow(AdmitsFor(policy, []byte(c.upload)), c.now), AdmitsFor(policy, []byte(c.now))
+		if !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Fatalf("kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.upload, c.now, around(got, at), around(want, at))
+		}
+		p := answerOf(t, got).Grants[0].Populations
+		if len(p) != 1 || p[0].Place != c.place || p[0].State != c.state {
+			t.Fatalf("kept with %q, re-marked with %q: populations %+v; want one, %s and %s", c.upload, c.now, p, c.place, c.state)
+		}
+		for _, o := range p[0].Owners {
+			if o.Kind != "id" {
+				t.Fatalf("kept with %q, re-marked with %q: owner %s pinned by %s; want every owner pinned by id", c.upload, c.now, o.Label, o.Kind)
+			}
+		}
+	}
+}
+
+// TestRemarkMovesAStateOnlyBesideANameDeclaredInAnotherCase is the law a
+// re-mark holds a population's state to. A declaration may move the state
+// of a population it does not name only where the declared name differs
+// from that population's owner in letter case alone, while the census
+// leaves GitHub's case rule unverified, and only from exact to unknown:
+// the two names may be one owner or two, so the place is no longer known.
+// Every other move is declined:
+//   - unknown to exact, whatever is declared, since a re-mark cannot tell
+//     the doubt it would settle from one a declaration still raises;
+//   - exact to unknown beside a name that differs in more than letter case,
+//     beside the owner's own name in its own case, or beside no name;
+//   - exact to unknown while the case rule is settled, either way;
+//   - any move from or to a state other than exact and unknown.
+//
+// A grant whose sub, by StringEquals, names the owner acme is kept with no
+// owner as an exact outsider. Re-marked with github:ACME it is AdmitsFor's
+// answer, unknown; kept with github:ACME and re-marked with no owner, or
+// with github:acme, it is declined. The populations' other rules, a value
+// matched ignoring case and a constraint left unread, play no part: the
+// grant holds neither.
+func TestRemarkMovesAStateOnlyBesideANameDeclaredInAnotherCase(t *testing.T) {
+	policy := policyOf(`{"Sid":"Deploy","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`)
+	kept := answerOf(t, AdmitsFor(policy, nil)).Grants
+	if len(kept) != 1 || len(kept[0].Populations) != 1 || kept[0].Populations[0].Place != "outsider" || kept[0].Populations[0].State != "exact" {
+		t.Fatalf("kept with no owner: grants %+v; want one population, an exact outsider", kept)
+	}
+
+	got, want := remarkNow(AdmitsFor(policy, nil), "github:ACME"), AdmitsFor(policy, []byte("github:ACME"))
+	if !bytes.Equal(got, want) {
+		at := firstDifference(got, want)
+		t.Errorf("kept with no owner, re-marked with github:ACME: Remark\n...%s...\nAdmitsFor\n...%s...", around(got, at), around(want, at))
+	} else if p := answerOf(t, got).Grants[0].Populations; len(p) != 1 || p[0].Place != "outsider" || p[0].State != "unknown" {
+		t.Errorf("kept with no owner, re-marked with github:ACME: populations %+v; want one, an outsider, unknown", p)
+	}
+	for _, now := range []string{"", "github:acme"} {
+		got := remarkNow(AdmitsFor(policy, []byte("github:ACME")), now)
+		if _, declined := declinedOf(got); !declined {
+			t.Errorf("kept with github:ACME, re-marked with %q: %s; want it declined, since the population kept unknown is placed exact", now, clipped(string(got)))
+		}
+	}
+
+	grant, ok := grantOf(kept[0])
+	if !ok {
+		t.Fatalf("the grant kept is not one this build placed: %+v", kept[0])
+	}
+	unverified, _ := factsOf(grant.Issuer, kept[0].Populations)
+	if unverified.Tenancy == nil || unverified.Tenancy.NamesCaseKnown {
+		t.Fatalf("GitHub's facts: tenancy %+v; want the case rule unverified", unverified.Tenancy)
+	}
+	settled := func(ignoreCase bool) ring.Facts {
+		f, tenancy := unverified, *unverified.Tenancy
+		tenancy.NamesCaseKnown, tenancy.NamesIgnoreCase = true, ignoreCase
+		f.Tenancy = &tenancy
+		return f
+	}
+	for _, c := range []struct {
+		name     string
+		from, to string
+		declared string
+		facts    ring.Facts
+		moves    bool
+	}{
+		{"exact to unknown beside a name in another case", "exact", "unknown", "github:ACME", unverified, true},
+		{"exact to unknown beside a name and id in another case", "exact", "unknown", "github:Acme@123456", unverified, true},
+		{"no move beside a name in another case", "exact", "exact", "github:ACME", unverified, true},
+		{"unknown to exact beside a name in another case", "unknown", "exact", "github:ACME", unverified, false},
+		{"unknown to exact beside no name", "unknown", "exact", "", unverified, false},
+		{"exact to unknown beside a name that differs in more than case", "exact", "unknown", "github:ACMX", unverified, false},
+		{"exact to unknown beside another owner's name", "exact", "unknown", "github:beta", unverified, false},
+		{"exact to unknown beside the owner's own name", "exact", "unknown", "github:acme", unverified, false},
+		{"exact to unknown beside no name", "exact", "unknown", "", unverified, false},
+		{"exact to unknown with the case rule settled as ignoring case", "exact", "unknown", "github:ACME", settled(true), false},
+		{"exact to unknown with the case rule settled as exact", "exact", "unknown", "github:ACME", settled(false), false},
+		{"another state to unknown", "certain", "unknown", "github:ACME", unverified, false},
+		{"exact to another state", "exact", "certain", "github:ACME", unverified, false},
+	} {
+		from, to := slices.Clone(kept[0].Populations), slices.Clone(kept[0].Populations)
+		from[0].State, to[0].State = c.from, c.to
+		if got := movesOnlyOwners(from, to, grant, c.facts, declare(t, c.declared)); got != c.moves {
+			t.Errorf("%s: kept %s, placed %s beside %q: the re-mark accepted it %v, want %v", c.name, c.from, c.to, c.declared, got, c.moves)
+		}
+	}
+}
+
+// TestRemarkMovesAStateBesideAnIDDeclared: an owner's name pinned beside
+// an owner declared by its id alone is an outsider not known, since the
+// declaration does not say what that owner is called; and beside an owner
+// declared by name and id, with an owner-id constraint that admits another
+// id too, it is not yours and not known. Each is kept with one declaration
+// and re-marked with another, each way, and the re-mark is AdmitsFor's
+// answer with the owners now: the population's state moves with an owner
+// declared by an id, kept or declared now, and with nothing else.
+func TestRemarkMovesAStateBesideAnIDDeclared(t *testing.T) {
+	alone := policyOf(onGitHub("Deploy", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:*"}`))
+	twoIDs := policyOf(`{"Sid":"Deploy","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:repository_owner_id":["123456","999999"]},"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:*"}}}`)
+	for _, c := range []struct {
+		name         string
+		policy       []byte
+		upload, now  string
+		place, state string
+	}{
+		{"a name beside an id declared alone", alone, "", "github:@123456", "outsider", "unknown"},
+		{"a name once an id declared alone is not", alone, "github:@123456", "", "outsider", "exact"},
+		{"a name beside an id declared alone, and its name beside it", alone, "github:@123456", "github:@123456\ngithub:beta@123456", "outsider", "exact"},
+		{"a name beside two ids, one declared with it", twoIDs, "github:acme", "github:acme@123456", "outsider", "unknown"},
+		{"a name beside two ids, once declared by name alone", twoIDs, "github:acme@123456", "github:acme", "yours", "exact"},
+	} {
+		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), AdmitsFor(c.policy, []byte(c.now))
+		if !bytes.Equal(got, want) {
+			if _, declined := declinedOf(got); declined {
+				t.Errorf("%s: kept with %q, re-marked with %q: declined, want AdmitsFor's answer", c.name, c.upload, c.now)
+				continue
+			}
+			at := firstDifference(got, want)
+			t.Errorf("%s: kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.name, c.upload, c.now, around(got, at), around(want, at))
+			continue
+		}
+		if p := answerOf(t, got).Grants[0].Populations; len(p) != 1 || p[0].Place != c.place || p[0].State != c.state {
+			t.Errorf("%s: kept with %q, re-marked with %q: populations %+v; want one, %s, %s", c.name, c.upload, c.now, p, c.place, c.state)
+		}
+	}
+}
+
+// TestRemarkMovesAStateBesideANameDeclared: an owner's id pinned beside an
+// owner declared by its name alone is an outsider not known, since the
+// declaration does not say what that owner's id is, whether
+// repository_owner_id pins the id or a subject's repo:acme@123456/ does.
+// Each is kept with one declaration and re-marked with another, each way,
+// and the re-mark is AdmitsFor's answer with the owners now: the
+// population's state moves with an owner declared by a name, kept or
+// declared now, and with nothing else.
+func TestRemarkMovesAStateBesideANameDeclared(t *testing.T) {
+	ownerID := policyOf(`{"Sid":"Deploy","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:repository_owner_id":"123456"}}}`)
+	idForm := policyOf(onGitHub("Deploy", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme@123456/app@7:*"}`))
+	for _, c := range []struct {
+		name         string
+		policy       []byte
+		upload, now  string
+		place, state string
+	}{
+		{"an owner id beside a name declared alone", ownerID, "", "github:acme", "outsider", "unknown"},
+		{"an owner id once a name declared alone is not", ownerID, "github:acme", "", "outsider", "exact"},
+		{"an owner id beside a name declared alone, and another id beside it", ownerID, "github:acme", "github:acme\ngithub:acme@999999", "outsider", "exact"},
+		{"an owner id once declared with its name, now by the name alone", ownerID, "github:acme@123456", "github:acme", "outsider", "unknown"},
+		{"an id-form subject beside a name declared alone", idForm, "", "github:acme", "outsider", "unknown"},
+		{"an id-form subject once a name declared alone is not", idForm, "github:acme", "", "outsider", "exact"},
+	} {
+		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), AdmitsFor(c.policy, []byte(c.now))
+		if !bytes.Equal(got, want) {
+			if _, declined := declinedOf(got); declined {
+				t.Errorf("%s: kept with %q, re-marked with %q: declined, want AdmitsFor's answer", c.name, c.upload, c.now)
+				continue
+			}
+			at := firstDifference(got, want)
+			t.Errorf("%s: kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.name, c.upload, c.now, around(got, at), around(want, at))
+			continue
+		}
+		if p := answerOf(t, got).Grants[0].Populations; len(p) != 1 || p[0].Place != c.place || p[0].State != c.state {
+			t.Errorf("%s: kept with %q, re-marked with %q: populations %+v; want one, %s, %s", c.name, c.upload, c.now, p, c.place, c.state)
+		}
+	}
+}
+
+// movesOnlyOwners is the check a re-mark makes of one grant's populations,
+// given the owners declared and recognised beside it.
+func movesOnlyOwners(kept, placed []Population, grant trust.Grant, facts ring.Facts, declared []ring.Declaration) bool {
+	return onlyOwnersMoved(kept, placed, grant, facts, declared, declared)
+}
+
+// declare is the owners text declares, which the parser must read whole.
+func declare(t *testing.T, text string) []ring.Declaration {
+	t.Helper()
+	d := ring.ReadDeclarations(text)
+	if d.Overrun != nil || len(d.Refused) != 0 {
+		t.Fatalf("declaration %q: %+v %v", text, d.Overrun, d.Refused)
+	}
+	return d.Owners
+}
+
 // TestRemarkMarksNoNearMiss: every declaration one step from an owner leaves
 // the owner a named outsider, and the declaration that names it moves it,
 // each re-marked from an answer kept with no owner and from one kept with
@@ -554,7 +802,10 @@ func TestRemarkKeepsPinsApart(t *testing.T) {
 // is not a prefix of a longer one; a name and an id are different owners
 // even when they are the same digits; an account is not the organisation
 // it is in, nor the organisation its accounts; GitHub's names compare in
-// their own case; and a star in a declared name is part of the name.
+// their own case; and a star in a declared name is part of the name. A
+// name in another case leaves the owner's place not known, so an answer
+// kept with it and re-marked with the owner's own name is declined: a
+// re-mark moves a state only from exact to unknown.
 func TestRemarkMarksNoNearMiss(t *testing.T) {
 	subject := func(pattern string) []byte {
 		return policyOf(onGitHub("S", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"`+pattern+`"}`))
@@ -569,14 +820,16 @@ func TestRemarkMarksNoNearMiss(t *testing.T) {
 		name        string
 		policy      []byte
 		miss, owner string
+		// missDoubts is whether the miss leaves the owner's place unknown.
+		missDoubts bool
 	}{
-		{"a shorter name that begins alike", evilSubject, "github:octo-org", "github:octo-org-evil"},
-		{"a longer name that begins alike", octoSubject, "github:octo-org-evil", "github:octo-org"},
-		{"the same name in another case", octoSubject, "github:Octo-Org", "github:octo-org"},
-		{"a star in the name", octoSubject, "github:octo-*", "github:octo-org"},
-		{"an id written as a name", ownerID, "github:123456", "github:@123456"},
-		{"an organisation for an account", account, "aws:o-a1b2c3d4e5", "aws:111122223333"},
-		{"an account for an organisation", organisation, "aws:111122223333", "aws:o-a1b2c3d4e5"},
+		{"a shorter name that begins alike", evilSubject, "github:octo-org", "github:octo-org-evil", false},
+		{"a longer name that begins alike", octoSubject, "github:octo-org-evil", "github:octo-org", false},
+		{"the same name in another case", octoSubject, "github:Octo-Org", "github:octo-org", true},
+		{"a star in the name", octoSubject, "github:octo-*", "github:octo-org", false},
+		{"an id written as a name", ownerID, "github:123456", "github:@123456", false},
+		{"an organisation for an account", account, "aws:o-a1b2c3d4e5", "aws:111122223333", false},
+		{"an account for an organisation", organisation, "aws:111122223333", "aws:o-a1b2c3d4e5", false},
 	} {
 		for _, step := range []struct{ upload, now, place string }{
 			{"", c.miss, "outsider"},
@@ -585,6 +838,12 @@ func TestRemarkMarksNoNearMiss(t *testing.T) {
 			{c.miss, c.owner, "yours"},
 		} {
 			got := remarkNow(AdmitsFor(c.policy, []byte(step.upload)), step.now)
+			if c.missDoubts && step.upload == c.miss && step.now == c.owner {
+				if d, declined := declinedOf(got); !declined || d.Declined != "answer" {
+					t.Fatalf("%s, kept with %q, re-marked with %q: %s; want it declined, the place kept unknown placed exact", c.name, step.upload, step.now, clipped(string(got)))
+				}
+				continue
+			}
 			if want := AdmitsFor(c.policy, []byte(step.now)); !bytes.Equal(got, want) {
 				at := firstDifference(got, want)
 				t.Fatalf("%s, kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.name, step.upload, step.now, around(got, at), around(want, at))
@@ -949,16 +1208,19 @@ func termsToTheBound(first int) []eval.AdmittedSet {
 // admitsMeeting is the answer admits renders for a policy and owners, with
 // the grants of each statement given met, after the policy is read and
 // before any grant is placed, with that statement's sets in turn. The AWS
-// reader writes none of the sets Remark must rebuild all the same: of two
-// conditions it reads on one claim, one names a value under StringEquals,
-// which decides the meeting, since StringLike is the only operator it reads
-// as patterns; two patterns on one claim need that operator block or the
-// key written twice, which it reads as not known; and it reads a statement
-// as one term, so no set it reads comes near eval's term bound. Met here,
-// the sets are rendered and placed by admits' own functions and the one
-// classifier. With nothing to meet it is AdmitsFor's answer, and the
-// generated property holds it to that on every draw, so that the two cannot
-// drift apart.
+// reader writes only some of the sets Remark must rebuild all the same: of
+// two conditions it reads on one claim, either one names a value under
+// StringEquals, which decides the meeting, or they are StringLike and
+// StringEqualsIgnoreCase on sub, which it reads as
+// sub=(like:... & anycase:...), a claim of several patterns that meet, and
+// as a union of such claims where either names several values; two
+// StringLike patterns that meet on one claim need the StringLike block or
+// the key written twice, which it reads as not known; and it reads a
+// statement as one term, so no set it reads comes near eval's term bound.
+// Met here, the sets are rendered and placed by admits' own functions and
+// the one classifier. With nothing to meet it is AdmitsFor's answer, and
+// the generated property holds it to that on every draw, so that the two
+// cannot drift apart.
 func admitsMeeting(t fataler, policy, owners []byte, met map[int][]eval.AdmittedSet) []byte {
 	r, err := readPolicy(policy)
 	declared := ring.ReadDeclarations(string(owners))
@@ -974,7 +1236,7 @@ func admitsMeeting(t fataler, policy, owners []byte, met map[int][]eval.Admitted
 	a := Answer{V: Version, Document: r.document(), Grants: []Grant{}}
 	placed := r.place(declared.Owners)
 	for i := range r.grants {
-		grant, err := r.grant(i)
+		grant, err := r.grant(i, placed[i].placement)
 		if err != nil {
 			t.Fatalf("grant %d of %s does not render once met: %v", i+1, policy, err)
 		}
@@ -1115,8 +1377,9 @@ func mixed(a Answer) (yours, outsider bool) {
 
 // grantShapes counts the grants a property re-marked by what Remark had to
 // rebuild them from, so that a run says which shapes it examined. The
-// generated property requires three of the counts, for the shapes only the
-// sets it meets into its grants make; the others are logged, and a shape
+// generated property requires three of the counts, for the shapes the sets
+// it meets into its grants make: two of them the reader writes on sub
+// alone, and the third nowhere; the others are logged, and a shape
 // the generator does not reach shows as a zero to whoever reads the run.
 type grantShapes struct {
 	grants, unknown, severalReasons, union, intersection, unionOfIntersections int
@@ -1167,11 +1430,13 @@ func (c *grantShapes) add(a Answer) {
 // user's ring, and one that stays with a named outsider. Either count at
 // zero fails, since then the generator proved nothing about it.
 //
-// No answer AdmitsFor writes holds a claim of several patterns that meet, a
-// union holding such a claim, or a set eval widened past its term bound,
-// since the reader writes none of them (admitsMeeting says why); Remark
-// rebuilds each from its rendering all the same, and must give the reader's
-// answer the day the reader meets patterns. So a drawn statement's grants
+// An answer AdmitsFor writes holds a claim of several patterns that meet,
+// or a union holding such claims, only where StringLike and
+// StringEqualsIgnoreCase are both on sub, and never a set eval widened past
+// its term bound, since the reader writes no other (admitsMeeting says
+// why); Remark rebuilds each from its rendering all the same, and must give
+// the reader's answer on sub now and on any other claim the day the reader
+// meets patterns there. So a drawn statement's grants
 // may be met, once read, with patterns on its claims or with terms up to
 // and past the bound, and the answer held to is admits' with those sets in
 // place; a count of zero grants holding any of the three fails as well.

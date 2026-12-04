@@ -184,7 +184,37 @@ type Population struct {
 	// subject is that text, and may admit nobody. The place is an upper
 	// bound, and its state unknown.
 	Bounded bool
+	// Doubts are the declared owners an unread constraint may leave a named
+	// outsider's alternative to, in the order declared. Its state is unknown
+	// while there is one.
+	Doubts []Doubt
+	// MayBe are, of a pinned alternative, the owners pinned that no
+	// declaration names, each with a declaration that writes one form of
+	// an owner alone and may be it, pinned in the other, and the rule it
+	// may be by, in the order pinned and then declared. Whether the place
+	// is known rests on more than these; they say only what the classifier
+	// held each owner to.
+	MayBe []MayBe
 }
+
+// MayBe is a declaration of one form of an owner alone that may be an
+// owner pinned in the other, and the rule by which it may.
+type MayBe struct {
+	Owner       Owner
+	Declaration Declaration
+	By          Form
+}
+
+// Form is the rule by which a declaration of one form of an owner alone
+// may be an owner pinned in the other: ByIDAlone, an owner declared by its
+// id alone, which says nothing of a name pinned; ByNameAlone, an owner
+// declared by its name alone, which says nothing of an id pinned.
+type Form int
+
+const (
+	ByIDAlone Form = iota + 1
+	ByNameAlone
+)
 
 // Placement is where a grant lands.
 type Placement struct {
@@ -200,6 +230,10 @@ type Placement struct {
 	Owners []Owner
 	// Populations is every alternative's own place, in term order.
 	Populations []Population
+	// MintsNone is set on a grant placed with nobody whose set admits
+	// someone: no token the issuer mints satisfies any alternative of it,
+	// since the census's facts show no subject is any text it holds sub to.
+	MintsNone bool
 }
 
 // String renders a placement in one line whose bytes depend on the

@@ -1,0 +1,471 @@
+[
+  {
+    "id": "pool-subject",
+    "class": "A",
+    "member": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "want": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "source": "testdata/providers/35-binding-by-subject.json"
+  },
+  {
+    "id": "pool-attribute",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra",
+    "source": "testdata/providers/36-binding-by-attribute.json"
+  },
+  {
+    "id": "pool-group",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/group/admins",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/group/admins",
+    "source": "testdata/providers/37-binding-by-group.json"
+  },
+  {
+    "id": "pool-whole",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*",
+    "source": "testdata/providers/38-binding-whole-pool.json"
+  },
+  {
+    "id": "pool-aws-role",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::123456789012:assumed-role/deploy",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::123456789012:assumed-role/deploy",
+    "source": "testdata/providers/40-binding-expression-attribute.json"
+  },
+  {
+    "id": "pool-undocumented-selector",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/namespace/default",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/namespace/default",
+    "source": "testdata/providers/47-binding-undocumented-selector.json"
+  },
+  {
+    "id": "pool-percent-in-pool",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/git%68ub/*",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/git%68ub/*",
+    "source": "testdata/providers/49-binding-percent-in-pool.json"
+  },
+  {
+    "id": "pool-percent-in-selector",
+    "class": "A",
+    "member": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/%73ubject/repo:acme/infra:ref:refs/heads/main",
+    "want": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/%73ubject/repo:acme/infra:ref:refs/heads/main",
+    "source": "testdata/providers/50-binding-percent-in-selector.json"
+  },
+  {
+    "id": "pool-subject-under-set",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "source": "testdata/providers/52-binding-wrong-scheme.json"
+  },
+  {
+    "id": "pool-respelt",
+    "class": "A",
+    "member": "Principal://IAM.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "want": "Principal://IAM.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "source": "testdata/providers/53-binding-respelt.json"
+  },
+  {
+    "id": "pool-percent-in-fixed-text",
+    "class": "A",
+    "member": "principal://iam.googleapis.com/projects/123456789012/loc%61tions/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "want": "principal://iam.googleapis.com/projects/123456789012/loc%61tions/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+    "source": "testdata/providers/54-binding-percent-in-fixed-text.json"
+  },
+  {
+    "id": "pool-scheme-in-capitals",
+    "class": "A",
+    "member": "PRINCIPALSET://iam.googleapis.com/projects/123456789012/locations/global/WORKLOADIDENTITYPOOLS/github/*",
+    "want": "PRINCIPALSET://iam.googleapis.com/projects/123456789012/locations/global/WORKLOADIDENTITYPOOLS/github/*",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-percent-in-host",
+    "class": "A",
+    "member": "principal://iam%2Egoogleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/x",
+    "want": "principal://iam%2Egoogleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/x",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-no-selector",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-by-project-id",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*",
+    "want": "principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-subject-an-address",
+    "class": "A",
+    "member": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com",
+    "want": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/saml/subject/alex@example.com",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-kubernetes-service-account",
+    "class": "A",
+    "member": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-prod.svc.id.goog/subject/ns/ci/sa/runner",
+    "want": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-prod.svc.id.goog/subject/ns/ci/sa/runner",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "pool-kubernetes-cluster",
+    "class": "A",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-prod.svc.id.goog/kubernetes.cluster/https://container.googleapis.com/v1/projects/acme-prod/locations/us-central1/clusters/ci",
+    "want": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-prod.svc.id.goog/kubernetes.cluster/https://container.googleapis.com/v1/projects/acme-prod/locations/us-central1/clusters/ci",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "all-users",
+    "class": "B",
+    "member": "allUsers",
+    "want": "allUsers",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "all-authenticated-users",
+    "class": "B",
+    "member": "allAuthenticatedUsers",
+    "want": "allAuthenticatedUsers",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "public-all",
+    "class": "B",
+    "member": "principalSet://goog/public:all",
+    "want": "principalSet://goog/public:all",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "project-service-accounts",
+    "class": "B",
+    "member": "principalSet://cloudresourcemanager.googleapis.com/projects/123456789012/type/ServiceAccount",
+    "want": "principalSet://cloudresourcemanager.googleapis.com/projects/123456789012/type/ServiceAccount",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "folder-serviceagent-set",
+    "class": "B",
+    "member": "principalSet://cloudresourcemanager.googleapis.com/folders/123456789012/type/ServiceAgent",
+    "want": "principalSet://cloudresourcemanager.googleapis.com/folders/123456789012/type/ServiceAgent",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "organization-service-accounts",
+    "class": "B",
+    "member": "principalSet://cloudresourcemanager.googleapis.com/organizations/123456789012/type/ServiceAccount",
+    "want": "principalSet://cloudresourcemanager.googleapis.com/organizations/123456789012/type/ServiceAccount",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "service-account",
+    "class": "C",
+    "member": "serviceAccount:my-service-account@my-project.iam.gserviceaccount.com",
+    "want": "serviceAccount:my-service-account@my-project.iam.gserviceaccount.com",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "kubernetes-service-account-legacy",
+    "class": "C",
+    "member": "serviceAccount:acme-prod.svc.id.goog[ci/runner]",
+    "want": "serviceAccount:acme-prod.svc.id.goog[ci/runner]",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deleted-service-account",
+    "class": "C",
+    "member": "deleted:serviceAccount:my-service-account@my-project.iam.gserviceaccount.com?uid=123456789012345678901",
+    "want": "deleted:serviceAccount:my-service-account@my-project.iam.gserviceaccount.com?uid=123456789012345678901",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "domain",
+    "class": "C",
+    "member": "domain:example.com",
+    "want": "domain:example.com",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "google-account",
+    "class": "E",
+    "member": "user:alex@example.com",
+    "want": "user:(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deleted-google-account",
+    "class": "E",
+    "member": "deleted:user:alex@example.com?uid=123456789012345678901",
+    "want": "deleted:user:(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "google-group",
+    "class": "E",
+    "member": "group:my-group@example.com",
+    "want": "group:(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deleted-google-group",
+    "class": "E",
+    "member": "deleted:group:my-group@example.com?uid=123456789012345678901",
+    "want": "deleted:group:(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "workforce-subject",
+    "class": "E",
+    "member": "principal://iam.googleapis.com/locations/global/workforcePools/altostrat-contractors/subject/raha@altostrat.com",
+    "want": "principal://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "workforce-group",
+    "class": "E",
+    "member": "principalSet://iam.googleapis.com/locations/global/workforcePools/altostrat-contractors/group/administrators-group@altostrat.com",
+    "want": "principalSet://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "workforce-attribute",
+    "class": "E",
+    "member": "principalSet://iam.googleapis.com/locations/global/workforcePools/altostrat-contractors/attribute.cost_center/finance",
+    "want": "principalSet://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "workforce-all",
+    "class": "E",
+    "member": "principalSet://iam.googleapis.com/locations/global/workforcePools/altostrat-contractors/*",
+    "want": "principalSet://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deleted-workforce-subject",
+    "class": "E",
+    "member": "deleted:principal://iam.googleapis.com/locations/global/workforcePools/my-pool-id/subject/my-subject-attribute-value",
+    "want": "deleted:principal://(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deny-google-account",
+    "class": "E",
+    "member": "principal://goog/subject/alex@example.com",
+    "want": "principal://goog/subject/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deny-google-group",
+    "class": "E",
+    "member": "principalSet://goog/group/my-group@example.com",
+    "want": "principalSet://goog/group/(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "deleted-deny-google-group",
+    "class": "E",
+    "member": "deleted:principalSet://goog/group/my-group@example.com?uid=123456789012345678901",
+    "want": "deleted:principalSet://(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "google-account-written-again",
+    "class": "E",
+    "member": "user:(removed)",
+    "want": "user:(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "workforce-written-again",
+    "class": "E",
+    "member": "principal://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "want": "principal://iam.googleapis.com/locations/global/workforcePools/(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "deleted-pool-principal",
+    "class": "E",
+    "member": "deleted:principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/x",
+    "want": "deleted:principal://(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "google-account-holding-a-pool",
+    "class": "E",
+    "member": "user:principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*",
+    "want": "user:(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal",
+    "class": "C",
+    "member": "principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "want": "principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "trust-domain-set",
+    "class": "F",
+    "member": "principalSet://example.global.org-123456789012.system.id.goog/*",
+    "want": "(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "trust-domain-principal-miscased",
+    "class": "F",
+    "member": "Principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-domain-miscased",
+    "class": "F",
+    "member": "principal://Example.global.org-123456789012.system.id.goog/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-other-domain",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.example.com/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-an-address",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/users/alex@example.com",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-escaped",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/projects/9876543210/locations/us-central1/reasoningEngines/%61lex",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-empty-segment",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.system.id.goog/resources/aiplatform/projects//locations/us-central1/reasoningEngines/engine",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-not-resources",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.system.id.goog/subject/aiplatform/alex",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "trust-domain-principal-service-miscased",
+    "class": "F",
+    "member": "principal://example.global.org-123456789012.system.id.goog/resources/AIPlatform/projects/9876543210/locations/us-central1/reasoningEngines/engine",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "cloud-identity-customer",
+    "class": "F",
+    "member": "principalSet://goog/cloudIdentityCustomerId/C01Abc35",
+    "want": "(removed)",
+    "source": "https://docs.cloud.google.com/iam/docs/principal-identifiers"
+  },
+  {
+    "id": "project-owners",
+    "class": "F",
+    "member": "projectOwner:acme-prod",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "google-account-miscased",
+    "class": "F",
+    "member": "User:alex@example.com",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "percent-in-scheme",
+    "class": "F",
+    "member": "princip%61l://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/x",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "space-before-scheme",
+    "class": "F",
+    "member": " principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-segment-missing",
+    "class": "F",
+    "member": "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "pool-empty",
+    "class": "F",
+    "member": "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools//*",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "project-empty",
+    "class": "F",
+    "member": "principalSet://iam.googleapis.com/projects//locations/global/workloadIdentityPools/github/*",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "other-host",
+    "class": "F",
+    "member": "principal://iam.example.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/x",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "project-set-by-id",
+    "class": "F",
+    "member": "principalSet://cloudresourcemanager.googleapis.com/projects/acme-prod/type/ServiceAccount",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "project-set-of-users",
+    "class": "F",
+    "member": "principalSet://cloudresourcemanager.googleapis.com/projects/123456789012/type/User",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "removed-written-again",
+    "class": "F",
+    "member": "(removed)",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "empty",
+    "class": "F",
+    "member": "",
+    "want": "(removed)",
+    "source": "synthetic"
+  }
+]

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Caveat records why an AdmittedSet is not exact: a construct the parser
@@ -24,6 +25,17 @@ func (a AdmittedSet) WithCaveat(c Caveat) AdmittedSet {
 // Caveats returns a copy of the caveats, in canonical order.
 func (a AdmittedSet) Caveats() []Caveat { return slices.Clone(a.caveats) }
 
+// RestsOnFolding reports whether c records two constraints on its claim
+// that met in an Unknown neither was, because whether a value one lists is
+// among the values the other matches ignoring case rests on how AWS folds
+// a letter outside ASCII with case variants of its own. Whatever the claim
+// holds beside that Unknown, or once it vanished in a Meet, admits that
+// value or nothing, so a reading of it is a bound. Every other caveat is
+// not one.
+func RestsOnFolding(c Caveat) bool {
+	return c.Claim != "" && strings.Contains(c.Reason, undocumentedFold)
+}
+
 // Exact reports whether the set carries no caveat: it is the admitted set,
 // not an upper bound on it.
 func (a AdmittedSet) Exact() bool { return len(a.caveats) == 0 }
@@ -35,7 +47,7 @@ func normaliseCaveats(cs []Caveat) []Caveat {
 		return nil
 	}
 	sorted := slices.Clone(cs)
-	slices.SortFunc(sorted, func(x, y Caveat) int {
+	Sort(sorted, func(x, y Caveat) int {
 		return cmp.Or(
 			cmp.Compare(x.Source, y.Source),
 			cmp.Compare(x.Claim, y.Claim),

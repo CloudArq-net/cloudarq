@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,6 +36,7 @@ type ringsAnswer struct {
 	Nobody       *Listing      `json:"nobody"`
 	Declarations *Declarations `json:"declarations"`
 	Bounds       *Bounds       `json:"bounds"`
+	Remarks      []string      `json:"remarks"`
 	Grants       []struct {
 		Number         int          `json:"number"`
 		Effect         string       `json:"effect"`
@@ -42,6 +44,9 @@ type ringsAnswer struct {
 		Placement      []string     `json:"placement"`
 		PlacementState string       `json:"placementState"`
 		Populations    []Population `json:"populations"`
+		Terms          [][]Claim    `json:"terms"`
+		Sentence       string       `json:"sentence"`
+		Witness        string       `json:"witness"`
 	} `json:"grants"`
 }
 
@@ -98,13 +103,19 @@ var ringOrder = []string{"anyone", "platform", "outsider", "yours", "people"}
 // Unknown; declaring acme moves the pinned statement to the user's own
 // pipelines and leaves the prefix where it was, which is what declaring can
 // do and what it cannot; and acme spelt in another case declares nobody,
-// since GitHub's names compare exactly.
+// since GitHub's names compare exactly, and leaves the outsider's place
+// unknown, since whether Acme and acme are one owner the census does not
+// say.
 func TestTheDefaultDocument(t *testing.T) {
 	doc, _ := ringsCase(t, "01-branch-pin-and-owner-prefix")
 	type want struct {
 		grants   map[string][]int
 		sentence map[string]string
 		declared []string
+		// unknown is the ring, and the grant placed in it, that is not
+		// exact; "" and 0 where every ring and grant is.
+		unknown      string
+		unknownGrant int
 	}
 	for owners, w := range map[string]want{
 		"": {
@@ -124,9 +135,11 @@ func TestTheDefaultDocument(t *testing.T) {
 			declared: []string{"github:acme"},
 		},
 		"github:Acme\n": {
-			grants:   map[string][]int{"platform": {2}, "outsider": {1}},
-			sentence: map[string]string{"outsider": "github:acme can assume this role and is not declared as yours."},
-			declared: []string{"github:Acme"},
+			grants:       map[string][]int{"platform": {2}, "outsider": {1}},
+			sentence:     map[string]string{"outsider": "github:acme could assume this role and is not declared as yours."},
+			declared:     []string{"github:Acme"},
+			unknown:      "outsider",
+			unknownGrant: 1,
 		},
 	} {
 		a := ringsOf(t, AdmitsFor(doc, []byte(owners)))
@@ -137,7 +150,11 @@ func TestTheDefaultDocument(t *testing.T) {
 			t.Fatalf("declaring %q: %d rings and %d lines", owners, len(a.Rings), len(a.Beside))
 		}
 		for i, r := range a.Rings {
-			if r.Place != ringOrder[i] || r.State != "exact" || !slices.Equal(r.GrantNumbers, append([]int{}, w.grants[r.Place]...)) {
+			state := "exact"
+			if r.Place == w.unknown {
+				state = "unknown"
+			}
+			if r.Place != ringOrder[i] || r.State != state || !slices.Equal(r.GrantNumbers, append([]int{}, w.grants[r.Place]...)) {
 				t.Errorf("declaring %q: ring %d is %+v", owners, i, r)
 			}
 			if want, ok := w.sentence[r.Place]; ok && r.Sentence != want {
@@ -151,8 +168,14 @@ func TestTheDefaultDocument(t *testing.T) {
 			t.Errorf("declaring %q: echoed %+v", owners, a.Declarations)
 		}
 		for _, g := range a.Grants {
+			if g.Number == w.unknownGrant {
+				if g.PlacementState != "unknown" {
+					t.Errorf("declaring %q: grant %d is %s, want unknown: whether the name declared is the one pinned is not known", owners, g.Number, g.PlacementState)
+				}
+				continue
+			}
 			if g.PlacementState != "exact" {
-				t.Errorf("declaring %q: grant %d is %s, want exact: the rings carry no Unknown", owners, g.Number, g.PlacementState)
+				t.Errorf("declaring %q: grant %d is %s, want exact: the rings carry no other Unknown", owners, g.Number, g.PlacementState)
 			}
 		}
 	}
@@ -231,14 +254,26 @@ func TestEveryAnswerCarriesTheRings(t *testing.T) {
 				if !slices.Equal(in[g.Number], g.Placement) {
 					t.Errorf("%s: grant %d is placed %v and listed in %v", name, g.Number, g.Placement, in[g.Number])
 				}
+				if slices.Equal(g.Placement, []string{"nobody"}) && g.Witness != "" {
+					t.Errorf("%s: grant %d admits nobody, and offers a token it admits: %s", name, g.Number, g.Witness)
+				}
 				switch {
 				case g.Effect == "Deny" || g.Empty:
 					outcome := map[bool]string{true: "refused", false: "nobody"}[g.Effect == "Deny"]
 					if !slices.Equal(g.Placement, []string{outcome}) || g.PlacementState != "" || g.Populations != nil {
 						t.Errorf("%s: grant %d, %s and empty %v, is placed %v %q %v", name, g.Number, g.Effect, g.Empty, g.Placement, g.PlacementState, g.Populations)
 					}
+				case slices.Equal(g.Placement, []string{"nobody"}) && subjectHoldsAWildcard(g.Terms):
+					if g.PlacementState != "" || g.Populations != nil {
+						t.Errorf("%s: grant %d admits nobody GitHub mints a token to, and is placed %v %q %v", name, g.Number, g.Placement, g.PlacementState, g.Populations)
+					}
+					if !strings.HasSuffix(g.Sentence, " "+noRepositoryHasIt) {
+						t.Errorf("%s: grant %d admits nobody GitHub mints a token to, and its sentence %q does not say why", name, g.Number, g.Sentence)
+					}
 				case len(g.Placement) == 0 || slices.Contains(g.Placement, "refused") || slices.Contains(g.Placement, "nobody") || g.PlacementState == "" || len(g.Populations) == 0:
 					t.Errorf("%s: grant %d admits someone and is placed %v %q %v", name, g.Number, g.Placement, g.PlacementState, g.Populations)
+				case strings.Contains(g.Sentence, noRepositoryHasIt):
+					t.Errorf("%s: grant %d is placed %v, and its sentence %q says no token has its sub", name, g.Number, g.Placement, g.Sentence)
 				}
 			}
 			if a.Bounds == nil || len(a.Bounds.Items) < 3 || a.Bounds.Items[0].Bound != "resource-control-policies" || a.Bounds.Items[1].Bound != "service-control-policies" || a.Bounds.Items[2].Bound != "identity-providers" || a.Bounds.Sentence == "" {
@@ -510,7 +545,7 @@ func TestWhatEachRingSays(t *testing.T) {
 		headline string
 		rows     []row
 	}{
-		{"07-anyone-on-web-identity", "Anyone could assume this role.", []row{
+		{"07-anyone-on-web-identity", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: by the engine's reading of AWS's documentation, identity-pool guests may."},
 		}},
 		{"08-anyone-on-saml-alone", "People any SAML provider in this account signs in can assume this role.", []row{
@@ -521,16 +556,16 @@ func TestWhatEachRingSays(t *testing.T) {
 			{"platform", "Anyone on AWS", "exact", "Anyone on AWS can assume this role; no condition confines callers to one account or organisation."},
 			{"service", "Cloud services", "unknown", "Any cloud service can assume this role; which ones, and for whom, is not read."},
 		}},
-		{"11-cognito-guests", "Anyone could assume this role.", []row{
+		{"11-cognito-guests", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: cognito-identity.amazonaws.com gives tokens to guests and to whoever signs in."},
 		}},
-		{"12-cognito-authenticated", "Anyone could assume this role.", []row{
+		{"12-cognito-authenticated", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: cognito-identity.amazonaws.com gives tokens to guests and to whoever signs in."},
 		}},
-		{"13-google", "Anyone on Google could assume this role.", []row{
+		{"13-google", "Not ruled out: anyone on Google.", []row{
 			{"platform", "Anyone on Google", "unknown", "Anyone on Google could assume this role; which claims name an owner is not recorded."},
 		}},
-		{"15-facebook", "Anyone could assume this role.", []row{
+		{"15-facebook", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: nothing read shows Facebook requires an account."},
 		}},
 		{"20-saml-provider-of-a-vendor", "People VendorSSO signs in can assume this role.", []row{
@@ -549,10 +584,10 @@ func TestWhatEachRingSays(t *testing.T) {
 		// no one in, so the subject is still the one way in
 		{"27-deny-for-anyone", "Only tokens whose subject begins repo:acme/ can assume this role.", nil},
 		{"28-no-assume-action", "Nothing outside your company can assume this role.", nil},
-		{"29-unsurveyed-issuer", "Anyone could assume this role.", []row{
+		{"29-unsurveyed-issuer", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: whether ci.example.com requires an account was not surveyed."},
 		}},
-		{"31-unread-subject", "Anyone on GitHub could assume this role.", []row{
+		{"31-unread-subject", "Not ruled out: anyone on GitHub.", []row{
 			{"platform", "Anyone on GitHub", "unknown", "Anyone on GitHub could assume this role; one of its conditions was not read."},
 		}},
 		{"35-saml-provider-declared", "Your people can assume this role; who they are is set in VendorSSO.", []row{
@@ -568,33 +603,33 @@ func TestWhatEachRingSays(t *testing.T) {
 		{"41-union-of-owners", "A named outsider can assume this role.", []row{
 			{"outsider", "A named outsider", "exact", "3 named outsiders can assume this role; none is declared as yours."},
 		}},
-		{"42-principals-not-modelled", "Anyone could assume this role.", []row{
+		{"42-principals-not-modelled", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: it trusts a principal whose kind is not read."},
 		}},
-		{"43-spacelift-account", "Anyone on Spacelift could assume this role.", []row{
+		{"43-spacelift-account", "Not ruled out: anyone on Spacelift.", []row{
 			{"platform", "Anyone on Spacelift", "unknown", "Anyone on Spacelift could assume this role; who can join its tenant is not established."},
 		}},
 		// the platform is where the tenants hold their accounts, as the
 		// census names it, not the product that mints the tokens
-		{"44-bitbucket-workspace", "Anyone on Bitbucket could assume this role.", []row{
+		{"44-bitbucket-workspace", "Not ruled out: anyone on Bitbucket.", []row{
 			{"platform", "Anyone on Bitbucket", "unknown", "Anyone on Bitbucket could assume this role; who can join its tenant is not established."},
 		}},
-		{"46-look-alike-hosts", "Anyone could assume this role.", []row{
+		{"46-look-alike-hosts", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: it trusts a principal whose kind is not read."},
 			{"yours", "Your pipelines", "exact", "No grant is confined to owners declared as yours."},
 		}},
 		// a pattern that may confine a repository's tokens to its owner is
 		// not read as confining them to nobody
-		{"62-repository-pattern-closing-the-owner", "Anyone on GitHub could assume this role.", []row{
+		{"62-repository-pattern-closing-the-owner", "Not ruled out: anyone on GitHub.", []row{
 			{"platform", "Anyone on GitHub", "unknown", "Anyone on GitHub could assume this role; one of its conditions was not read."},
 		}},
 		// a key AWS documents as multivalued, named twice under operators
 		// without a set prefix with no one value meeting both, is not read
 		// as admitting nobody
-		{"63-amr-named-twice-cognito", "Anyone could assume this role.", []row{
+		{"63-amr-named-twice-cognito", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: cognito-identity.amazonaws.com gives tokens to guests and to whoever signs in."},
 		}},
-		{"64-amr-named-twice-entra", "Anyone on login.microsoftonline.com could assume this role.", []row{
+		{"64-amr-named-twice-entra", "Not ruled out: anyone on login.microsoftonline.com.", []row{
 			{"platform", "Anyone on login.microsoftonline.com", "unknown", "Anyone on login.microsoftonline.com could assume this role; who can join its tenant is not established."},
 		}},
 		// a key read from a claim the issuer's tokens may carry with several
@@ -604,7 +639,7 @@ func TestWhatEachRingSays(t *testing.T) {
 			{"outsider", "A named outsider", "exact", "issuer:https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE can assume this role and is not declared as yours."},
 			{"anyone", "Anyone", "exact", "No grant is placed with people who have no account anywhere."},
 		}},
-		{"49-assume-actions-beyond-ascii", "Anyone could assume this role; so can SAML and cloud services.", []row{
+		{"49-assume-actions-beyond-ascii", "Not ruled out: anyone; SAML and cloud services can assume it.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: some credentials it trusts may need no account."},
 		}},
 		// a service the table lists is a door: whom it acts for is named,
@@ -622,7 +657,7 @@ func TestWhatEachRingSays(t *testing.T) {
 			{"service", "Cloud services", "unknown", "ssm.amazonaws.com can assume this role; who can make it act is not read."},
 			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
 		}},
-		{"69-any-service-face-with-source-account", "Anyone on AWS could assume this role; so can cloud services.", []row{
+		{"69-any-service-face-with-source-account", "Not ruled out: anyone on AWS; cloud services can assume it.", []row{
 			{"platform", "Anyone on AWS", "unknown", "Anyone on AWS could assume this role; one of its conditions was not read."},
 			{"service", "Cloud services", "unknown", "Any cloud service can assume this role; which ones, and for whom, is not read."},
 			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
@@ -682,7 +717,7 @@ func TestWhatEachRingSays(t *testing.T) {
 		t.Errorf("a ring and a SAML line: %q", beside.Headline.Sentence)
 	}
 	unread := ringsOf(t, Admits([]byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Maybe","Principal":{"Federated":"token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}]}`)))
-	if unread.Headline.Sentence != "A named outsider could assume this role." || unread.Rings[2].State != "unknown" || unread.Rings[2].Sentence != "github:acme could assume this role and is not declared as yours." {
+	if unread.Headline.Sentence != "Not ruled out: a named outsider." || unread.Rings[2].State != "unknown" || unread.Rings[2].Sentence != "github:acme could assume this role and is not declared as yours." {
 		t.Errorf("an effect not read: %q, %+v", unread.Headline.Sentence, unread.Rings[2])
 	}
 	doc, _ := ringsCase(t, "27-deny-for-anyone")
@@ -769,8 +804,12 @@ func TestOwnersThatCannotBeDeclaredSaySo(t *testing.T) {
 		doc          []byte
 		want         map[string]string
 	}{
-		{"a repository by name", "github:acme", policyOf(onGitHub("Repository", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository":"acme/infra"}`)),
+		{"a repository by name", "github:beta", policyOf(onGitHub("Repository", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository":"acme/infra"}`)),
 			map[string]string{"outsider": "Repository acme/infra can assume this role and cannot be declared."}},
+		// the repository cannot be declared, and its owner can: declared,
+		// the grant is the user's, and the sentence says by whom
+		{"a repository by name, its owner declared", "github:acme", policyOf(onGitHub("Repository", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository":"acme/infra"}`)),
+			map[string]string{"yours": "Repository acme/infra, its owner declared, can assume this role."}},
 		{"an enterprise", "", policyOf(onGitHub("Enterprise", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:enterprise_id":"4200000"}`)),
 			map[string]string{"outsider": "Enterprise 4200000 can assume this role and cannot be declared."}},
 		{"an owner and a repository of it", "", policyOf(onGitHub("OwnerAndRepository", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:*","token.actions.githubusercontent.com:repository_id":"456789"}`)),
@@ -788,6 +827,68 @@ func TestOwnersThatCannotBeDeclaredSaySo(t *testing.T) {
 				t.Errorf("%s, %s:\n got  %q\n want %q", c.name, place, got, want)
 			}
 		}
+	}
+}
+
+// TestARepositoryAmongTheOwnersIsSaidYoursByItsOwner: a repository is the
+// user's by its owner, declared, and no declaration names it, so a
+// sentence naming a repository beside an owner declared says of each what
+// makes it the user's, and one counting more than two counts the owners
+// declared, not the repositories and owners it lists.
+func TestARepositoryAmongTheOwnersIsSaidYoursByItsOwner(t *testing.T) {
+	repository := func(sid, name string) string {
+		return onGitHub(sid, "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository":"`+name+`"}`)
+	}
+	subject := func(sid, owner string) string {
+		return onGitHub(sid, "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:`+owner+`/x:ref:refs/heads/main"}`)
+	}
+	for _, c := range []struct {
+		name, owners string
+		doc          []byte
+		want         string
+	}{
+		{"a repository and another owner declared", "github:acme\ngithub:globex", policyOf(subject("Globex", "globex"), repository("Infra", "acme/infra")),
+			"Repository acme/infra, its owner declared, and github:globex, declared as yours, can assume this role."},
+		{"three repositories of one owner declared", "github:acme", policyOf(repository("Infra", "acme/infra"), repository("Web", "acme/web"), repository("API", "acme/api")),
+			"3 repositories of 1 owner declared as yours can assume this role."},
+		{"three repositories of two owners declared", "github:acme\ngithub:globex", policyOf(repository("Infra", "acme/infra"), repository("Web", "acme/web"), repository("X", "globex/x")),
+			"3 repositories of 2 owners declared as yours can assume this role."},
+		{"two repositories of one owner and another owner declared", "github:acme\ngithub:globex", policyOf(subject("Globex", "globex"), repository("Infra", "acme/infra"), repository("Web", "acme/web")),
+			"2 owners declared as yours or their repositories can assume this role."},
+		{"a repository of one owner and two owners declared", "github:acme\ngithub:globex\ngithub:initech", policyOf(subject("Globex", "globex"), subject("Initech", "initech"), repository("Infra", "acme/infra")),
+			"3 owners declared as yours or their repositories can assume this role."},
+		// a name and an id declared apart may be one account: what is
+		// counted is the declarations, as the most owners there may be,
+		// never two owners
+		{"an owner by name and an owner by id, which may be one", "github:acme\ngithub:@123456", policyOf(repository("Infra", "acme/infra"), onGitHub("ID", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository_owner_id":"123456"}`), subject("Acme", "acme")),
+			"Up to 2 owners declared as yours or their repositories can assume this role."},
+		// two repositories of one owner declared: its owner, not theirs
+		{"two repositories of one owner declared", "github:acme", policyOf(repository("Infra", "acme/infra"), repository("Web", "acme/web")),
+			"Repository acme/infra and repository acme/web, its owner declared, can assume this role."},
+		{"two repositories of two owners declared", "github:acme\ngithub:globex", policyOf(repository("Infra", "acme/infra"), repository("X", "globex/x")),
+			"Repository acme/infra and repository globex/x, their owners declared, can assume this role."},
+	} {
+		a := ringsOf(t, AdmitsFor(c.doc, []byte(c.owners)))
+		if got := a.Rings[slices.Index(ringOrder, "yours")].Sentence; got != c.want {
+			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestARepositorysDeclaredOwnerIsMatched: the owner a grant's repository
+// pin is placed yours by is matched by the rule that placed it, so the
+// echo never says that the declaration that moved the grant matches no
+// owner a grant is pinned to.
+func TestARepositorysDeclaredOwnerIsMatched(t *testing.T) {
+	doc := []byte(policyOf(onGitHub("Repository", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:repository":"acme/infra"}`)))
+	var read struct {
+		Declarations *Declarations `json:"declarations"`
+	}
+	if err := json.Unmarshal(AdmitsFor(doc, []byte("github:acme")), &read); err != nil {
+		t.Fatal(err)
+	}
+	if d := read.Declarations; d == nil || len(d.Unmatched) != 0 {
+		t.Errorf("github:acme, beside a grant pinned to acme/infra: the echo is %+v, want nothing unmatched", d)
 	}
 }
 
@@ -1077,6 +1178,219 @@ func TestTheLineOfCloudServicesSaysForWhom(t *testing.T) {
 	}
 }
 
+// TestADeclaredOwnerThatRaisesADoubtIsNotSaidToMoveNothing: an owner that no
+// grant is pinned to, whose declaration leaves an outsider not known where
+// it is exact without it, is said to have been taken, and what it could not
+// be compared with: in the JSON, in the text and in the text of a token's
+// answer. One that leaves every outsider exact is still said to move
+// nothing.
+func TestADeclaredOwnerThatRaisesADoubtIsNotSaidToMoveNothing(t *testing.T) {
+	const g, a = "token.actions.githubusercontent.com:", "aws:"
+	github := func(equals, like string) string {
+		return `{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{` +
+			`"StringEquals":{"` + g + `aud":"sts.amazonaws.com"` + equals + `},"StringLike":{` + like + `}}}`
+	}
+	is := func(claim, value string) string { return `,"` + g + claim + `":"` + value + `"` }
+	like := func(claim, value string) string { return `"` + g + claim + `":"` + value + `"` }
+	account := func(condition string) string {
+		return `{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole","Condition":` + condition + `}`
+	}
+	const (
+		nothing  = "no grant that admits is pinned to it, so declaring it moves nothing"
+		taken    = "taken, though no grant that admits is pinned to it: "
+		unread   = " was not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known"
+		unreads  = " were not read, so this owner could not be compared with them, and declaring it leaves the named outsiders there not known"
+		anyOther = `"` + g + `actor":"a*"},"StringNotLike":{"` + g + `sub":"repo:acme/*"`
+	)
+	// the other owners a case declares, each with its echo: every case's
+	// unmatched owners are exactly its first and these
+	others := map[string]map[string]string{
+		"an owner pinned by its id, the owner declared by a name alone beside its other case and an id": {"github:ACME@555": nothing},
+	}
+	for _, c := range []struct {
+		name, statements, owner, want string
+	}{
+		{"a sub", github(is("repository_id", "777"), anyOther), "github:@123456", taken + "what grant 1 may ask of sub" + unread},
+		// the repository's name raises a doubt of its own, beside the sub's,
+		// and it is the one said
+		{"a sub, beside a repository's name", github(is("repository", "evil/infra"), anyOther), "github:@123456",
+			taken + "grant 1 is pinned to the repository evil/infra, and whether this owner holds it, its name written in another letter case or not at all, is not known"},
+		{"a repository pattern, beside a name", github("", like("sub", "repo:evil/*")+","+like("repository", "evil/*")), "github:acme", taken + "what grant 1 may ask of repository" + unread},
+		{"a repository pattern, beside a name and id", github("", like("sub", "repo:evil@999/*")+","+like("repository", "*/infra")), "github:acme", taken + "what grant 1 may ask of repository" + unread},
+		{"a name and an id declared, beside a name", github("", like("sub", "repo:evil/*")+","+like("repository", "evil/*")), "github:acme@123456", taken + "what grant 1 may ask of repository" + unread},
+		{"a name and an id declared, beside a name and id", github("", like("sub", "repo:evil@999/*")+","+like("repository", "evil/*")), "github:acme@123456", taken + "what grant 1 may ask of repository" + unread},
+		{"two claims of three grants", github(is("repository", "evil/infra"), anyOther) + "," + github("", like("sub", "repo:evil/*")+","+like("repository", "evil/*")) + "," + github(is("repository", "evil/site"), anyOther), "github:acme",
+			taken + "what grants 1 and 2 may ask of sub and what grant 3 may ask of repository" + unreads},
+		{"an organisation", account(`{"StringEqualsIgnoreCase":{"` + a + `PrincipalOrgID":"O-A1B2C3D4E5"}}`), "aws:o-a1b2c3d4e5", taken + "what grant 1 may ask of aws:principalorgid" + unread},
+		{"a repository whose owner is declared in another case", github(is("repository", "acme/infra"), like("sub", "repo:acme/*")), "github:ACME",
+			"no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known"},
+		{"a name declared in another case, with an id", github("", like("sub", "repo:acme/*")), "github:ACME@123456",
+			"no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known"},
+		{"a repository alone, whose owner is declared in another case", github(is("repository", "acme/infra"), like("actor", "a*")), "github:ACME",
+			taken + "grant 1 is pinned to the repository acme/infra, and whether this owner holds it, its name written in another letter case or not at all, is not known"},
+		// a repository's name carries its owner's name and no id, so an
+		// owner declared by its id alone is not compared with it
+		{"a repository alone, its owner declared by an id alone", github(is("repository", "acme/infra"), like("actor", "a*")), "github:@123456",
+			taken + "grant 1 is pinned to the repository acme/infra, and whether this owner holds it, its name written in another letter case or not at all, is not known"},
+		// an owner's name carries no id, and a declaration of an id alone
+		// no name, so the two are not compared; the name beside the id
+		// would compare them
+		{"an owner pinned by its name, the owner declared by an id alone", github("", like("sub", "repo:evil/*")), "github:@123456",
+			taken + "grant 1 is pinned to the owner named evil, and whether this owner, declared by its id alone, is that one is not known; declaring its name beside its id, as github:<name>@123456, would settle it"},
+		// and the mirror: an owner's id beside a name declared alone, which
+		// the id beside the name would compare
+		{"an owner pinned by its id, the owner declared by a name alone", github(is("repository_owner_id", "999"), like("sub", "repo:*")), "github:acme",
+			taken + "grant 1 is pinned to the owner whose id is 999, and whether this owner, declared by its name alone, is that one is not known; declaring its id beside its name, as github:acme@<id>, would settle it"},
+		// the id the subject writes is the owner's, and the name before it
+		// may be the one declared, in any letter case the census may make
+		// one owner's
+		{"an owner pinned by its id beside its own name, the owner declared by that name alone", github("", like("sub", "repo:acme@999/*")), "github:acme",
+			taken + "grant 1 is pinned to the owner whose id is 999, and whether this owner, declared by its name alone, is that one is not known; declaring its id beside its name, as github:acme@<id>, would settle it"},
+		{"an owner pinned by its id beside its name in another case, the owner declared by a name alone", github("", like("sub", "repo:ACME@999/*")), "github:acme",
+			taken + "grant 1 is pinned to the owner whose id is 999, and whether this owner, declared by its name alone, is that one is not known; declaring its id beside its name, as github:acme@<id>, would settle it"},
+		// another declaration writes an id beside the name in another letter
+		// case, which the census does not say is the same owner's, so the
+		// name declared alone is still not compared
+		{"an owner pinned by its id, the owner declared by a name alone beside its other case and an id", github(is("repository_owner_id", "999"), like("sub", "repo:*")), "github:acme\ngithub:ACME@555",
+			taken + "grant 1 is pinned to the owner whose id is 999, and whether this owner, declared by its name alone, is that one is not known; declaring its id beside its name, as github:acme@<id>, would settle it"},
+		// a claim not read beside the owner leaves it unknown whichever
+		// form is declared, so declaring both is not said to settle it
+		{"an owner pinned by its name beside an id not read, the owner declared by an id alone", strings.Replace(github("", like("sub", "repo:evil/*")), `}}}`, `},"NumericEquals":{"`+g+`repository_owner_id":"123456"}}}`, 1), "github:@123456",
+			taken + "grant 1 is pinned to the owner named evil, and whether this owner, declared by its id alone, is that one is not known; what grant 1 may ask of repository_owner_id" + unread},
+		{"an owner pinned by its id beside a repository not read, the owner declared by a name alone", strings.Replace(github(is("repository_owner_id", "999"), like("sub", "repo:*")), `}}}`, `},"StringEqualsIgnoreCase":{"`+g+`repository":"evil/x"}}}`, 1), "github:acme",
+			taken + "grant 1 is pinned to the owner whose id is 999, and whether this owner, declared by its name alone, is that one is not known; what grant 1 may ask of repository" + unread},
+		// the two doubts on two grants: declaring the name beside the id
+		// settles the grant that pins the owner, and not the claim the
+		// other leaves unread, so what it settles is named
+		{"an owner pinned by its name on one grant, a claim unread on another, the owner declared by an id alone", github(is("repository_id", "777"), anyOther) + "," + github("", like("sub", "repo:evil/*")), "github:@123456",
+			taken + "grant 2 is pinned to the owner named evil, and whether this owner, declared by its id alone, is that one is not known; declaring its name beside its id, as github:<name>@123456, would settle grant 2; what grant 1 may ask of sub" + unread},
+		{"an id that is compared and differs", github(is("repository_owner_id", "999"), like("sub", "repo:evil/*")+","+like("repository", "evil/*")), "github:@123456", nothing},
+		// the declaration's name leads the repository's, and its id is not
+		// the one the grant pins beside it, so the grant is an outsider's
+		{"a repository whose owner's id is not the one declared", `{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{` +
+			`"StringEquals":{"` + g + `aud":"sts.amazonaws.com"` + is("repository", "acme/infra") + is("repository_owner_id", "999") + `}}}`, "github:acme@123456", nothing},
+		{"a claim no value of which holds an id", github(is("repository_id", "777"), like("repository", "evil/*")), "github:@123456", nothing},
+		{"an owner of another namespace", github(is("repository", "evil/infra"), anyOther), "aws:111122223333", nothing},
+	} {
+		doc := []byte(`{"Version":"2012-10-17","Statement":[` + c.statements + `]}`)
+		// the owner whose echo is held is the first declared
+		first, _, _ := strings.Cut(c.owner, "\n")
+		for _, answer := range [][]byte{
+			AdmitsFor(doc, []byte(c.owner)),
+			ExplainFor(doc, []byte(`{"iss":"https://token.actions.githubusercontent.com","sub":"x"}`), []byte(c.owner)),
+		} {
+			var read struct {
+				Declarations *Declarations `json:"declarations"`
+			}
+			if err := json.Unmarshal(answer, &read); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{first: c.want}
+			for declared, sentence := range others[c.name] {
+				want[declared] = sentence
+			}
+			got := map[string]string{}
+			if d := read.Declarations; d != nil {
+				for _, u := range d.Unmatched {
+					got[u.Declaration] = u.Sentence
+				}
+			}
+			if d := read.Declarations; d == nil || len(d.Unmatched) != len(want) || !maps.Equal(got, want) {
+				t.Errorf("%s: the echo is\n%+v\nwant exactly these unmatched,\n%v", c.name, d, want)
+			}
+		}
+		if text := AnswerFor(doc, []byte(c.owner)).Text(Options{}); !strings.Contains(text, "\nowner unmatched  "+first+" · "+c.want+"\n") {
+			t.Errorf("%s: the text does not say %q:\n%s", c.name, c.want, text)
+		}
+	}
+}
+
+// TestAnAccountBesideAnOrganizationDeclaredIsNotKnown: a trust policy
+// alone never says whether an account is in an AWS Organization, so an
+// account pinned beside an Organization declared, and an Organization
+// pinned beside an account declared, is a named outsider, not known; and
+// the owner declared is echoed with words saying the Organization's
+// members were not read: in the JSON, and in the text.
+func TestAnAccountBesideAnOrganizationDeclaredIsNotKnown(t *testing.T) {
+	const (
+		taken   = "taken, though no grant that admits is pinned to it: "
+		unread  = ", and the AWS Organization's members were not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known"
+		unreads = ", and the AWS Organizations' members were not read, so this owner could not be compared with them, and declaring it leaves the named outsiders there not known"
+	)
+	account := func(id string) string {
+		return `{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::` + id + `:root"},"Action":"sts:AssumeRole"}`
+	}
+	org := func(id string) string {
+		return `{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalOrgID":"` + id + `"}}}`
+	}
+	for _, c := range []struct {
+		name, statements, owner string
+		places                  [][]string
+		want                    string
+	}{
+		{"an account beside an Organization declared", account("111122223333"), "aws:o-a1b2c3d4e5",
+			[][]string{{"outsider unknown"}}, taken + "grant 1 is pinned to aws:111122223333" + unread},
+		{"an Organization beside an account declared", org("o-a1b2c3d4e5"), "aws:111122223333",
+			[][]string{{"service unknown"}, {"outsider unknown"}}, taken + "grant 2 is pinned to aws:o-a1b2c3d4e5" + unread},
+		{"two Organizations beside an account declared", org("o-a1b2c3d4e5") + "," + org("o-exampleorgid"), "aws:111122223333",
+			[][]string{{"service unknown"}, {"service unknown"}, {"outsider unknown"}, {"outsider unknown"}},
+			taken + "grant 3 is pinned to aws:o-a1b2c3d4e5 and grant 4 is pinned to aws:o-exampleorgid" + unreads},
+	} {
+		doc := []byte(`{"Version":"2012-10-17","Statement":[` + c.statements + `]}`)
+		a := AnswerFor(doc, []byte(c.owner))
+		if got := placesStated(a); !slices.EqualFunc(got, c.places, slices.Equal) {
+			t.Errorf("%s: placed %v, want %v", c.name, got, c.places)
+		}
+		var read struct {
+			Declarations *Declarations `json:"declarations"`
+		}
+		if err := json.Unmarshal(AdmitsFor(doc, []byte(c.owner)), &read); err != nil {
+			t.Fatal(err)
+		}
+		if d := read.Declarations; d == nil || len(d.Unmatched) != 1 || d.Unmatched[0].Declaration != c.owner || d.Unmatched[0].Sentence != c.want {
+			t.Errorf("%s: the echo is\n%+v\nwant %s unmatched,\n%s", c.name, d, c.owner, c.want)
+		}
+		if text := a.Text(Options{}); !strings.Contains(text, "\nowner unmatched  "+c.owner+" · "+c.want+"\n") {
+			t.Errorf("%s: the text does not say %q:\n%s", c.name, c.want, text)
+		}
+	}
+}
+
+// TestAnEchoSaysBothDoubtsAnOwnerRaises holds the echo of an owner
+// declared in one form alone, beside a grant that pins an owner in the
+// other and leaves a claim unread that may name it, to saying both: which
+// owner the grant pins, and which claim was not read. Nothing else in the
+// answer says the claim went unread for the owner.
+func TestAnEchoSaysBothDoubtsAnOwnerRaises(t *testing.T) {
+	const (
+		byID   = "taken, though no grant that admits is pinned to it: grant 1 is pinned to the owner named acme, and whether this owner, declared by its id alone, is that one is not known; "
+		unread = " was not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known"
+	)
+	gcp := func(doc, owners []byte) *Declarations { return GCPAnswerFor(doc, owners).Declarations }
+	aws := func(doc, owners []byte) *Declarations { return AnswerFor(doc, owners).Declarations }
+	for _, c := range []struct {
+		path, owner string
+		answer      func(doc, owners []byte) *Declarations
+		want        string
+	}{
+		{"policies/17-operator-block-without-keys.json", "github:@123456", aws, byID + "what grant 1 may ask of repository_owner_id" + unread},
+		{"providers/15-disabled.json", "github:@123456", gcp, byID + "what grant 1 may ask of repository_owner_id" + unread},
+		{"providers/16-deleted.json", "github:@123456", gcp, byID + "what grant 1 may ask of repository_owner_id" + unread},
+		{"rings/81-repository-pattern-beside-the-owners/aws.json", "github:acme", aws,
+			"taken, though no grant that admits is pinned to it: grants 1 and 2 are pinned to the owner whose id is 123456 and grants 1 and 2 are pinned to the owner whose id is 654321, and whether this owner, declared by its name alone, is one of them is not known; " +
+				"what grant 1 may ask of repository" + unread},
+	} {
+		doc, err := os.ReadFile(filepath.Join(testdata, c.path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := c.answer(doc, []byte(c.owner))
+		if d == nil || len(d.Unmatched) != 1 || d.Unmatched[0] != (UnmatchedOwner{Declaration: c.owner, Sentence: c.want}) {
+			t.Errorf("%s beside %s: the echo is\n%+v\nwant\n%s", c.path, c.owner, d, c.want)
+		}
+	}
+}
+
 // TestTheOwnersAreEchoed: the declaration is echoed normalised, sorted and
 // deduplicated; every line refused as written, with the reason's id and its
 // words; and every owner declared that no grant which admits is pinned to,
@@ -1104,9 +1418,9 @@ func TestTheOwnersAreEchoed(t *testing.T) {
 				`{"line":6,"text":"acme","reason":"no-namespace","sentence":"no namespace: declare an owner as github:acme, aws:111122223333, saml:\u003cprovider ARN\u003e or issuer:\u003cissuer URL\u003e"}],` +
 				`"unmatched":[{"declaration":"aws:111122223333","sentence":"` + nothing + `"}]}`},
 		{"33-declared-in-another-case", "github:Acme",
-			`{"normalised":["github:Acme"],"refusedLines":[],"unmatched":[{"declaration":"github:Acme","sentence":"no grant that admits is pinned to it; names compare exactly, and one is pinned to github:acme"}]}`},
+			`{"normalised":["github:Acme"],"refusedLines":[],"unmatched":[{"declaration":"github:Acme","sentence":"no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known"}]}`},
 		{"38-repository-id-subject", "github:@456789\ngithub:acme/infra",
-			`{"normalised":["github:@456789"],"refusedLines":[{"line":2,"text":"github:acme/infra","reason":"a-repository","sentence":"a repository cannot be declared; declaring its owner, as github:acme, moves the grants pinned to that owner, and none pinned to a repository"}],` +
+			`{"normalised":["github:@456789"],"refusedLines":[{"line":2,"text":"github:acme/infra","reason":"a-repository","sentence":"a repository cannot be declared; declaring its owner, as github:acme, moves the grants pinned to that owner or to its repositories by name, and none pinned to a repository by its id"}],` +
 				`"unmatched":[{"declaration":"github:@456789","sentence":"` + nothing + `"}]}`},
 		{"32-default-with-acme-declared", "github:acme", `{"normalised":["github:acme"],"refusedLines":[],"unmatched":[]}`},
 	} {
@@ -1122,7 +1436,7 @@ func TestTheOwnersAreEchoed(t *testing.T) {
 	}
 	// the text prints each owner declared that moved nothing, with why
 	doc, _ := ringsCase(t, "33-declared-in-another-case")
-	if text := AnswerFor(doc, []byte("github:Acme")).Text(Options{}); !strings.Contains(text, "\nowner unmatched  github:Acme · no grant that admits is pinned to it; names compare exactly, and one is pinned to github:acme\n") {
+	if text := AnswerFor(doc, []byte("github:Acme")).Text(Options{}); !strings.Contains(text, "\nowner unmatched  github:Acme · no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known\n") {
 		t.Errorf("the text does not say github:Acme moved nothing:\n%s", text)
 	}
 	doc, _ = ringsCase(t, "01-branch-pin-and-owner-prefix")
@@ -1316,7 +1630,7 @@ func TestOneGrantOnBothLines(t *testing.T) {
 	if len(a.Beside) != 2 || a.Beside[0].Sentence != "People any SAML provider in this account signs in can assume this role." || a.Beside[1].Sentence != "Any cloud service can assume this role; which ones, and for whom, is not read." || !slices.Equal(a.Beside[0].GrantNumbers, a.Beside[1].GrantNumbers) {
 		t.Errorf("lines %+v", a.Beside)
 	}
-	if a.Headline.Sentence != "Anyone could assume this role; so can SAML and cloud services." {
+	if a.Headline.Sentence != "Not ruled out: anyone; SAML and cloud services can assume it." {
 		t.Errorf("headline %q", a.Headline.Sentence)
 	}
 	platform := a.Rings[1]
@@ -1466,6 +1780,100 @@ func TestAnOwnerIsRecyclableUnlessTheCensusSaysNot(t *testing.T) {
 	}
 }
 
+// TestARecyclableOwnerIsRemarkedOn: an owner a platform holds by a name or
+// an id that whoever holds it next could hold is remarked on in a line of
+// its own, once, in the order of the rows and then of their owners: a name
+// may pass to another owner, and of an id nothing read says it stays with
+// one. An owner whose id the census says stays with it, an AWS account, a
+// SAML provider and a per-tenant issuer's tenant take no line. The JSON
+// lists the lines and the text prints each as a line of its own, before
+// what was not read; an answer with none carries no remarks member and
+// prints no such line.
+func TestARecyclableOwnerIsRemarkedOn(t *testing.T) {
+	pin := func(sid, claim, value string) string {
+		return `{"Sid":"` + sid + `","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:` + claim + `":"` + value + `"}}}`
+	}
+	unremarked := []string{
+		pin("OwnerID", "repository_owner_id", "123456"),
+		`{"Sid":"Vendor","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:saml-provider/VendorSSO"},"Action":"sts:AssumeRoleWithSAML","Condition":{"StringEquals":{"SAML:aud":"https://signin.aws.amazon.com/saml"}}}`,
+		`{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`,
+		`{"Sid":"Cluster","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud":"sts.amazonaws.com","oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:sub":"system:serviceaccount:deploy:ci"}}}`,
+	}
+	remarked := policyOf(
+		pin("OwnerName", "sub", "repo:acme/infra:ref:refs/heads/main"),
+		unremarked[0],
+		pin("EnterpriseID", "enterprise_id", "123"),
+		pin("Repository", "repository", "acme/infra"),
+		onGitHub("AcmeAgain", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/*"}`),
+		unremarked[1], unremarked[2], unremarked[3],
+		`{"Sid":"Workspace","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/app.terraform.io"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"app.terraform.io:aud":"aws.workload.identity"},"StringLike":{"app.terraform.io:sub":"organization:acme:project:DefaultProject:workspace:prod:run_phase:*"}}}`,
+	)
+	const (
+		acme       = "github:acme: its name may pass to another owner."
+		enterprise = "Enterprise 123: nothing read says its id stays with one owner."
+		repository = "Repository acme/infra: its name may pass to another owner."
+		workspace  = "Owner acme: its name may pass to another owner."
+	)
+	for _, c := range []struct {
+		name   string
+		doc    []byte
+		owners string
+		want   []string
+	}{
+		{"undeclared", remarked, "", []string{workspace, enterprise, repository, acme}},
+		// declared, github:acme is in the ring of your pipelines, after the
+		// outsiders' ring, and is remarked on there
+		{"declared", remarked, "github:acme\n", []string{workspace, enterprise, repository, acme}},
+		{"none", policyOf(unremarked...), "", nil},
+	} {
+		answer := AdmitsFor(c.doc, []byte(c.owners))
+		a := ringsOf(t, answer)
+		if a.Error != "" || len(a.Rings) == 0 || a.Bounds == nil {
+			t.Fatalf("%s: the document was not placed: %q", c.name, a.Error)
+		}
+		if !slices.Equal(a.Remarks, c.want) {
+			t.Errorf("%s: the remarks are %q, want %q", c.name, a.Remarks, c.want)
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(answer, &members); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := members["remarks"]; ok != (len(c.want) > 0) {
+			t.Errorf("%s: the answer writes a remarks member %v, want %v", c.name, ok, len(c.want) > 0)
+		}
+		// an answer kept, with no owners or with these and their remarks,
+		// re-marked with these owners is this answer
+		for _, kept := range [][]byte{Admits(c.doc), answer} {
+			if got := Remark(kept, []byte(c.owners), thisBuild, thisBuild); !bytes.Equal(got, answer) {
+				t.Errorf("%s: re-marked, the answer kept is\n%s\nwant\n%s", c.name, got, answer)
+			}
+		}
+		lines := strings.Split(AnswerFor(c.doc, []byte(c.owners)).Text(Options{}), "\n")
+		bounds := slices.Index(lines, a.Bounds.Sentence)
+		if bounds < 0 {
+			t.Fatalf("%s: the bounds line is not printed:\n%s", c.name, strings.Join(lines, "\n"))
+		}
+		at := -1
+		for _, w := range c.want {
+			i := slices.Index(lines, w)
+			switch {
+			case i < 0:
+				t.Errorf("%s: %q is not a line of the text:\n%s", c.name, w, strings.Join(lines, "\n"))
+			case i <= at || i > bounds:
+				t.Errorf("%s: %q is printed at line %d; it must follow line %d and precede the bounds at %d:\n%s", c.name, w, i, at, bounds, strings.Join(lines, "\n"))
+			case slices.Contains(lines[i+1:], w):
+				t.Errorf("%s: %q is printed twice", c.name, w)
+			}
+			at = i
+		}
+		for _, l := range lines {
+			if !slices.Contains(c.want, l) && (strings.HasSuffix(l, ": its name may pass to another owner.") || strings.HasSuffix(l, ": nothing read says its id stays with one owner.")) {
+				t.Errorf("%s: %q is printed and is not one of the remarks", c.name, l)
+			}
+		}
+	}
+}
+
 // TestAnsweringAQuestionDeclaresItsOwner: a question carries the
 // declaration that answering yes writes, and that declaration, declared,
 // names the owner the question asked about: it is not echoed as moving
@@ -1528,4 +1936,21 @@ func TestAnsweringAQuestionDeclaresItsOwner(t *testing.T) {
 	if asked < 10 {
 		t.Fatalf("%d questions answered; the corpus asked too few", asked)
 	}
+}
+
+// noRepositoryHasIt is the sentence that ends what a grant admits when no
+// token GitHub mints has a sub the grant admits, because each writes a * or
+// a ? where a repository's name goes.
+const noRepositoryHasIt = "No token GitHub mints has such a sub: a * or a ? sits in a repository's place, and a repository's name holds only ASCII letters, digits, dots, hyphens and the _ character."
+
+// subjectHoldsAWildcard reports whether every alternative of terms holds sub to
+// one exact text that writes a * or a ?: the only grants whose set admits
+// someone that the rings may place with nobody, where the census shows no
+// token carries that text.
+func subjectHoldsAWildcard(terms [][]Claim) bool {
+	return len(terms) > 0 && !slices.ContainsFunc(terms, func(term []Claim) bool {
+		return !slices.ContainsFunc(term, func(c Claim) bool {
+			return c.Claim == "sub" && c.Constraint.Kind == "exact" && strings.ContainsAny(c.Constraint.Value, "*?")
+		})
+	})
 }

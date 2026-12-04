@@ -1,0 +1,37 @@
+read as google workload identity pool providers · 572 bytes · 16 lines · 1 provider
+sha256 f8378f1e0dd36320dcf1db7a7f2376a9893b80ce0a8235034a65f6133357a794
+
+Anyone on GitHub could obtain a federated token through these providers.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could obtain a federated token through these providers; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This provider admits any token from token.actions.githubusercontent.com whose aud is https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+CLAIM            ADMITS                                                                                                             IN WORDS · AS WRITTEN
+aud              "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"  exactly this audience · line 9 attributeCondition, line 12 oidc.allowedAudiences
+any other claim  any                                                                                                                unconstrained · nothing in the provider narrows it
+
+notes
+  1  "assertion.repository_id == 456789" compares repository_id against 456789, which is not a string literal, so repository_id is read as unconstrained
+     caveat · repository_id · attributeCondition
+  2  same as note 1
+     anomaly · unmodelled-construct · repository_id · 456789 · attributeCondition
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant; the set is an upper bound, so the token is admitted by the bound, not proven admitted by the provider.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 0 · 571 bytes · lines 1-16 · issuer at line 11 oidc.issuerUri · sha256 d17121b72a31cf30a0be2c02c192da22322eac0919cb2b3a7feb21d5bd10e9ef

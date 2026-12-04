@@ -1,0 +1,93 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "partial",
+    "items": [
+      {
+        "subscriptionId": "51000000-0000-4000-8000-0000000000b1",
+        "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+        "displayName": "production",
+        "state": "Enabled",
+        "identities": {
+          "status": "read",
+          "items": [
+            {
+              "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer",
+              "name": "deployer",
+              "clientId": "c1000000-0000-4000-8000-0000000000c1",
+              "principalId": "d1000000-0000-4000-8000-0000000000d1",
+              "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+              "credentials": {
+                "status": "read",
+                "read_at": "arm/2024-11-30",
+                "items": [
+                  {
+                    "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer/federatedIdentityCredentials/github-tags",
+                    "name": "github-tags",
+                    "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+                    "properties": {
+                      "issuer": "https://token.actions.githubusercontent.com",
+                      "audiences": [
+                        "api://AzureADTokenExchange"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "managedByTenants": [],
+        "registration_definitions": {
+          "status": "read",
+          "items": []
+        },
+        "registration_assignments": {
+          "status": "read",
+          "items": []
+        },
+        "resource_groups": {
+          "status": "read",
+          "read_whole": 0,
+          "not_asked": 0,
+          "items": []
+        },
+        "role_definitions": []
+      }
+    ]
+  },
+  "refused": [],
+  "limits": [
+    "ARM did not serve api-version 2025-01-31-preview for user-assigned identities' federated credentials (NoRegisteredProviderFound), so the credentials of 1 identity were read at 2024-11-30, which does not show a flexible credential's claimsMatchingExpression",
+    "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+  ]
+}

@@ -9,14 +9,15 @@
 //
 // A classic credential is an exact-match triple: issuer, subject and
 // audience, compared verbatim. A flexible credential, in preview and
-// documented by Microsoft on 2026-08-14, replaces the subject with an
+// documented by Microsoft on 2026-09-18, replaces the subject with an
 // expression language of eq, matches and and, with the same two wildcards
-// as AWS StringLike, up to four claims per issuer, and for GitHub a rule
-// that an expression must match sub and an immutable claim. A parser that
-// read only the triple would be silently wrong on every flexible credential
-// a user has, so this one reads both, and everything the documented
-// language does not cover, an operator, a claim, a quoting, a shape,
-// becomes Unknown with a caveat and an anomaly rather than a guessed set.
+// as AWS StringLike, up to four claims per issuer, and for GitHub and
+// GitLab rules that an expression must match sub and an immutable claim,
+// GitLab's stated on two pages that differ. A parser that read only the
+// triple would be silently wrong on every flexible credential a user has,
+// so this one reads both, and everything the documented language does not
+// cover, an operator, a claim, a quoting, a shape, becomes Unknown with a
+// caveat and an anomaly rather than a guessed set.
 //
 // Two assumptions Microsoft's pages do not settle, stated with the
 // direction each errs in. First, the wildcard in matches: * is taken to
@@ -38,8 +39,9 @@
 // the two lists a document may inflate without limit, audiences and the
 // clauses of an expression, are read up to a cap, past which the claim they
 // constrain is Unknown with the count stated, never a truncation. Graph
-// must be read at /beta, because v1.0 omits claimsMatchingExpression and a
-// flexible credential read there looks like one with no subject; the
-// parser reports that shape as an unknown subject constraint, never as an
-// unconstrained credential.
+// must be read at /beta, and Resource Manager at a preview api-version that
+// defines claimsMatchingExpression, because Graph v1.0 and every stable
+// Resource Manager version omit it and a flexible credential read there
+// looks like one with no subject; the parser reports that shape as an
+// unknown subject constraint, never as an unconstrained credential.
 package azure

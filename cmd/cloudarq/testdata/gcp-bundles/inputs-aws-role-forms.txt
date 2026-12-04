@@ -1,0 +1,63 @@
+"deploy"  "deploy@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 4624 bytes · 136 lines · 3 members
+sha256 b507c54767c46c745bd0e795d7efe78717012d4264786408288bac1ee75b7581
+
+A named outsider can act as this service account through workload identity federation; who else can is not known, since a member counted outside federation, of the kind group:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone                unknown                  No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact                    No grant is placed at a whole platform.
+  A named outsider      exact    grants 1, 2, 3  aws:210987654321 can act as this service account through workload identity federation and is not declared as yours.
+  Your pipelines        exact                    No grant is confined to owners declared as yours.
+  Your people           exact                    No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, 1 group: member and 1 user: member may, by a role whose permissions were not read; the rings place none of them.
+
+grant 1 of 3 · member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::210987654321:assumed-role/deploy" · Allow · aws:sts · outsider · exact
+Through this provider, this member admits any AWS principal whose arn matches arn:aws:sts::210987654321:assumed-role/deploy/* and whose aws:principalaccount is 210987654321.
+Who holds those identities now is not computed here: no network request is made. No token is shown: this provider takes a GetCallerIdentity request signed with AWS credentials, not a JSON Web Token, so there is no payload to show.
+
+CLAIM                 ADMITS                                                  IN WORDS · AS WRITTEN
+arn                   like:"arn:aws:sts::210987654321:assumed-role/deploy/*"  any value beginning arn:aws:sts::210987654321:assumed-role/deploy/ · line 93 serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+aws:principalaccount  "210987654321"                                          exactly this value · line 68 pools.items[0].providers.items[0].aws.accountId, line 93 serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+any other claim       any                                                     unconstrained · nothing in the provider narrows it
+
+notes
+  1  the member selects attribute.aws_role "arn:aws:sts::210987654321:assumed-role/deploy"; the provider's attribute mapping is Google's default mapping for AWS providers, as Google prints it, which gives that value to the ARN of every session of the role it names, "arn:aws:sts::210987654321:assumed-role/deploy/" followed by the session's name, reading extract as Google defines it, so arn is read as those ARNs
+     anomaly · default-mapping · arn · attribute.aws_role · bindings[0].members[0]
+
+member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::210987654321:assumed-role/deploy" · offset 2495 · 165 bytes · line 93 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/aws/providers/aws · issuer at line 67 pools.items[0].providers.items[0].aws · sha256 97287748d98a92c12376ab4f2b79c452534efc28a1b7be8ce784fd8d91ca8a73
+
+grant 2 of 3 · member[1] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:iam::210987654321:user/ci" · Allow · aws:sts · outsider · exact
+Through this provider, this member admits any AWS principal whose arn is arn:aws:iam::210987654321:user/ci and whose aws:principalaccount is 210987654321.
+Who holds those identities now is not computed here: no network request is made. No token is shown: this provider takes a GetCallerIdentity request signed with AWS credentials, not a JSON Web Token, so there is no payload to show.
+
+CLAIM                 ADMITS                               IN WORDS · AS WRITTEN
+arn                   "arn:aws:iam::210987654321:user/ci"  exactly this value · line 94 serviceAccounts.items[0].policy.policy.bindings[0].members[1]
+aws:principalaccount  "210987654321"                       exactly this value · line 68 pools.items[0].providers.items[0].aws.accountId, line 94 serviceAccounts.items[0].policy.policy.bindings[0].members[1]
+any other claim       any                                  unconstrained · nothing in the provider narrows it
+
+notes
+  1  the member selects attribute.aws_role "arn:aws:iam::210987654321:user/ci"; the provider's attribute mapping is Google's default mapping for AWS providers, as Google prints it, which gives that value, an ARN that holds no assumed-role, to that ARN alone, so arn is read as that ARN
+     anomaly · default-mapping · arn · attribute.aws_role · bindings[0].members[1]
+
+member[1] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:iam::210987654321:user/ci" · offset 2680 · 153 bytes · line 94 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/aws/providers/aws · issuer at line 67 pools.items[0].providers.items[0].aws · sha256 c0e3b9b301d885b81f86fb688425958495558b4b71676cedc1ee018c5bc5a16b
+
+grant 3 of 3 · member[2] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::210987654321:assumed-role/deploy/i-0abc" · Allow · aws:sts · outsider · exact
+Through this provider, this member admits any AWS principal whose arn was not evaluated and whose aws:principalaccount is 210987654321, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google. No token is shown: this provider takes a GetCallerIdentity request signed with AWS credentials, not a JSON Web Token, so there is no payload to show.
+
+CLAIM                 ADMITS          IN WORDS · AS WRITTEN
+arn                   ?("aws role")   not evaluated · note 1 · line 95 serviceAccounts.items[0].policy.policy.bindings[0].members[2]
+aws:principalaccount  "210987654321"  exactly this value · line 68 pools.items[0].providers.items[0].aws.accountId, line 95 serviceAccounts.items[0].policy.policy.bindings[0].members[2]
+any other claim       any             unconstrained · nothing in the provider narrows it
+
+notes
+  1  the member selects attribute.aws_role "arn:aws:sts::210987654321:assumed-role/deploy/i-0abc"; the provider's attribute mapping is Google's default mapping for AWS providers, as Google prints it, and this parser reads a value of it in two forms only, an assumed role's ARN, which is text, then assumed-role/, then a role's name holding no slash, and an ARN that holds no assumed-role, so which ARNs it selects is not stated and arn is read as unconstrained
+     caveat · arn · bindings[0].members[2]
+  2  same as note 1
+     anomaly · unmodelled-construct · arn · attribute.aws_role · bindings[0].members[2]
+
+member[2] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/aws/attribute.aws_role/arn:aws:sts::210987654321:assumed-role/deploy/i-0abc" · offset 2853 · 172 bytes · line 95 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/aws/providers/aws · issuer at line 67 pools.items[0].providers.items[0].aws · sha256 5a25eace702481c087fffc96965b542e820bbc2e176ef1e95af29f86bf47982e

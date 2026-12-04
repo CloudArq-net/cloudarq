@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 301 bytes · 16 lines · 1 statement
 sha256 d83edd32fa789a4e5ff74413bc582847f4935030ad78055ecf7eb9781ed24c9f
 
-Anyone on AWS could assume this role; so can cloud services.
+Not ruled out: anyone on AWS; cloud services can assume it.
 
   Anyone            unknown           No grant is placed with people who have no account anywhere.
   Anyone on AWS     unknown  grant 2  Anyone on AWS could assume this role; one of its conditions was not read.

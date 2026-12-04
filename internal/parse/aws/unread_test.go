@@ -22,11 +22,12 @@ func TestUnreadNamesTheConditionsAGrantDoesNotRead(t *testing.T) {
 		"NumericLessThan":{"aws:MultiFactorAuthAge":3600},
 		"Null":{"aws:TokenIssueTime":null},
 		"StringLike":{"sts:ExternalId":[]}}}]}`)
-	grants, written := d.GrantsWritten(role, v)
+	read := d.Read(role, v)
+	grants, written := read.Grants, read.Written
 	if len(grants) != 1 {
 		t.Fatalf("%d grants, want 1", len(grants))
 	}
-	got, ok := d.Unread(0, written[0], grants[0].Issuer, v)
+	got, _, ok := read.Unread(0, written[0], grants[0].Issuer)
 	want := []Condition{
 		{"StringEquals", "aws:PrincipalTag/team", []string{`{"a": 1}`}},
 		{"IpAddress", "aws:SourceIp", []string{"10.0.0.0/8", "10.0.0.0/8"}},
@@ -47,13 +48,14 @@ func TestUnreadNamesTheConditionsAGrantDoesNotRead(t *testing.T) {
 func TestUnreadOfEachFaceOfEveryone(t *testing.T) {
 	v := LowercaseVocabulary("https://token.actions.githubusercontent.com")
 	d := mustParse(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalAccount":"111122223333"},"IpAddress":{"aws:SourceIp":"10.0.0.0/8"}}}]}`)
-	grants, written := d.GrantsWritten(role, v)
+	read := d.Read(role, v)
+	grants, written := read.Grants, read.Written
 	if len(grants) != 2 {
 		t.Fatalf("%d grants, want 2", len(grants))
 	}
 	ranges := Condition{"IpAddress", "aws:SourceIp", []string{"10.0.0.0/8"}}
 	for i, g := range grants {
-		got, ok := d.Unread(0, written[i], g.Issuer, v)
+		got, _, ok := read.Unread(0, written[i], g.Issuer)
 		want := []Condition{ranges}
 		if g.Issuer != AWSPrincipalIssuer {
 			want = []Condition{{"StringEquals", "aws:PrincipalAccount", []string{"111122223333"}}, ranges}
@@ -73,7 +75,7 @@ func TestUnreadOfEachFaceOfEveryone(t *testing.T) {
 		{"a principal the statement does not write", 0, Written{Member: "AWS", Text: "*", Start: 1, End: 4}, grants[0].Issuer},
 		{"an issuer no face of it has", 0, written[0], "https://example.com"},
 	} {
-		if got, ok := d.Unread(c.statement, c.written, c.issuer, v); ok || got != nil {
+		if got, _, ok := read.Unread(c.statement, c.written, c.issuer); ok || got != nil {
 			t.Errorf("%s: unread %v, found %v; want nothing found", c.name, got, ok)
 		}
 	}
@@ -85,7 +87,8 @@ func TestUnreadOfEachFaceOfEveryone(t *testing.T) {
 func TestUnreadFindsNoGrantWrittenAlikeTwice(t *testing.T) {
 	v := LowercaseVocabulary("https://token.actions.githubusercontent.com")
 	d := mustParse(t, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":[7,8]},"Action":"sts:AssumeRole","Condition":{"IpAddress":{"aws:SourceIp":"10.0.0.0/8"}}}]}`)
-	grants, written := d.GrantsWritten(role, v)
+	read := d.Read(role, v)
+	grants, written := read.Grants, read.Written
 	if len(grants) == 0 {
 		t.Fatal("no grants")
 	}
@@ -93,7 +96,7 @@ func TestUnreadFindsNoGrantWrittenAlikeTwice(t *testing.T) {
 		if written[i] != (Written{}) {
 			t.Fatalf("grant %d is written %+v; want written as nothing", i, written[i])
 		}
-		if got, ok := d.Unread(0, written[i], g.Issuer, v); ok || got != nil {
+		if got, _, ok := read.Unread(0, written[i], g.Issuer); ok || got != nil {
 			t.Errorf("grant %d: unread %v, found %v; want nothing found", i, got, ok)
 		}
 	}

@@ -1,0 +1,61 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 2 bytes · 1 line · 0 credentials
+sha256 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945
+
+Who can sign in as this application through federated identity credentials is not known: its credentials were not read, as the collector was refused GET graph.microsoft.com/beta/applications/{id}/federatedIdentityCredentials with Authorization_RequestDenied, "(removed) is not an owner of this application.".
+
+  Anyone                unknown    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact      No grant is placed at a whole platform.
+  A named outsider      exact      No grant is placed with a named outsider.
+  Your pipelines        exact      No grant is confined to owners declared as yours.
+  Your people           exact      No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+"deployer"  "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer"
+
+read as entra federated identity credentials · 747 bytes · 14 lines · 1 credential
+sha256 c659b97cf63f2ab66caa73feb04303e03690bcf844fc56769662fc3aae96abba
+
+A named outsider can sign in as this managed identity through these credentials; who else can is not known, since not every one of its credentials was read, as the collector says "GET management.azure.com/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/{resourceName}/federatedIdentityCredentials for /subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer answered a credential whose id does not name it one of this identity's credentials, so it is not kept".
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact    grant 1  github:acme can sign in as this managed identity through these credentials and is not declared as yours.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · credential[0] "github-infra" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This managed identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/infra:environment:production.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                    IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"              exactly this audience · line 9 properties.audiences
+sub              "repo:acme/infra:environment:production"  exactly this subject · line 8 properties.subject
+any other claim  any                                       unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:environment:production"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-infra" · offset 20 · 709 bytes · lines 2-13 · issuer at line 7 properties.issuer · sha256 26667759cf3b60ca918e2f1731b9d38741729107630669d4404b2870ade15f39
+
+"runner"  "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/runner"
+
+read as entra federated identity credentials · 2 bytes · 1 line · 0 credentials
+sha256 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945
+
+Nobody can sign in as this managed identity through a federated identity credential: Microsoft listed none on it.
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

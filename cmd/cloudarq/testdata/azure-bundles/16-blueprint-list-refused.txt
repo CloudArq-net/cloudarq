@@ -1,0 +1,82 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Whether this application is an agentIdentityBlueprint was not read: the list of agentIdentityBlueprint objects was not read whole, and the service principals' lines say why, once for every door; if it is, whoever can sign in as it can also obtain tokens as each agentIdentity it created.
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 444 bytes · 13 lines · 1 credential
+sha256 5fc4799ff5ec0826b16e36cc5d63c5e764c44dc43d4d9bfcd885c5bc7200bce9
+
+A named outsider can sign in as this application through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can sign in as this application through these credentials and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-main" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This application admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"         exactly this audience · line 8 audiences
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 6 subject
+any other claim  any                                  unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/app:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-main" · offset 14 · 418 bytes · lines 2-12 · issuer at line 5 issuer · sha256 266659ada77abcac97d727baa56146ca48c647fd537acc01885b1006ef7e99b0
+
+"travel helper"  "a4000000-0000-4000-8000-0000000000a4"
+
+This application is an agentIdentityBlueprint, as Microsoft Graph lists agentIdentity objects created from it, so whoever can sign in as it can also obtain tokens as each agentIdentity it created: Microsoft says the blueprint holds the credentials it acquires their tokens with, and that they hold none of their own.
+The one agentIdentity it created in this tenant, of those Microsoft Graph listed, is ad000000-0000-4000-8000-0000000000d1.
+Through each agentIdentity, its agentUser account too, where one was created, since it authenticates only with a token issued to that agentIdentity; agentUser objects are not read.
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 463 bytes · 13 lines · 1 credential
+sha256 68083fdd54170d1e1b16400c42ed97d5721c0ae075bbbd8c0b412fdeee336f62
+
+A named outsider can sign in as this blueprint through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can sign in as this blueprint through these credentials and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies that target this blueprint.
+
+grant 1 of 1 · credential[0] "github-travel-production" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This blueprint admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/travel:environment:production.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                     IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"               exactly this audience · line 8 audiences
+sub              "repo:acme/travel:environment:production"  exactly this subject · line 6 subject
+any other claim  any                                        unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/travel:environment:production"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-travel-production" · offset 14 · 437 bytes · lines 2-12 · issuer at line 5 issuer · sha256 314b021ffd3acb834ecfab59414b122d96f829e70f6d3314950abe7b362693d4
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.
+Which applications are agentIdentityBlueprint objects was not read whole: Microsoft Graph's list of agentIdentityBlueprint objects was refused, as the collector was refused GET graph.microsoft.com/v1.0/applications/microsoft.graph.agentIdentityBlueprint with Authorization_RequestDenied, "Insufficient privileges to complete the operation."; each application not otherwise known to be one or not says so above its answer.

@@ -494,6 +494,8 @@ func factOf(t *rapid.T, a trust.Anomaly) string {
 		return "no claim " + a.Construct
 	case strings.HasSuffix(m, "names no claim, so nothing it says about the credential is modelled"):
 		return "no claim"
+	case strings.Contains(m, "which this parser does not know, so"):
+		return "unknown member"
 	case strings.Contains(m, "the keywords Google documents"):
 		return "unknown root"
 	case strings.Contains(m, "without naming a field"):

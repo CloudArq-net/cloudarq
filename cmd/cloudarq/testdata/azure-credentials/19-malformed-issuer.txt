@@ -1,0 +1,35 @@
+read as entra federated identity credentials · 324 bytes · 10 lines · 1 credential
+sha256 895c84592a4de51bc25044808e75bf5fbe63eeb96092d69d4d4c732598bc14da
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can sign in as this workload identity through these credentials and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-http" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/infra:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 6 audiences
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 5 subject
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+notes
+  1  issuer "http://token.actions.githubusercontent.com" does not begin with https://; Entra matches it against the token's iss claim, and every documented issuer states its iss as an https URL
+     anomaly · issuer-scheme · issuer · issuer
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-infra-main-http" · offset 0 · 323 bytes · lines 1-10 · issuer at line 4 issuer · sha256 4bbff55d16dee3195fb63d6ae157d015e4fd96723776db2c8b25eeba8201eb01

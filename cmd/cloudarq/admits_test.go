@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -170,12 +172,12 @@ func TestJSONIsTheEnginesBytes(t *testing.T) {
 
 // Every sentence the text prints is the answer's own. A renderer that
 // paraphrased for the terminal would pass every other test here. The text
-// is given each sentence without the control characters a terminal acts
-// on, and every other character verbatim, so that is the form looked for:
-// a claim name carrying an escape reaches the witness caption of the
-// fixture that carries escapes.
+// is given each sentence with each control character a terminal acts on
+// named where it stands, as <U+XXXX>, and every other character verbatim,
+// so that is the form looked for: a claim name carrying an escape reaches
+// the witness caption of the fixture that carries escapes.
 func TestTheTextIsTheAnswersWords(t *testing.T) {
-	checked, stripped := 0, 0
+	checked, named := 0, 0
 	for path, raw := range corpus(t) {
 		text := ask(t, path).stdout
 		a := report.AnswerOf(raw)
@@ -194,7 +196,7 @@ func TestTheTextIsTheAnswersWords(t *testing.T) {
 					continue
 				}
 				if printable(want) != want {
-					stripped++
+					named++
 				}
 				if !strings.Contains(text, printable(want)) {
 					t.Errorf("%s grant %d: %q is not printed", path, g.Number, want)
@@ -203,22 +205,26 @@ func TestTheTextIsTheAnswersWords(t *testing.T) {
 			}
 		}
 	}
-	if checked < 100 || stripped == 0 {
-		t.Fatalf("%d sentences checked, %d of them carrying a control character; the corpus did not load", checked, stripped)
+	if checked < 100 || named == 0 {
+		t.Fatalf("%d sentences checked, %d of them carrying a control character; the corpus did not load", checked, named)
 	}
-	t.Logf("%d sentences of the answer found verbatim in the text, %d without their control characters", checked, stripped)
+	t.Logf("%d sentences of the answer found verbatim in the text, %d with their control characters named", checked, named)
 }
 
-// printable is a sentence as the text prints it: without the control
-// characters a terminal acts on, U+0000 to U+001F and U+007F to U+009F, the
-// newline and the tab among them.
+// printable is a sentence as the text prints it: each control character a
+// terminal acts on, U+0000 to U+001F and U+007F to U+009F, the newline and
+// the tab among them, named where it stands as <U+XXXX>, the code point in
+// upper-case hexadecimal of four digits.
 func printable(s string) string {
-	return strings.Map(func(r rune) rune {
+	var b strings.Builder
+	for _, r := range s {
 		if r < 0x20 || r >= 0x7f && r <= 0x9f {
-			return -1
+			b.WriteString(fmt.Sprintf("<U+%04X>", r))
+			continue
 		}
-		return r
-	}, s)
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func messages(notes []report.Note) []string {
@@ -259,7 +265,7 @@ func TestExitCodes(t *testing.T) {
 	// the refusal says which documents this command reads, on both
 	// surfaces: the engine's sentence says what went wrong with the bytes
 	// and not which dialects have a reader
-	const reads = "The document was not read as an AWS trust policy, and this command reads no other dialect."
+	const reads = "The document was not read as an AWS trust policy, and this command reads it as one unless given --dialect."
 	if !strings.Contains(unread.stdout, reads) {
 		t.Errorf("the refusal does not say what this command reads:\n%s", unread.stdout)
 	}
@@ -872,7 +878,7 @@ func TestADocumentAWSRefusesIsRefusedNamingTheCharacter(t *testing.T) {
 // count of the one sentence a second copy would duplicate is named as
 // well, so that a failure says which of the two went wrong.
 func TestTheRefusalIsTheReportsAndIsPrintedOnce(t *testing.T) {
-	const reads = "The document was not read as an AWS trust policy, and this command reads no other dialect."
+	const reads = "The document was not read as an AWS trust policy, and this command reads it as one unless given --dialect."
 	path := filepath.Join(t.TempDir(), "notes.txt")
 	raw := []byte("this is not a trust policy\n")
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
@@ -907,6 +913,220 @@ func TestTheUsageIsPrintedOnce(t *testing.T) {
 		}
 		if got.stdout != "" {
 			t.Errorf("%v: wrote %q to stdout", args, got.stdout)
+		}
+	}
+}
+
+// The README gives the flags "as cloudarq run with no arguments prints
+// them", so the two are one text: a flag reworded in one and not the
+// other leaves a reader of the README with a contract the command does not
+// print. The block runs from --json to the line before the exit codes.
+func TestTheREADMEsFlagsAreTheUsagesFlags(t *testing.T) {
+	block := func(name, text, end string) string {
+		t.Helper()
+		start := strings.Index(text, "\n  --json ")
+		if start < 0 {
+			t.Fatalf("%s holds no --json flag:\n%s", name, text)
+		}
+		length := strings.Index(text[start:], end)
+		if length < 0 {
+			t.Fatalf("%s's flags do not end in %q", name, end)
+		}
+		return text[start : start+length]
+	}
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := block("the usage", invocation{args: nil}.run(t).stderr, "\n\nexit codes:")
+	if written := block("README.md", string(readme), "\n```"); written != printed {
+		t.Errorf("README.md's flags are\n%s\nand the command prints\n%s", written, printed)
+	}
+}
+
+// credentialCases are the names of the credential documents under
+// testdata/credentials, sorted, each answered by --dialect azure.
+func credentialCases(t *testing.T) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(testdata, "credentials", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range paths {
+		names = append(names, strings.TrimSuffix(filepath.Base(p), ".json"))
+	}
+	if len(names) < 29 {
+		t.Fatalf("%d credential documents; the goldens would hold too little", len(names))
+	}
+	return names
+}
+
+// azureGoldens is where the goldens of --dialect azure are, one text and
+// one JSON for each credential document.
+var azureGoldens = filepath.Join("testdata", "azure-credentials")
+
+// TestAzureGoldenOutput holds every credential of testdata/credentials,
+// answered with --dialect azure, to its golden text and JSON, as
+// TestGoldenOutput holds the AWS documents. Each golden stands beside a
+// rationale: the credential's own, which says what the parser reads, and,
+// where the answer says more than that, one beside the golden. No golden
+// outlives its credential.
+func TestAzureGoldenOutput(t *testing.T) {
+	names := credentialCases(t)
+	for _, name := range names {
+		path := filepath.Join(testdata, "credentials", name+".json")
+		for _, form := range []struct {
+			extension string
+			args      []string
+		}{
+			{".txt", []string{"--dialect", "azure", path}},
+			{".json", []string{"--dialect", "azure", "--json", path}},
+		} {
+			golden := filepath.Join(azureGoldens, name+form.extension)
+			got := ask(t, form.args...)
+			if got.code != 0 || got.stderr != "" {
+				t.Fatalf("%s: exit %d, %s", name, got.code, got.stderr)
+			}
+			if *update {
+				if err := os.WriteFile(golden, []byte(got.stdout), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.stdout != string(want) {
+				t.Errorf("%s: the output is not the golden file\n--- got ---\n%s\n--- want ---\n%s", golden, got.stdout, want)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(testdata, "credentials", name+".rationale.md")); err != nil {
+			t.Errorf("%s has no rationale beside its credential: %v", name, err)
+		}
+	}
+	entries, err := os.ReadDir(azureGoldens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beside := 0
+	for _, e := range entries {
+		name, extension, _ := strings.Cut(e.Name(), ".")
+		if !slices.Contains(names, name) || !slices.Contains([]string{"txt", "json", "rationale.md"}, extension) {
+			t.Errorf("%s is no golden of a credential under testdata/credentials", e.Name())
+		}
+		if extension == "rationale.md" {
+			beside++
+		}
+	}
+	if len(entries) < 2*len(names) {
+		t.Errorf("%d files for %d credentials", len(entries), len(names))
+	}
+	if *update {
+		t.Log("golden files written; read each credential's rationale, and the one beside the golden where there is one, and say why the new answer is right")
+	}
+	t.Logf("%d credentials held to their goldens, %d of them with a rationale beside the golden", len(names), beside)
+}
+
+// The dialect is the reader's to name. --dialect aws is the command
+// without the flag, byte for byte; azure reads the document as one workload
+// identity's credentials, in the bytes report.AzureAnswerFor writes, from a
+// file or from standard input, wherever the flag stands; and anything else,
+// a token beside azure or gcp, or any --dialect beside --bundle, is a
+// command line this version does not understand.
+func TestTheDialectIsTheReadersToName(t *testing.T) {
+	for _, name := range []string{"01-one-repo-one-branch", "06-unconstrained"} {
+		path := grantCase(t, name)
+		for _, args := range [][]string{{path}, {"--json", path}, {"--explain", path}} {
+			plain, named := ask(t, args...), ask(t, append([]string{"--dialect", "aws"}, args...)...)
+			if named != plain {
+				t.Errorf("%v: --dialect aws changed the command: %+v, without it %+v", args, named, plain)
+			}
+		}
+	}
+	credential := filepath.Join(testdata, "credentials", "02-flexible-eq.json")
+	raw, err := os.ReadFile(credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := report.AzureAnswerFor(raw, nil)
+	for _, args := range [][]string{{"--dialect", "azure", "--json", credential}, {"--json", credential, "--dialect", "azure"}, {"--dialect=azure", "--json", credential}} {
+		if got := ask(t, args...); got.code != 0 || got.stdout != string(a.JSON())+"\n" || got.stderr != "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, got.code, got.stdout, got.stderr)
+		}
+	}
+	if got := (invocation{args: []string{"admits", "--dialect", "azure", "-"}, stdin: string(raw)}).run(t); got.code != 0 || got.stdout != a.Text(report.Options{}) {
+		t.Errorf("standard input: exit %d\n%s", got.code, got.stdout)
+	}
+	// an AWS trust policy named as Azure's is refused in the Azure parser's
+	// words, and the answer still goes to standard output
+	policy := grantCase(t, "01-one-repo-one-branch")
+	rawPolicy, err := os.ReadFile(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := report.AzureAnswerFor(rawPolicy, nil)
+	if got := ask(t, "--dialect", "azure", policy); got.code != 1 || strings.TrimSpace(got.stderr) != refused.Error || got.stdout != refused.Text(report.Options{}) || !strings.HasPrefix(refused.Error, "federated identity credential: ") {
+		t.Errorf("an AWS policy read as Azure's: exit %d, stderr %q, stdout %q", got.code, got.stderr, got.stdout)
+	}
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--dialect", "google", credential}, `invalid value "google" for flag -dialect: the dialects read are aws, azure and gcp`},
+		{[]string{"--dialect", "GCP", credential}, `invalid value "GCP" for flag -dialect: the dialects read are aws, azure and gcp`},
+		{[]string{"--dialect", "Azure", credential}, `invalid value "Azure" for flag -dialect: the dialects read are aws, azure and gcp`},
+		{[]string{"--dialect", "az\u00e9\x1b[31m", credential}, `invalid value "az\u00e9\x1b[31m" for flag -dialect: the dialects read are aws, azure and gcp`},
+		{[]string{"--dialect", "azure", "--token", `{"sub":"x"}`, credential}, "cloudarq admits: --token explains a token against an AWS trust policy only, so it takes no --dialect azure beside it."},
+		{[]string{"--dialect", "gcp", "--token", `{"sub":"x"}`, credential}, "cloudarq admits: --token explains a token against an AWS trust policy only, so it takes no --dialect gcp beside it."},
+		{[]string{"--dialect", "gcp", "--bundle", credential}, "cloudarq admits: a bundle names its own provider, so --bundle takes no --dialect beside it."},
+		{[]string{"--dialect", "azure", "--bundle", credential}, "cloudarq admits: a bundle names its own provider, so --bundle takes no --dialect beside it."},
+		{[]string{"--dialect", "aws", "--bundle", credential}, "cloudarq admits: a bundle names its own provider, so --bundle takes no --dialect beside it."},
+	} {
+		got := ask(t, c.args...)
+		first, _, _ := strings.Cut(got.stderr, "\n")
+		if got.code != 2 || got.stdout != "" || first != c.says || strings.Count(got.stderr, "usage: cloudarq admits") != 1 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", c.args, got.code, got.stdout, got.stderr)
+		}
+	}
+	// a token without --dialect azure is still explained, --dialect aws
+	// beside it included
+	if got := ask(t, "--dialect", "aws", "--token", `{"sub":"x"}`, policy); got.code != 0 {
+		t.Errorf("--dialect aws with --token: exit %d, %s", got.code, got.stderr)
+	}
+	usage := invocation{args: nil}.run(t).stderr
+	for _, want := range []string{"cloudarq admits --dialect azure <file|->", "cloudarq admits --dialect gcp <file|->", "--dialect <d>", "federated identity credentials", "workload identity pool", "exit codes:"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("the usage does not say %q:\n%s", want, usage)
+		}
+	}
+}
+
+// With --explain, an Azure answer says what the command reads before it
+// answers and, after it, who each credential lets in, how, and the fix, as
+// an AWS answer does, on standard error alone. A document handed alone is
+// not known to hold every credential of its door, so the fix says that no
+// deletion is proven.
+func TestExplainSaysWhoAndHowOfACredential(t *testing.T) {
+	credential := filepath.Join(testdata, "credentials", "01-classic-subject.json")
+	raw, err := os.ReadFile(credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := report.AzureAnswerFor(raw, nil)
+	got := ask(t, "--dialect", "azure", "--explain", credential)
+	if got.code != 0 || got.stdout != a.Text(report.Options{}) {
+		t.Fatalf("exit %d, stdout %q", got.code, got.stdout)
+	}
+	plan := strings.Join(report.ExplainPlan(credential, "", nil), "\n")
+	ways := strings.Join(a.ExplainWays(""), "\n")
+	if got.stderr != plan+"\n"+ways+"\n" {
+		t.Errorf("--explain wrote\n%s\nwant the plan and the ways:\n%s\n%s", got.stderr, plan, ways)
+	}
+	for _, want := range []string{"    how  Credential 1 (\"github-infra-main\")", "    fix  No fix the engine can prove yet: this document is not known to hold every credential of this workload identity"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("--explain does not say %q:\n%s", want, got.stderr)
 		}
 	}
 }

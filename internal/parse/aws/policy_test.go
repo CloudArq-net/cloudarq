@@ -1005,8 +1005,8 @@ func TestDeterminism(t *testing.T) {
 			t.Errorf("%s rendered no grants; the comparison examined nothing", e.Name())
 		}
 	}
-	if examined != 24 {
-		t.Fatalf("examined %d golden documents, want the 24 under testdata/policies", examined)
+	if examined != 26 {
+		t.Fatalf("examined %d golden documents, want the 26 under testdata/policies", examined)
 	}
 	t.Logf("examined %d golden documents twice each", examined)
 }

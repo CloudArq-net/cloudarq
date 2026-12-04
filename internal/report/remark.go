@@ -170,14 +170,19 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 		grants[i] = grant
 	}
 	refusals := deniesOf(grants)
+	// the owners the answer was kept with, beside those declared now
+	either := mine.all()
+	if a.Declarations != nil {
+		either = append(slices.Clip(either), ring.ReadDeclarations(strings.Join(a.Declarations.Normalised, "\n")).Owners...)
+	}
 	placements := make([]placed, len(a.Grants))
 	for i, grant := range grants {
 		g := &a.Grants[i]
 		facts, platform := factsOf(grant.Issuer, g.Populations)
-		placements[i] = placed{number: g.Number, issuer: grant.Issuer, facts: facts, platform: platform, placement: ring.Classify(grant, facts, mine.all()), mine: mine, principal: keptPrincipal(g.Populations)}
+		placements[i] = placed{number: g.Number, issuer: grant.Issuer, facts: facts, platform: platform, placement: ring.Classify(grant, facts, mine.all()), mine: mine, principal: keptPrincipal(g.Populations), grant: &grants[i]}
 		kept := g.Populations
 		g.Placement, g.PlacementState, g.Populations = placements[i].stated(grant, refusals)
-		if !onlyOwnersMoved(kept, g.Populations) || !placements[i].wayAgain(g.Populations, kept) || !keysAgain(g.Populations, kept) {
+		if !onlyOwnersMoved(kept, g.Populations, grant, facts, mine.all(), either) || !placements[i].wayAgain(g.Populations, kept) || !keysAgain(g.Populations, kept) {
 			return Answer{}, false
 		}
 		g.findingParts()
@@ -190,7 +195,7 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 		}
 	}
 	a.locate(where)
-	a.Headline, a.Rings, a.Beside, a.Refused, a.Nobody, a.Declarations, a.Bounds = nil, nil, nil, nil, nil, nil, nil
+	a.Headline, a.Rings, a.Beside, a.Refused, a.Nobody, a.Declarations, a.Bounds, a.Remarks = nil, nil, nil, nil, nil, nil, nil, nil
 	a.rings(placements, grants, declared)
 	return a, true
 }
@@ -300,22 +305,50 @@ func fixAgain(w *Way, placements []placed, grants []trust.Grant, declared ring.D
 }
 
 // recognisedOf reads the owners an answer recognised as the reader's from
-// its echo: at most one, the AWS account a scan read, written as a
-// declaration of it writes it, with the words that say why. ok is false
-// for anything else, which this build never recognises.
+// its echo, as the findings write them: the AWS account a scan read, then
+// each SAML provider that account's IAM Identity Center roles trust, once
+// and in order, each written as a declaration of it writes it, with the
+// words its scope takes. ok is false for anything else, which
+// this build never recognises: a provider without the account, one of
+// another account, one by a name IAM could not give it, providers in two
+// partitions, or a second account.
 func recognisedOf(a Answer) (recognised []ring.Declaration, ok bool) {
 	if a.Declarations == nil || len(a.Declarations.Recognitions) == 0 {
 		return nil, true
 	}
-	if len(a.Declarations.Recognitions) > 1 {
-		return nil, false
+	for i, r := range a.Declarations.Recognitions {
+		d := ring.ReadDeclarations(r.Declaration)
+		if len(d.Owners) != 1 || len(d.Refused) != 0 || d.Owners[0].String() != r.Declaration || r.Sentence != recognisedBy(d.Owners[0].Scope) {
+			return nil, false
+		}
+		owner := d.Owners[0]
+		switch {
+		case i == 0 && owner.Scope == ring.ScopeAccount:
+		case i == 0 || owner.Scope != ring.ScopeProvider || !providerOf(owner, recognised):
+			return nil, false
+		case i > 1 && owner.Value <= recognised[i-1].Value:
+			return nil, false
+		}
+		recognised = append(recognised, owner)
 	}
-	r := a.Declarations.Recognitions[0]
-	d := ring.ReadDeclarations(r.Declaration)
-	if len(d.Owners) != 1 || len(d.Refused) != 0 || d.Owners[0].Scope != ring.ScopeAccount || d.Owners[0].String() != r.Declaration || r.Sentence != recognisedWords {
-		return nil, false
+	return recognised, true
+}
+
+// providerOf reports whether a SAML provider's ARN, which a declaration
+// holds to IAM's form for one, is one the findings could recognise after
+// those before it, the account first: in the account, by a name IAM could
+// give it, and in the partition of any provider before it, since a bundle
+// is read in one partition. An answer does not say which partition that
+// was, so the first provider's partition is not held to anything.
+func providerOf(provider ring.Declaration, before []ring.Declaration) bool {
+	fields := strings.SplitN(provider.Value, ":", 6)
+	if len(fields) != 6 || fields[4] != before[0].Value {
+		return false
 	}
-	return d.Owners, true
+	if name, ok := strings.CutPrefix(fields[5], "saml-provider/"); !ok || !isSAMLProviderName(name) {
+		return false
+	}
+	return len(before) == 1 || strings.SplitN(before[1].Value, ":", 3)[1] == fields[1]
 }
 
 // grantOf is the grant an answer states, as the classifier reads one: its
@@ -419,6 +452,8 @@ func (c Constraint) set() eval.StringSet {
 		return eval.Exact(c.Value)
 	case kindLike:
 		return eval.Glob(c.Value)
+	case kindAnycase:
+		return eval.IgnoringCase(c.Value)
 	}
 	s := c.Members[0].set()
 	for _, m := range c.Members[1:] {
@@ -482,19 +517,125 @@ func factsOf(issuer trust.IssuerRef, populations []Population) (ring.Facts, stri
 // them and as placed again differ in nothing but what declaring owners
 // moves: where each lands, and which of its owners are declared. Which are
 // recognised does not move, since it does not depend on what is declared.
-// The rest follows from the grant and the facts factsOf read from the
-// populations kept, so a grant whose populations say otherwise, or were
-// lost, was not placed by this build from what the answer states, and is
-// not placed again.
-func onlyOwnersMoved(kept, placed []Population) bool {
+// Nor does a population's state, but for one pinned to an owner's name
+// while the census leaves the issuer's case rule unverified: a name
+// declared that differs from the owner's in letter case alone, declared or
+// recognised, may be that owner or another, so the population's place goes
+// from known to not known, and never back, which a re-mark cannot tell
+// from a doubt such a name still raises; and for one
+// of a term holding a value matched ignoring case while the census does not
+// say names are one owner in every casing: such a value admits its owners
+// in casings it does not name, so a named outsider it pins is not known,
+// and the same population is known once another pin, declared whole, places
+// it in the user's ring; and for one pinned beside a constraint the
+// classifier did not read: that constraint may leave the population to a
+// declared owner its pins do not show to be another, or may name one
+// declared by a name in another letter case, so a named outsider is not
+// known while such an owner is declared, and is once none is; and for one
+// pinned to an owner's name while an owner declared by an id, either, as
+// the answer was kept or as declared now: an owner declared by its id alone
+// may be the one the name pins, and an id pin beside the name may admit
+// another id than the one declared, or go unread, so the population's
+// place may go from known to not known as such an owner is declared, and
+// back as it no longer is; and, the mirror, for one pinned to an owner's
+// id while an owner declared by a name, either: an owner declared by its
+// name alone may be the one the id pins; and for one pinned to an AWS
+// account while an Organization is declared, or to an Organization while
+// an account is, either: whether the one holds the other is what the
+// Organization's members say, which a trust policy does not, so the
+// population is not known as such an owner is declared, and is once none
+// is (ring.Declaration.MembersUnread). The rest follows from the grant
+// and the facts factsOf read from the populations kept, so a grant whose
+// populations say otherwise, or were lost, was not placed by this build
+// from what the answer states, and is not placed again.
+func onlyOwnersMoved(kept, placed []Population, grant trust.Grant, facts ring.Facts, declared, either []ring.Declaration) bool {
+	caseUnsettled := facts.Tenancy != nil && !facts.Tenancy.NamesCaseKnown
+	oneInEveryCase := facts.Tenancy != nil && facts.Tenancy.NamesCaseKnown && facts.Tenancy.NamesIgnoreCase
+	terms := grant.Admits.Terms()
+	inAnotherCase := func(o Owner) bool {
+		return o.Scope == ring.ScopeOwner.String() && o.Kind == ring.KindName.String() && o.Declaration != "" &&
+			slices.ContainsFunc(declared, func(d ring.Declaration) bool {
+				return d.Namespace == ring.NamespaceGitHub && d.Scope == ring.ScopeOwner && inLetterCaseAlone(d.Name, o.Value)
+			})
+	}
 	return slices.EqualFunc(kept, placed, func(k, p Population) bool {
-		return k.Term == p.Term && k.State == p.State && k.Basis == p.Basis &&
+		doubted := caseUnsettled && k.State == ring.StateExact.String() && p.State == ring.StateUnknown.String() && slices.ContainsFunc(p.Owners, inAnotherCase)
+		stateMoves := doubted || !oneInEveryCase && ignoresCase(terms[p.Term]) ||
+			p.Basis == ring.Pinned.String() && (ring.UnreadBesidePins(grant, facts, p.Term) || nameBesideAnID(p.Owners, either) || idBesideAName(p.Owners, either) || memberBeside(p.Owners, either))
+		return k.Term == p.Term && (k.State == p.State || stateMoves) && k.Basis == p.Basis &&
 			slices.EqualFunc(k.Owners, p.Owners, func(a, b Owner) bool {
 				same := sameListed(a.Listed, b.Listed)
 				a.Declared, b.Declared, a.Listed, b.Listed = false, false, nil, nil
 				return a == b && same
 			})
 	})
+}
+
+// nameBesideAnID reports whether a population pins an owner by its name
+// while one of the owners declared names an id, as onlyOwnersMoved says.
+func nameBesideAnID(owners []Owner, declared []ring.Declaration) bool {
+	return slices.ContainsFunc(owners, func(o Owner) bool {
+		return o.Scope == ring.ScopeOwner.String() && o.Kind == ring.KindName.String()
+	}) && slices.ContainsFunc(declared, func(d ring.Declaration) bool { return d.ID != "" })
+}
+
+// idBesideAName reports whether a population pins an owner by its id
+// while one of the owners declared names a name, as onlyOwnersMoved says.
+func idBesideAName(owners []Owner, declared []ring.Declaration) bool {
+	return slices.ContainsFunc(owners, func(o Owner) bool {
+		return o.Scope == ring.ScopeOwner.String() && o.Kind == ring.KindID.String()
+	}) && slices.ContainsFunc(declared, func(d ring.Declaration) bool { return d.Name != "" })
+}
+
+// memberBeside reports whether a population pins an AWS account while one
+// of the owners declared is an Organization, or an Organization while one
+// is an account, as onlyOwnersMoved says.
+func memberBeside(owners []Owner, declared []ring.Declaration) bool {
+	declares := func(scope ring.Scope) bool {
+		return slices.ContainsFunc(declared, func(d ring.Declaration) bool {
+			return d.Namespace == ring.NamespaceAWS && d.Scope == scope && !d.IsHeldMember()
+		})
+	}
+	return slices.ContainsFunc(owners, func(o Owner) bool {
+		return o.Scope == ring.ScopeAccount.String() && declares(ring.ScopeOrganisation) || o.Scope == ring.ScopeOrganisation.String() && declares(ring.ScopeAccount)
+	})
+}
+
+// inLetterCaseAlone reports whether two names differ, and differ in ASCII
+// letter case alone: the classifier's case rule folds those letters and no
+// other character.
+func inLetterCaseAlone(a, b string) bool {
+	if a == b || len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		if lowerASCII(a[i]) != lowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+// ignoresCase reports whether a term holds a value matched ignoring case,
+// as a claim's set or among the alternatives or patterns of one.
+func ignoresCase(term eval.Term) bool {
+	for _, set := range term {
+		if shapeIgnoresCase(eval.ShapeOf(set)) {
+			return true
+		}
+	}
+	return false
+}
+
+func shapeIgnoresCase(s eval.Shape) bool {
+	return s.Kind == eval.ShapeIgnoringCase || slices.ContainsFunc(s.Members, shapeIgnoresCase)
 }
 
 // declining is the Declined for why, in the engine's words, beside the

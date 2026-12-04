@@ -1,0 +1,310 @@
+[
+  {
+    "id": "odata-disabled",
+    "shape": "no-person",
+    "message": "Access to OData is disabled.",
+    "want": "Access to OData is disabled.",
+    "source": "https://learn.microsoft.com/en-us/graph/resolve-auth-errors"
+  },
+  {
+    "id": "graph-error-example",
+    "shape": "no-person",
+    "message": "Uploaded fragment overlaps with existing data.",
+    "want": "Uploaded fragment overlaps with existing data.",
+    "source": "https://learn.microsoft.com/en-us/graph/errors"
+  },
+  {
+    "id": "no-registered-provider",
+    "shape": "no-person",
+    "message": "No registered resource provider found for location 'eastus' and API version '2025-01-31-preview' for type 'userAssignedIdentities/federatedIdentityCredentials'.",
+    "want": "No registered resource provider found for location 'eastus' and API version '2025-01-31-preview' for type 'userAssignedIdentities/federatedIdentityCredentials'.",
+    "source": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-register-resource-provider"
+  },
+  {
+    "id": "subscription-throttled",
+    "shape": "no-person",
+    "message": "Number of requests for subscription '11111111-1111-4111-8111-111111111111' and operation 'Microsoft.ManagedIdentity/userAssignedIdentities/read' exceeded the backend storage limit. Please try again after '6' seconds.",
+    "want": "Number of requests for subscription '11111111-1111-4111-8111-111111111111' and operation 'Microsoft.ManagedIdentity/userAssignedIdentities/read' exceeded the backend storage limit. Please try again after '6' seconds.",
+    "source": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors"
+  },
+  {
+    "id": "client-without-a-quote",
+    "shape": "no-person",
+    "message": "The client application has no access to the requested resource.",
+    "want": "The client application has no access to the requested resource.",
+    "source": "synthetic"
+  },
+  {
+    "id": "unicode-and-controls",
+    "shape": "no-person",
+    "message": "Access denied\tcaf\u00e9\u00a0\u2014 \u2713 \ud83d\ude00\r\n",
+    "want": "Access denied\tcaf\u00e9\u00a0\u2014 \u2713 \ud83d\ude00\r\n",
+    "source": "synthetic"
+  },
+  {
+    "id": "arm-client-upn",
+    "shape": "arm-client",
+    "message": "The client 'jane@contoso.com' with object id 'aaaaaaaa-0000-4000-8000-000000000001' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "want": "The client (removed) with object id '(removed)' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "source": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-register-resource-provider"
+  },
+  {
+    "id": "arm-client-application-id",
+    "shape": "arm-client",
+    "message": "The client 'bbbbbbbb-0000-4000-8000-000000000002' with object id 'aaaaaaaa-0000-4000-8000-000000000001' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "want": "The client '(removed)' with object id '(removed)' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "source": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-register-resource-provider"
+  },
+  {
+    "id": "arm-client-guest",
+    "shape": "arm-client",
+    "message": "The client 'john_contoso.com#EXT#@fabrikam.onmicrosoft.com' with object id 'aaaaaaaa-0000-4000-8000-000000000001' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "want": "The client (removed) with object id '(removed)' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "source": "https://learn.microsoft.com/en-us/entra/external-id/user-properties"
+  },
+  {
+    "id": "arm-client-apostrophe-in-address",
+    "shape": "arm-client",
+    "message": "The client 'o'brien@contoso.com' with object id 'aaaaaaaa-0000-4000-8000-000000000001' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "want": "The client (removed) with object id '(removed)' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "source": "synthetic"
+  },
+  {
+    "id": "arm-client-display-name",
+    "shape": "arm-client",
+    "message": "The client 'Jane Doe' with object id 'aaaaaaaa-0000-4000-8000-000000000001' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "want": "The client '(removed)' with object id '(removed)' does not have authorization to perform action 'Microsoft.ManagedIdentity/userAssignedIdentities/read' over scope '/subscriptions/11111111-1111-4111-8111-111111111111'.",
+    "source": "synthetic"
+  },
+  {
+    "id": "arm-client-upper-case",
+    "shape": "arm-client",
+    "message": "THE CLIENT 'JANE DOE' WITH OBJECT ID 'AAAAAAAA-0000-4000-8000-000000000001' DOES NOT HAVE AUTHORIZATION",
+    "want": "THE CLIENT '(removed)' WITH OBJECT ID '(removed)' DOES NOT HAVE AUTHORIZATION",
+    "source": "synthetic"
+  },
+  {
+    "id": "arm-client-unclosed",
+    "shape": "arm-client",
+    "message": "The client 'Jane Doe with object id aaaaaaaa-0000-4000-8000-000000000001",
+    "want": "The client '(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "arm-object-id-alone",
+    "shape": "arm-client",
+    "message": "Principal with object id 'aaaaaaaa-0000-4000-8000-000000000001' was not found in the directory.",
+    "want": "Principal with object id '(removed)' was not found in the directory.",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-prose",
+    "shape": "address",
+    "message": "Access denied for jane@contoso.com on this application.",
+    "want": "Access denied for (removed) on this application.",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-at-a-sentence-end",
+    "shape": "address",
+    "message": "The request was made by jane@contoso.com.",
+    "want": "The request was made by (removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-angle-brackets",
+    "shape": "address",
+    "message": "Jane Doe <jane@contoso.com> may not list credentials",
+    "want": "Jane Doe <(removed)> may not list credentials",
+    "source": "synthetic"
+  },
+  {
+    "id": "addresses-in-a-list",
+    "shape": "address",
+    "message": "jane@contoso.com,john@contoso.com; ops@contoso.com",
+    "want": "(removed),(removed); (removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-a-url",
+    "shape": "address",
+    "message": "Get \"https://graph.microsoft.com/v1.0/users/jane@contoso.com/memberOf\": EOF",
+    "want": "Get \"(removed)\": EOF",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-percent-encoded",
+    "shape": "address",
+    "message": "Get \"https://graph.microsoft.com/v1.0/users/jane%40contoso.com\": EOF",
+    "want": "Get \"(removed)\": EOF",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-beyond-ascii",
+    "shape": "address",
+    "message": "Refused for j\u00f6rg@m\u00fcller.example today",
+    "want": "Refused for (removed) today",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-alone",
+    "shape": "address",
+    "message": "jane@contoso.com",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-parentheses",
+    "shape": "address",
+    "message": "Access denied (jane@contoso.com).",
+    "want": "Access denied ((removed)).",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-double-quotes",
+    "shape": "address",
+    "message": "User \"jane@contoso.com\" is not allowed",
+    "want": "User \"(removed)\" is not allowed",
+    "source": "synthetic"
+  },
+  {
+    "id": "address-in-braces-and-brackets",
+    "shape": "address",
+    "message": "{jane@contoso.com}[john@contoso.com]",
+    "want": "{(removed)}[(removed)]",
+    "source": "synthetic"
+  },
+  {
+    "id": "guest-upn",
+    "shape": "guest",
+    "message": "john_contoso.com#EXT#@fabrikam.onmicrosoft.com may not read applications",
+    "want": "(removed) may not read applications",
+    "source": "https://learn.microsoft.com/en-us/entra/external-id/user-properties"
+  },
+  {
+    "id": "guest-without-the-at",
+    "shape": "guest",
+    "message": "john_contoso.com#EXT# is a guest",
+    "want": "(removed) is a guest",
+    "source": "synthetic"
+  },
+  {
+    "id": "guest-lower-case",
+    "shape": "guest",
+    "message": "john_contoso.com#ext#@fabrikam.onmicrosoft.com",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "go-lookup-failed",
+    "shape": "unanswered",
+    "message": "Get \"https://graph.microsoft.com/beta/applications/cccccccc-0000-4000-8000-000000000003/federatedIdentityCredentials\": dial tcp: lookup graph.microsoft.com: no such host",
+    "want": "Get \"https://graph.microsoft.com/beta/applications/cccccccc-0000-4000-8000-000000000003/federatedIdentityCredentials\": dial tcp: lookup graph.microsoft.com: no such host",
+    "source": "synthetic"
+  },
+  {
+    "id": "collector-words",
+    "shape": "unanswered",
+    "message": "Graph answered 502 Bad Gateway without Microsoft's error JSON",
+    "want": "Graph answered 502 Bad Gateway without Microsoft's error JSON",
+    "source": "synthetic"
+  },
+  {
+    "id": "at-sign-alone",
+    "shape": "forged",
+    "message": "Rate limit @ 10 per second",
+    "want": "Rate limit (removed) 10 per second",
+    "source": "synthetic"
+  },
+  {
+    "id": "percent-40-not-an-address",
+    "shape": "forged",
+    "message": "100%40 of calls",
+    "want": "(removed) of calls",
+    "source": "synthetic"
+  },
+  {
+    "id": "ext-alone",
+    "shape": "forged",
+    "message": "#EXT#",
+    "want": "(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "already-removed",
+    "shape": "forged",
+    "message": "The client '(removed)' with object id '(removed)' does not have authorization",
+    "want": "The client '(removed)' with object id '(removed)' does not have authorization",
+    "source": "synthetic"
+  },
+  {
+    "id": "token-in-prose",
+    "shape": "forged",
+    "message": "Access denied for (removed) here",
+    "want": "Access denied for (removed) here",
+    "source": "synthetic"
+  },
+  {
+    "id": "phrase-inside-a-name",
+    "shape": "forged",
+    "message": "The client 'object id 'x' y'",
+    "want": "The client '(removed)'(removed)' y'",
+    "source": "synthetic"
+  },
+  {
+    "id": "two-clients",
+    "shape": "forged",
+    "message": "The client 'a' and the client 'b'",
+    "want": "The client '(removed)' and the client '(removed)'",
+    "source": "synthetic"
+  },
+  {
+    "id": "empty-name",
+    "shape": "forged",
+    "message": "The client '' with object id ''",
+    "want": "The client '(removed)' with object id '(removed)'",
+    "source": "synthetic"
+  },
+  {
+    "id": "phrase-at-the-end",
+    "shape": "forged",
+    "message": "denied for client '",
+    "want": "denied for client '(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "phrase-glued-to-a-word",
+    "shape": "forged",
+    "message": "subclient 'Jane'",
+    "want": "subclient '(removed)'",
+    "source": "synthetic"
+  },
+  {
+    "id": "nul-ends-a-run",
+    "shape": "forged",
+    "message": "jane\u0000@contoso.com",
+    "want": "jane\u0000(removed)",
+    "source": "synthetic"
+  },
+  {
+    "id": "tab-ends-a-run",
+    "shape": "forged",
+    "message": "jane@contoso.com\tmay not",
+    "want": "(removed)\tmay not",
+    "source": "synthetic"
+  },
+  {
+    "id": "no-break-space-inside-a-run",
+    "shape": "forged",
+    "message": "jane@contoso.com\u00a0may not",
+    "want": "(removed) not",
+    "source": "synthetic"
+  },
+  {
+    "id": "del-ends-a-run",
+    "shape": "forged",
+    "message": "jane@contoso.com\u007fmay",
+    "want": "(removed)\u007fmay",
+    "source": "synthetic"
+  }
+]

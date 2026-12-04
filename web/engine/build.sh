@@ -58,11 +58,31 @@ echo "── build ──"
 version=$(scripts/version.sh)
 export CLOUDARQ_ENGINE_VERSION="$version"
 stamp=(-ldflags "-X main.version=$version")
+# The custom sections are stripped: wasm-opt drops TinyGo's name section on
+# its own and keeps producers and target_features, which no browser reads
+# (the custom sections step below holds the module to that). The -opt=s
+# build below is stripped the same way, so that what it is compared on is
+# the code alone.
+strip=(--strip-debug --strip-producers --strip-target-features)
+#
+# --dae-optimizing runs once before -Oz, where it removes the parameters no
+# callee reads, the arguments every caller passes as the same constant and
+# the results no caller uses, and -Oz then works on the smaller calls. -Oz
+# runs the same pass among its own, so after it the pass finds nothing more
+# and the module is the same byte for byte; before it, with version "fixed",
+# it took 946 bytes off the brotli size (390,774 to 389,828 with the strip
+# above), and twice before it took no more than once. These were measured
+# with Binaryen's wasm-opt version 132. TinyGo's release carries a wasm-opt
+# of its own, version 116, which answers first when TinyGo's directory comes
+# first on the PATH; on 116 this line writes a module 659 bytes larger under
+# brotli than it does without the pass, so Binaryen's must come first. The
+# -opt=s build below takes the same pass before -Os, for the same reason the
+# strip is shared; there it took 850 bytes off.
 tinygo build -o "$work/engine.wasm" -target web/wasm/target.json -buildmode=c-shared -scheduler=none -opt=z -no-debug -panic=trap "${stamp[@]}" ./web/wasm
 tinygo build -o "$work/trapping.wasm" -target wasm -buildmode=c-shared -scheduler=none -opt=z -no-debug -panic=trap "${stamp[@]}" ./web/wasm
-wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+wasm-opt --dae-optimizing -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
   --enable-mutable-globals --enable-reference-types --enable-multivalue \
-  "$work/engine.wasm" -o "$work/cloudarq.wasm"
+  "${strip[@]}" "$work/engine.wasm" -o "$work/cloudarq.wasm"
 go build -o "$work/native" ./web/wasm/native
 echo "built $work/cloudarq.wasm"
 
@@ -110,6 +130,71 @@ fi
 echo "size: $br bytes brotli is within the budget of $budget_brotli"
 
 echo
+echo "── custom sections ──"
+# A custom section is a note from the toolchain, not part of the program: a
+# browser compiles a module without reading one, and the loader
+# (web/engine/engine.ts) asks for none. The names below are the ones the
+# shipped module may carry, and the list is empty. "name" would put function
+# names in place of indexes in a browser's stack trace, which no reader of
+# the explorer sees: a panic is already a trap without its message
+# (-panic=trap above). "producers" names the toolchain and
+# "target_features" the features it was built with, for a linker; no
+# browser reads either. Every section of the module is walked here, each
+# custom section's name is held to the list, and the count found under each
+# name is held to what WebAssembly's own reader finds under it, so that a
+# walk that went wrong cannot print a pass.
+kept_custom_sections=""
+wasm="$work/cloudarq.wasm" kept="$kept_custom_sections" node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const { wasm, kept } = process.env;
+const allowed = kept.split(/\s+/).filter(Boolean);
+const named = allowed.length ? allowed.join(", ") : "none";
+const bytes = readFileSync(wasm);
+const fail = why => { console.log(`FAIL: ${why}`); process.exit(1); };
+const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+if (bytes.length < header.length || header.some((b, i) => bytes[i] !== b)) fail(`${wasm} does not begin as a version 1 WebAssembly module, so its sections were not read`);
+let at = header.length;
+const leb = () => {
+  let value = 0;
+  for (let shift = 0; shift < 35; shift += 7) {
+    if (at >= bytes.length) fail(`a section length runs past the end of the module at byte ${at}`);
+    const byte = bytes[at++];
+    value += (byte & 0x7f) * 2 ** shift;
+    if (!(byte & 0x80)) return value;
+  }
+  fail(`a section length at byte ${at} is longer than five bytes`);
+};
+let sections = 0;
+const custom = [];
+while (at < bytes.length) {
+  const id = bytes[at++];
+  const size = leb();
+  const end = at + size;
+  if (end > bytes.length) fail(`section ${sections} claims ${size} bytes, past the end of the module`);
+  if (id === 0) {
+    const length = leb();
+    if (at + length > end) fail(`custom section ${sections} has a name longer than the section`);
+    custom.push({ name: new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(at, at + length)), size });
+  }
+  sections++;
+  at = end;
+}
+if (sections === 0) fail("the module has no section, so nothing was examined");
+const module = await WebAssembly.compile(bytes);
+for (const { name } of custom) {
+  const ours = custom.filter(c => c.name === name).length;
+  const browsers = WebAssembly.Module.customSections(module, name).length;
+  if (ours !== browsers) fail(`${ours} custom sections named "${name}" were read here and the browser reader finds ${browsers}`);
+}
+const outside = custom.filter(({ name }) => !allowed.includes(name));
+if (outside.length) {
+  fail(`the engine carries custom sections the build does not keep: ${outside.map(({ name, size }) => `"${name}" (${size} bytes)`).join(", ")}; the list kept is ${named}`);
+}
+const carried = custom.length ? custom.map(({ name, size }) => `"${name}" (${size} bytes)`).join(", ") : "none";
+console.log(`custom sections: ${carried}, of ${sections} sections in the module; the list kept is ${named}`);
+'
+
+echo
 echo "── the loader's tests ──"
 CLOUDARQ_WASM="$work/cloudarq.wasm" CLOUDARQ_TRAPPING_WASM="$work/trapping.wasm" node --test web/engine/test/*.test.ts
 
@@ -133,9 +218,9 @@ echo "── what -opt=s would cost ──"
 # speed, its compressed size against the budget and its time on the
 # 50-statement policy the differential wrote.
 tinygo build -o "$work/engine-s.wasm" -target web/wasm/target.json -buildmode=c-shared -scheduler=none -opt=s -no-debug -panic=trap "${stamp[@]}" ./web/wasm
-wasm-opt -Os --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+wasm-opt --dae-optimizing -Os --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
   --enable-mutable-globals --enable-reference-types --enable-multivalue \
-  "$work/engine-s.wasm" -o "$work/cloudarq-s.wasm"
+  "${strip[@]}" "$work/engine-s.wasm" -o "$work/cloudarq-s.wasm"
 br_s=$(brotli -q 11 -c "$work/cloudarq-s.wasm" | wc -c | tr -d ' ')
 opt_s="$work/cloudarq-s.wasm" opt_z="$work/cloudarq.wasm" fifty="$work/fifty-statements.json" \
 br_s="$br_s" br_z="$br" budget="$budget_brotli" node --input-type=module -e '

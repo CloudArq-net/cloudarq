@@ -1,0 +1,32 @@
+read as an aws trust policy · version 2012-10-17 · 582 bytes · 21 lines · 1 statement
+sha256 fa46a77042848109d13c6f600ff05be0e09bf9b8a0ef1e0df1501c264d9ffd27
+
+Not ruled out: a named outsider.
+
+  Anyone                exact             No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      unknown  grant 1  github:acme could assume this role and is not declared as yours.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+
+grant 1 of 1 · statement[0] "DeployFromMainInAnyCase" · Allow · https://token.actions.githubusercontent.com · outsider · unknown
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub is repo:acme/infra:ref:refs/heads/main in any letter case.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                         IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"                            exactly this audience · line 13 StringEquals
+sub              anycase:"repo:acme/infra:ref:refs/heads/main"  this subject in any letter case · line 16 StringEqualsIgnoreCase
+any other claim  any                                            unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] "DeployFromMainInAnyCase" · offset 50 · 526 bytes · lines 4-19 · issuer at line 8 Principal.Federated · sha256 02036b068426e1a611982b17be534d9ac46089b7ab98341403d22ebd853b3c1d

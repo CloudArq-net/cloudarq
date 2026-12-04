@@ -1,0 +1,231 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": [
+      {
+        "id": "a1000000-0000-4000-8000-0000000000a1",
+        "appId": "b1000000-0000-4000-8000-0000000000a1",
+        "displayName": "deploy",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": [
+            {
+              "id": "c1000000-0000-4000-8000-000000000001",
+              "name": "github-main",
+              "issuer": "https://token.actions.githubusercontent.com",
+              "subject": "repo:acme/app:ref:refs/heads/main",
+              "description": null,
+              "audiences": [
+                "api://AzureADTokenExchange"
+              ],
+              "claimsMatchingExpression": null
+            }
+          ]
+        }
+      },
+      {
+        "id": "a2000000-0000-4000-8000-0000000000a2",
+        "appId": "b2000000-0000-4000-8000-0000000000a2",
+        "displayName": "billing",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": [
+            {
+              "id": "c2000000-0000-4000-8000-000000000001",
+              "name": "gitlab-billing",
+              "issuer": "https://gitlab.com",
+              "subject": "project_path:acme/billing:ref_type:branch:ref:main",
+              "description": null,
+              "audiences": [
+                "api://AzureADTokenExchange"
+              ],
+              "claimsMatchingExpression": null
+            }
+          ]
+        }
+      },
+      {
+        "id": "a3000000-0000-4000-8000-0000000000a3",
+        "appId": "b3000000-0000-4000-8000-0000000000a3",
+        "displayName": "audit",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": []
+        }
+      }
+    ]
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "partial",
+    "items": [
+      {
+        "subscriptionId": "51000000-0000-4000-8000-0000000000b1",
+        "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+        "displayName": "production",
+        "state": "Enabled",
+        "identities": {
+          "status": "read",
+          "items": [
+            {
+              "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer",
+              "name": "deployer",
+              "clientId": "c1000000-0000-4000-8000-0000000000c1",
+              "principalId": "d1000000-0000-4000-8000-0000000000d1",
+              "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+              "credentials": {
+                "status": "read",
+                "read_at": "arm/2025-01-31-preview",
+                "items": [
+                  {
+                    "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer/federatedIdentityCredentials/github-infra",
+                    "name": "github-infra",
+                    "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+                    "properties": {
+                      "issuer": "https://token.actions.githubusercontent.com",
+                      "subject": "repo:acme/infra:environment:production",
+                      "audiences": [
+                        "api://AzureADTokenExchange"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/runner",
+              "name": "runner",
+              "clientId": "c2000000-0000-4000-8000-0000000000c2",
+              "principalId": "d2000000-0000-4000-8000-0000000000d2",
+              "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+              "credentials": {
+                "status": "read",
+                "read_at": "arm/2025-01-31-preview",
+                "items": [
+                  {
+                    "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/runner/federatedIdentityCredentials/aks-runner",
+                    "name": "aks-runner",
+                    "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+                    "properties": {
+                      "issuer": "https://eastus.oic.prod-aks.azure.com/eeeeeeee-0000-4000-8000-000000000000/f0000000-0000-4000-8000-0000000000f1/",
+                      "subject": "system:serviceaccount:ci:runner",
+                      "audiences": [
+                        "api://AzureADTokenExchange"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "managedByTenants": [],
+        "registration_definitions": {
+          "status": "read",
+          "items": []
+        },
+        "registration_assignments": {
+          "status": "read",
+          "items": []
+        },
+        "resource_groups": {
+          "status": "read",
+          "read_whole": 0,
+          "not_asked": 0,
+          "items": []
+        },
+        "role_definitions": []
+      },
+      {
+        "subscriptionId": "52000000-0000-4000-8000-0000000000b2",
+        "tenantId": "ffffffff-0000-4000-8000-000000000000",
+        "displayName": "partner reporting",
+        "state": "Enabled",
+        "identities": {
+          "status": "read",
+          "items": [
+            {
+              "id": "/subscriptions/52000000-0000-4000-8000-0000000000b2/resourcegroups/partner/providers/Microsoft.ManagedIdentity/userAssignedIdentities/reporter",
+              "name": "reporter",
+              "clientId": "c3000000-0000-4000-8000-0000000000c3",
+              "principalId": "d3000000-0000-4000-8000-0000000000d3",
+              "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+              "credentials": {
+                "status": "read",
+                "read_at": "arm/2025-01-31-preview",
+                "items": [
+                  {
+                    "id": "/subscriptions/52000000-0000-4000-8000-0000000000b2/resourcegroups/partner/providers/Microsoft.ManagedIdentity/userAssignedIdentities/reporter/federatedIdentityCredentials/github-reports",
+                    "name": "github-reports",
+                    "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+                    "properties": {
+                      "issuer": "https://token.actions.githubusercontent.com",
+                      "audiences": [
+                        "api://AzureADTokenExchange"
+                      ],
+                      "claimsMatchingExpression": {
+                        "value": "claims['sub'] matches 'repo:fabrikam/reports:*' and claims['repository_owner_id'] eq '654321'",
+                        "languageVersion": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "managedByTenants": [],
+        "registration_definitions": {
+          "status": "read",
+          "items": []
+        },
+        "registration_assignments": {
+          "status": "read",
+          "items": []
+        },
+        "resource_groups": {
+          "status": "read",
+          "read_whole": 0,
+          "not_asked": 0,
+          "items": []
+        },
+        "role_definitions": []
+      }
+    ]
+  },
+  "refused": [],
+  "limits": [
+    "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+  ]
+}

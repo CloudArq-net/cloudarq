@@ -1,0 +1,41 @@
+read as an aws trust policy · version 2012-10-17 · 684 bytes · 24 lines · 1 statement
+sha256 a3b90987d2844ff1d3c1fd22656bcf3ea8e7487e59c117d4592a596c59e98c87
+
+Not ruled out: a named outsider.
+
+  Anyone                exact             No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      unknown  grant 1  github:acme could assume this role and is not declared as yours.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+owners declared  github:acme@123456
+owner unmatched  github:acme@123456 · taken, though no grant that admits is pinned to it: what grant 1 may ask of repository_owner_id was not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known
+
+grant 1 of 1 · statement[0] "AcmeBesideAnOwnerIDNotRead" · Allow · https://token.actions.githubusercontent.com · outsider · unknown
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com, whose repository_owner_id was not evaluated and whose sub matches repo:acme/infra:*, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM                ADMITS                          IN WORDS · AS WRITTEN
+aud                  "sts.amazonaws.com"             exactly this audience · line 13 StringEquals
+repository_owner_id  ?("ForAllValues:StringEquals")  not evaluated · note 1 · line 19 ForAllValues:StringEquals
+sub                  like:"repo:acme/infra:*"        any subject beginning repo:acme/infra: · line 16 StringLike
+any other claim      any                             unconstrained · no condition names it
+
+notes
+  1  ForAllValues:StringEquals on repository_owner_id passes when the claim is absent, so it does not restrict what it looks like it restricts
+     caveat · repository_owner_id · statement[0].Condition
+  2  same as note 1
+     anomaly · unmodelled-construct · repository_owner_id · ForAllValues:StringEquals · statement[0].Condition
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/infra:"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained, but for azp; repository_owner_id is not shown because it was not evaluated, so whether it excludes a token is not decided here. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] "AcmeBesideAnOwnerIDNotRead" · offset 50 · 627 bytes · lines 4-22 · issuer at line 8 Principal.Federated · sha256 c0db04f78bbcdbd3b7bfaa0e4f574bbb2cc04438360ba5903585cc98e8007d33

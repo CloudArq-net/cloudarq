@@ -1,0 +1,33 @@
+read as entra federated identity credentials · 481 bytes · 14 lines · 1 credential
+sha256 f6f6bff075b6854577d8844a788bd94d558a0e7a874cd0db2a13ecc107d24e7f
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: nothing read shows GitLab.com requires an account.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "gitlab-web-any-branch-by-project-id" · Allow · https://gitlab.com · anyone · unknown
+This workload identity admits any token from gitlab.com whose aud is api://AzureADTokenExchange, whose project_id is 57382910 and whose sub matches project_path:acme/web:ref_type:branch:ref:*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                              IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"                        exactly this audience · line 6 audiences
+project_id       "57382910"                                          exactly this value · line 10 claimsMatchingExpression.value
+sub              like:"project_path:acme/web:ref_type:branch:ref:*"  any subject beginning project_path:acme/web:ref_type:branch:ref: · line 10 claimsMatchingExpression.value
+any other claim  any                                                 unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://gitlab.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "project_path:acme/web:ref_type:branch:ref:",
+    "project_id": "57382910"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "gitlab-web-any-branch-by-project-id" · offset 0 · 480 bytes · lines 1-14 · issuer at line 4 issuer · sha256 42e7b63c4aa5727983de395c2f669bac0667140049bd0a15a7cc4b22f9e0ccf3

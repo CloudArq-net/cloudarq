@@ -21,18 +21,19 @@ import (
 type Member struct {
 	Text      string
 	Role      string
-	Condition string // the binding's condition expression, "" when it has none
+	Condition string // the binding's condition expression, "" when it has none or a version 1 read left it out (HidesCondition)
 	Pool      string // projects/<project>/locations/<location>/workloadIdentityPools/<pool>, the fixed text in Google's spelling and the values as written; "" when Text is not a workload identity pool principal
 	Selector  string // what follows the pool: subject/<value>, attribute.<name>/<value>, group/<value>, *, a form Google does not document, or ""
 	Attribute string // google.subject, attribute.<name> or google.groups when Selector is one of the three documented forms that name a value
 	Value     string // the value the selector names
 	Resource  string // the resource the policy is set on, as a Cloud Asset search result names it; "" for a policy handed over alone
 
-	form     memberForm
-	spelling resemblance
-	binding  string // bindings[i]
-	source   string // bindings[i].members[j]
-	raw      []byte // the binding's own bytes
+	form        memberForm
+	spelling    resemblance
+	binding     string // bindings[i]
+	source      string // bindings[i].members[j]
+	raw         []byte // the binding's own bytes
+	conditioned bool   // whether the binding carries a condition, with an expression or not
 }
 
 // resemblance is how a member's fixed text, the scheme, the host and the
@@ -89,10 +90,13 @@ const (
 // document order, each with its role and the binding's condition. The
 // policy may come alone, as getIamPolicy returns it; inside one result of
 // Cloud Asset's searchAllIamPolicies, under "policy" beside the resource
-// the policy is set on, which the query policy:principalSet is the way to
-// find every binding on a pool; or in a page of such results. A policy
-// with no bindings has no members, and a search result's policy holds
-// only the bindings that matched the query. A page that carries a
+// the policy is set on; or in a page of such results. The query that
+// finds the bindings on a pool is the collector's,
+// policy:workloadIdentityPools: observed on 2026-10-09, it found a pool's
+// principal:// and principalSet:// members alike, where
+// policy:principalSet found the principalSet:// ones alone. A policy with
+// no bindings has no members, and a search result's policy holds only the
+// bindings that matched the query. A page that carries a
 // nextPageToken is refused, so that a policy on a later page never reads
 // as absent. An error otherwise means the input is none of the three: not
 // one JSON value in valid UTF-8, not an object, an object in none of the
@@ -249,6 +253,10 @@ func bindingsOf(policy *value, where string) ([]Member, error) {
 		if list == nil {
 			continue
 		}
+		// The members of a binding share one copy of its bytes: nothing
+		// writes a member's raw, and Bind copies it into a Source of its own,
+		// while a copy for each member would hold the binding once a member.
+		raw := slices.Clone(b.raw)
 		for j, item := range list.items {
 			source := at + ".members[" + strconv.Itoa(j) + "]"
 			if item.kind != kindString {
@@ -256,7 +264,8 @@ func bindingsOf(policy *value, where string) ([]Member, error) {
 			}
 			m := parseMember(item.text)
 			m.Role, m.Condition = textOf(role), textOf(expression)
-			m.binding, m.source, m.raw = at, source, slices.Clone(b.raw)
+			m.conditioned = condition != nil
+			m.binding, m.source, m.raw = at, source, raw
 			members = append(members, m)
 		}
 	}
@@ -396,10 +405,12 @@ func parseMember(text string) Member {
 // A member on a subject or an attribute is resolved through the
 // provider's attribute mapping exactly as a condition on the same name
 // is, and a member the mapping cannot attribute to a claim admits the
-// whole pool with the reason stated: Google's own default mapping for AWS
-// providers maps attribute.aws_role by an expression, so a member on it is
-// the common binding for such a provider, and a Term keyed on the mapping
-// text would admit nobody.
+// whole pool with the reason stated, since a Term keyed on the mapping
+// text would admit nobody. Google's own default mapping for AWS providers
+// maps attribute.aws_role by an expression, and a member on it is the
+// common binding for such a provider, so that one expression is read
+// backwards, by Google's definitions, into the ARNs it selects
+// (assumedRole).
 //
 // Every form the pages do not settle is read as the widest thing it may
 // be, with the doubt stated, so that a binding that may exist never reads
@@ -420,18 +431,12 @@ func parseMember(text string) Member {
 // it leaves the form undecided, and the member is read as the whole pool;
 // in a value it leaves the claim Unknown.
 func (p Provider) Bind(m Member, target trust.TargetRef) (trust.Grant, bool) {
-	if p.raw == nil || m.raw == nil || m.Pool == "" {
-		return trust.Grant{}, false
-	}
 	r := &reading{}
-	if !p.samePool(r, m) {
+	if !p.applies(r, m) {
 		return trust.Grant{}, false
 	}
-	r.respelt(m)
 	admits := meetTerm(p.admits, r.selected(p.resolver, m))
-	if m.Condition != "" {
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "condition", Message: "the binding carries the condition " + quote(m.Condition) + ", which this parser does not evaluate; the grant is read as if the binding applied unconditionally", Source: m.binding + ".condition"})
-	}
+	r.conditioned(m)
 	for _, c := range r.caveats {
 		admits = admits.WithCaveat(c)
 	}
@@ -445,6 +450,181 @@ func (p Provider) Bind(m Member, target trust.TargetRef) (trust.Grant, bool) {
 	}, true
 }
 
+// Binds reports whether Bind binds m to this provider, which rests on the
+// pool m names and on nothing else of it.
+func (p Provider) Binds(m Member) bool { return p.applies(&reading{}, m) }
+
+// Undecided reports whether Bind binds m to this provider on a reading
+// that leaves undecided whether the binding applies at all, and so
+// whether the grant it gives lets anyone in: the member names this
+// provider's pool only under a reading the pages do not settle (samePool),
+// is a workload identity pool's principal only under one (respelt), selects
+// from the pool by a form whose acceptance the pages do not state, or by
+// an attribute the mapping maps nothing to (selected), or sits on a binding whose condition this parser does not
+// evaluate or a version 1 read left out (conditioned). The grant then
+// states the doubt as a caveat, as every grant of an upper bound does, and
+// this is what tells the doubt apart: a reader that places the grant
+// places it as one that may let nobody in, never as certain. It is false
+// where Bind does not bind m, and where every doubt Bind states is about
+// what the binding admits rather than whether it applies. It reads the
+// member as Bind reads it, through the same functions, so that the two
+// cannot disagree.
+func (p Provider) Undecided(m Member) bool {
+	r := &reading{}
+	if !p.applies(r, m) {
+		return false
+	}
+	r.selected(p.resolver, m)
+	r.conditioned(m)
+	return r.undecided
+}
+
+// applies reports whether member m's binding may apply to this provider,
+// a provider and a member the parser produced and a member that names a
+// pool, and states on r each doubt about whether it does: whether the
+// member's pool is this provider's (samePool), and whether the member is a
+// workload identity pool's principal at all (respelt).
+func (p Provider) applies(r *reading, m Member) bool {
+	if p.raw == nil || m.raw == nil || m.Pool == "" || !p.samePool(r, m) {
+		return false
+	}
+	r.respelt(m)
+	return true
+}
+
+// conditioned states on r the doubt about a member whose binding carries
+// a condition this parser does not evaluate (UnevaluatedCondition), or
+// whose role hides one (HiddenCondition): the binding may hold for no
+// request at all.
+func (r *reading) conditioned(m Member) {
+	if condition, ok := m.UnevaluatedCondition(); ok {
+		r.undecide(condition)
+	}
+	if hidden, ok := m.HiddenCondition(); ok {
+		r.undecide(hidden)
+	}
+}
+
+// assumedRoleMark is the text by which Google's default mapping for AWS
+// providers tells an assumed role's ARN from any other.
+const assumedRoleMark = "assumed-role"
+
+// assumedRole is what a member on attribute.aws_role selects under Google's
+// default mapping for AWS providers, applies saying why that mapping is the
+// one applied: the ARNs, assertion.arn, that the mapping's expression
+// (awsRoleExpression) gives the member's value. Google defines extract on
+// its reference of attributes
+// (https://docs.cloud.google.com/iam/docs/conditions-attribute-reference,
+// last updated 2026-10-07, read 2026-10-09), to which its pages on the
+// mapping link: with a suffix alone, "The characters before the first
+// occurrence of the suffix, or an empty string if there are no characters
+// before the suffix"; with both, "The characters between the first
+// occurrence of the prefix and the first subsequent occurrence of the
+// suffix, or an empty string if there are no characters between the prefix
+// and the suffix"; and "If you specify a prefix or suffix that don't appear
+// in the attribute, or if the suffix appears only before the prefix, the
+// extract() function returns an empty string." So an ARN that holds
+// assumed-role maps to the text before its first assumed-role/, then
+// assumed-role/, then the text from there to the next slash; any other ARN
+// maps to itself. Read backwards, a value that is an assumed role's ARN,
+// text P holding no assumed-role/, then assumed-role/, then a role's name R
+// holding no slash, both present, is given to exactly the ARNs P
+// assumed-role/R/ followed by anything, every session of that role; a value
+// that holds no assumed-role is given to that ARN alone, since every value
+// the first branch gives holds assumed-role/. Any other value is not read
+// backwards, nor is one written with a percent escape, nor a role's ARN
+// holding a character this parser's patterns read as a wildcard: arn is
+// then Unknown with the doubt stated. The reading is a fact on the grant,
+// with what it rests on: that the default mapping is the one Google
+// applies, and Google's definition of extract.
+func (r *reading) assumedRole(res resolver, m Member, applies string) eval.Term {
+	claim := res.claim("arn")
+	selects := "the member selects attribute.aws_role " + quote(m.Value)
+	if strings.Contains(m.Value, "%") {
+		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Claim: claim, Construct: "%", Message: "the member's value " + quote(m.Value) + " contains \"%\"" + percentDoubt + "the value is not read and " + string(claim) + " is read as unconstrained", Source: m.source})
+		return eval.Term{claim: eval.Unknown("percent escape")}
+	}
+	var arns eval.StringSet
+	var shortest int
+	before, role, _ := strings.Cut(m.Value, assumedRoleMark+"/")
+	switch {
+	case !strings.Contains(m.Value, assumedRoleMark):
+		r.note(trust.Anomaly{Kind: DefaultMapping, Claim: claim, Construct: "attribute.aws_role", Message: selects + "; " + applies + ", which gives that value, an ARN that holds no assumed-role, to that ARN alone, so arn is read as that ARN", Source: m.source})
+		arns, shortest = eval.Exact(m.Value), len(m.Value)
+	case before == "" || role == "" || strings.Contains(role, "/"):
+		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Claim: claim, Construct: "attribute.aws_role", Message: selects + "; " + applies + ", and this parser reads a value of it in two forms only, an assumed role's ARN, which is text, then assumed-role/, then a role's name holding no slash, and an ARN that holds no assumed-role, so which ARNs it selects is not stated and arn is read as unconstrained", Source: m.source})
+		return eval.Term{claim: eval.Unknown("aws role")}
+	case strings.ContainsAny(m.Value, "*?"):
+		wildcard := m.Value[strings.IndexAny(m.Value, "*?")]
+		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Claim: claim, Construct: string(wildcard), Message: selects + ", which holds \"*\" or \"?\", which this parser's patterns read as a wildcard, so the ARNs of the role's sessions cannot be stated as a pattern and arn is read as unconstrained", Source: m.source})
+		return eval.Term{claim: eval.Unknown("aws role")}
+	default:
+		r.note(trust.Anomaly{Kind: DefaultMapping, Claim: claim, Construct: "attribute.aws_role", Message: selects + "; " + applies + ", which gives that value to the ARN of every session of the role it names, " + quote(m.Value+"/") + " followed by the session's name, reading extract as Google defines it, so arn is read as those ARNs", Source: m.source})
+		arns, shortest = eval.Glob(m.Value+"/*"), len(m.Value)+1
+	}
+	// The default maps google.subject from assertion.arn, so every ARN read
+	// here is a subject, whose length Google limits.
+	if shortest > subjectLimit {
+		r.doubt(trust.Anomaly{Kind: SubjectLength, Claim: claim, Construct: "attribute.aws_role", Message: selects + ", and every ARN Google's default mapping gives that value is at least " + strconv.Itoa(shortest) + " bytes long" + subjectLimitDoubt(claim, "such an ARN"), Source: m.source})
+	}
+	return eval.Term{claim: arns}
+}
+
+// conditionHidden is what Google writes into the name of a role whose
+// binding has a condition, when the policy is read at version 1.
+const conditionHidden = "_withcond_"
+
+// HidesCondition reports whether a binding's role is written the way Google
+// writes the role of a binding that has a condition when the policy is read
+// at version 1: "For role bindings that include a condition, IAM appends
+// the string _withcond_ to the role name, followed by a hash value; for
+// example, roles/iam.serviceAccountAdmin_withcond_2b17cc25d2cd9e2c54d8.
+// The condition itself is not present."
+// (https://docs.cloud.google.com/iam/docs/allow-policies, read
+// 2026-10-09). Such a binding is conditioned on something the policy does
+// not show, and is read as holding unconditionally with the doubt stated:
+// never as no binding, and never as a binding of the role its name begins
+// with, which is a guess about a name Google rewrote. Every reader of a
+// role in this engine asks this function, so that the rule is one rule. A
+// role that holds the marker anywhere, a custom role's ID among them, is
+// read so: the reading only ever adds a doubt or a way in.
+func HidesCondition(role string) bool { return strings.Contains(role, conditionHidden) }
+
+// HiddenCondition is the doubt about a member whose binding's role hides
+// its condition (HidesCondition), as Bind states it on the member's grant,
+// and whether there is one: the grant is read as if the binding applied
+// unconditionally. A reader that answers for such a member without Bind,
+// one that names anyone, say, states the same fact in the same words.
+func (m Member) HiddenCondition() (trust.Anomaly, bool) {
+	if !HidesCondition(m.Role) {
+		return trust.Anomaly{}, false
+	}
+	return trust.Anomaly{Kind: trust.Unmodelled, Construct: conditionHidden, Message: "the binding's role is written " + quote(m.Role) + ", the name Google gives a role whose binding has a condition that a version 1 read leaves out, so the condition is not read and the grant is read as if the binding applied unconditionally", Source: m.binding + ".role"}, true
+}
+
+// Conditioned reports whether the member's binding carries a condition,
+// one that writes no expression among them, whose meaning is not known.
+func (m Member) Conditioned() bool { return m.Condition != "" || m.conditioned }
+
+// UnevaluatedCondition is the doubt about a member whose binding carries a
+// condition, as Bind states it on the member's grant, and whether there is
+// one: this parser evaluates no binding's condition, so the grant is read
+// as if the binding applied unconditionally, which only widens it. The
+// condition is quoted as every sentence of this parser quotes a document,
+// at most quoteLimit bytes of it. A reader that answers for such a member
+// without Bind, one that names anyone or whose pool's providers were not
+// read, states the same fact in the same words, as it does
+// HiddenCondition's.
+func (m Member) UnevaluatedCondition() (trust.Anomaly, bool) {
+	switch {
+	case !m.Conditioned():
+		return trust.Anomaly{}, false
+	case m.Condition == "":
+		return trust.Anomaly{Kind: trust.Unmodelled, Construct: "condition", Message: "the binding carries a condition with no expression, so what it rests on is not read; the grant is read as if the binding applied unconditionally", Source: m.binding + ".condition"}, true
+	}
+	return trust.Anomaly{Kind: trust.Unmodelled, Construct: "condition", Message: "the binding carries the condition " + quote(m.Condition) + ", which this parser does not evaluate; the grant is read as if the binding applied unconditionally", Source: m.binding + ".condition"}, true
+}
+
 // samePool reports whether the member's pool is this provider's. Names
 // compare segment by segment, and a segment of the member's that holds a
 // percent escape compares under neither reading; a project spelt by
@@ -455,26 +635,63 @@ func (p Provider) Bind(m Member, target trust.TargetRef) (trust.Grant, bool) {
 // as written: Google returns it, and a document that spells it with an
 // escape carries a name that is not Google's. A provider whose name is not
 // of the form the API returns cannot be placed in any pool, and every
-// member is read as binding it, again with the doubt stated.
+// member is read as binding it, again with the doubt stated. A provider
+// whose name spells the project by the ID of the project its reader was
+// given is that project's, whose number the reader was given too
+// (ParseProviderOfProject): a member that names the pool by number is
+// compared with that number, as Google names a pool's principals, "You
+// must use the project number, not the project ID, in the member
+// identifier"
+// (https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-clouds,
+// last updated 2026-10-08, read 2026-10-09), and a project has one
+// number, so another number names another project's pool. A member that
+// spells the project by ID is compared with the name as written. Under a
+// provider whose name spells its project by number, such a member is
+// read as binding it, and its doubt gives that sentence of Google's as
+// the reason: whether IAM reads a member so spelt as naming the pool is
+// what the pages do not settle, and reading it as naming none would
+// narrow the grant on a reading Google does not state. A member that
+// spells the project by the same ID as the provider's name is the same as
+// written, and still not what Google says a member uses, whether or not a
+// number given places the provider, so it carries the same doubt, and is
+// read as binding this provider all the same.
 func (p Provider) samePool(r *reading, m Member) bool {
 	provider, ok := parseProviderName(p.Name)
 	if !ok {
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "name", Message: "the provider has no name of the form " + canonicalNameForm + ", so whether the member's pool " + quote(m.Pool) + " is this provider's is not stated; the binding is read as applying to this provider", Source: "name"})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "name", Message: "the provider has no name of the form " + canonicalNameForm + ", so whether the member's pool " + quote(m.Pool) + " is this provider's is not stated; the binding is read as applying to this provider", Source: "name"})
 		return true
 	}
 	member, _ := parsePoolName(m.Pool)
+	if p.projectNumber != "" && member.numbered() {
+		provider.project = p.projectNumber
+	}
 	switch {
 	case differs(provider.location, member.location), differs(provider.pool, member.pool):
 		return false
 	case differs(provider.project, member.project) && provider.numbered() == member.numbered():
 		return false
 	case strings.Contains(m.Pool, "%"):
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member names the pool " + quote(m.Pool) + ", which contains \"%\"" + percentDoubt + "whether it is the provider's pool " + quote(provider.poolName()) + " is not stated and the binding is read as applying to this provider", Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member names the pool " + quote(m.Pool) + ", which contains \"%\"" + percentDoubt + "whether it is the provider's pool " + quote(provider.poolName()) + " is not stated and the binding is read as applying to this provider", Source: m.source})
+	case p.projectNumber != "" && !member.numbered():
+		placed := provider
+		placed.project = p.projectNumber
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "pool", Message: "the member names the pool " + quote(m.Pool) + " by the project's ID, as the provider's name does, and the provider is placed by the project's number as " + quote(placed.poolName()) +
+			"; Google says " + quote(memberByNumber) + ", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider", Source: m.source})
+	case provider.project != member.project && provider.numbered():
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "pool", Message: "the member names the pool " + quote(m.Pool) + " and the provider " + quote(provider.poolName()) +
+			", the project by ID in the member and by number in the provider; Google says " + quote(memberByNumber) + ", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider", Source: m.source})
 	case provider.project != member.project:
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "pool", Message: "the member names the pool " + quote(m.Pool) + " and the provider " + quote(provider.poolName()) + "; whether they are the same project is not stated, so the binding is read as applying to this provider", Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "pool", Message: "the member names the pool " + quote(m.Pool) + " and the provider " + quote(provider.poolName()) + "; whether they are the same project is not stated, so the binding is read as applying to this provider", Source: m.source})
+	case !member.numbered():
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "pool", Message: "the member names the pool " + quote(m.Pool) + " by the project's ID, as the provider's name does, and no number given places the provider; Google says " + quote(memberByNumber) +
+			", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider", Source: m.source})
 	}
 	return true
 }
+
+// memberByNumber is Google's rule for the project in a pool member's
+// identifier (samePool).
+const memberByNumber = "You must use the project number, not the project ID, in the member identifier"
 
 // differs reports whether a segment of the member's pool name is another
 // than the provider's under every reading: the two are not the same text
@@ -497,10 +714,10 @@ const fixedText = "the host iam.googleapis.com or the segments projects, locatio
 // it is the binding's existence that is undecided, not a claim.
 func (r *reading) respelt(m Member) {
 	if m.spelling.escaped {
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member " + quote(m.Text) + " holds a percent escape in " + fixedText + percentDoubt + "whether it is a workload identity pool principal at all is not stated and it is read as the principal it resembles", Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member " + quote(m.Text) + " holds a percent escape in " + fixedText + percentDoubt + "whether it is a workload identity pool principal at all is not stated and it is read as the principal it resembles", Source: m.source})
 	}
 	if m.spelling.miscased {
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "spelling", Message: "the member " + quote(m.Text) + " spells the scheme, " + fixedText + " in another case than Google prints it; whether Google reads it as a workload identity pool principal is not stated, so it is read as the principal it resembles", Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "spelling", Message: "the member " + quote(m.Text) + " spells the scheme, " + fixedText + " in another case than Google prints it; whether Google reads it as a workload identity pool principal is not stated, so it is read as the principal it resembles", Source: m.source})
 	}
 }
 
@@ -520,8 +737,12 @@ func (r *reading) selected(res resolver, m Member) eval.Term {
 	switch m.form {
 	case formPool:
 		return nil
+	// A selector of no form Google documents for the pool, as written or
+	// once an escape is decoded, may make a member Google does not accept,
+	// so whether the binding applies at all is in doubt, not only what it
+	// selects.
 	case formEscaped:
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member selects from the pool by " + quote(m.Selector) + ", which contains \"%\"" + percentDoubt + "which identities it selects is not stated and the whole pool is read as admitted", Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: "%", Message: "the member selects from the pool by " + quote(m.Selector) + ", which contains \"%\"" + percentDoubt + "which identities it selects is not stated and the whole pool is read as admitted", Source: m.source})
 		return nil
 	case formUndocumented:
 		kind, _, _ := strings.Cut(m.Selector, "/")
@@ -532,13 +753,20 @@ func (r *reading) selected(res resolver, m Member) eval.Term {
 		case kind == "":
 			construct = printable(m.Selector)
 		}
-		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: construct, Message: "the member " + by + "; " + documentedForms, Source: m.source})
+		r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: construct, Message: "the member " + by + "; " + documentedForms, Source: m.source})
 		return nil
+	}
+	if applies := res.mapping[m.Attribute].defaultRole; applies != "" {
+		return r.assumedRole(res, m, applies)
 	}
 	root, field, _ := strings.Cut(m.Attribute, ".")
 	claim, failed := res.resolve(reference{root: root, field: field})
 	if failed != nil {
 		selects := "the member selects " + m.Attribute + " " + quote(m.Value)
+		if failed.unmapped {
+			r.undecide(trust.Anomaly{Kind: trust.Unmodelled, Construct: failed.construct, Message: selects + ", which " + failed.why + ", so which claim the member constrains is not stated and the whole pool is read as admitted", Source: m.source})
+			return nil
+		}
 		switch failed.about {
 		case theProvider:
 			r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: failed.construct, Message: selects + ", but " + failed.why + ", so nothing it says about the credential is modelled", Source: m.source})

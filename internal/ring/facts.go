@@ -32,6 +32,14 @@ type Facts struct {
 	// Issuerless is who a grant with no issuer admits, as the parser reads
 	// the statement it came from. The zero value is every issuer.
 	Issuerless aws.Population
+	// Paths is what the conditions on aws:PrincipalOrgPaths of the
+	// statement the grant came from say of the organisation a caller
+	// belongs to, as aws.OrganisationPaths reads the statement's bytes: read
+	// once for every grant of the statement, which a statement naming many
+	// principals has many of. Nil reads no condition on the key, and pins
+	// and names nothing by it, as for a grant re-placed from an answer
+	// kept, which carries no statement's bytes.
+	Paths *aws.PathReading
 	// PrincipalModelled is whether the parser can say what kind of identity
 	// the grant's principal names. It cannot for a CanonicalUser or an AWS
 	// ARN of another service, which it files under the AWS issuer all the
@@ -90,10 +98,20 @@ type Tenancy struct {
 	// when no vendor sentence states them, and then no delimiter can be
 	// shown to end an owner, so no subject pins.
 	OwnerCharacters []CharRange
+	// RepositoryCharacters are the characters a repository's name may hold.
+	// Empty when no vendor sentence states them, and then any character may
+	// stand in a repository's place.
+	RepositoryCharacters []CharRange
 	// NamesIgnoreCase is true only when a vendor sentence says owners'
 	// names are unique regardless of case; otherwise names compare exactly,
 	// which can only leave a declared owner unmatched.
 	NamesIgnoreCase bool
+	// NamesCaseKnown is true when a vendor sentence settles whether owners'
+	// names are unique regardless of case, either way. While it is false, a
+	// declared name that differs from a pinned one in ASCII letter case
+	// alone may be the same owner or another, and the pin's place is not
+	// known.
+	NamesCaseKnown bool
 }
 
 // TenancyClaim is one claim whose single value names a tenant.

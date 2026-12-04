@@ -20,6 +20,10 @@ aud              "sts.amazonaws.com"  exactly this audience · line 13 StringEqu
 repository_id    "456789"             exactly this value · line 14 StringEquals
 any other claim  any                  unconstrained · no condition names it
 
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[0].Condition
+
 a token this grant admits
   {
     "iss": "https://token.actions.githubusercontent.com",

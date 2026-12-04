@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 )
 
 // StringSet is a set of possible values for a single claim.
@@ -15,7 +18,9 @@ import (
 // is canonical, so two sets render identically exactly when they normalised
 // to the same form.
 type StringSet interface {
-	// Contains reports whether v is a member. Exact for every implementation.
+	// Contains reports whether v may be a member: it is one, or whether it
+	// is rests on a folding AWS does not document, as Decide tells apart.
+	// It is exact for every set that holds no value matched ignoring case.
 	Contains(v string) bool
 
 	// Meet is intersection: the values admitted by BOTH sets.
@@ -35,9 +40,65 @@ type StringSet interface {
 	String() string
 }
 
+// Membership is whether a value is in a set: it is, it is not, or which
+// rests on how AWS folds a letter outside ASCII with case variants of its
+// own, which no AWS page documents.
+type Membership int
+
+const (
+	Outside Membership = iota
+	Inside
+	Undecided
+)
+
+// Decide is whether v is a member of s. It is Undecided only where a value
+// matched ignoring case meets a v holding a letter outside ASCII with case
+// variants of its own, that letter read as any run of characters spelling
+// the value; Contains is true exactly where it is not Outside. An answer
+// that rests on Undecided is neither a proven admission nor a proven
+// refusal. A set this package did not build is read by Contains alone,
+// as an upper bound: Outside where it is false, Undecided where it is true.
+func Decide(s StringSet, v string) Membership {
+	switch n := s.(type) {
+	case decider:
+		return n.decide(v)
+	case nil:
+		panic("eval: Decide on a nil StringSet")
+	}
+	if s.Contains(v) {
+		return Undecided
+	}
+	return Outside
+}
+
+// decider is a set this package built, which decides membership itself.
+type decider interface{ decide(v string) Membership }
+
+// certainly is the Membership a decided answer has.
+func certainly(in bool) Membership {
+	if in {
+		return Inside
+	}
+	return Outside
+}
+
 // Exact is the singleton {v}. The value is literal: "*" and "?" in v are
 // ordinary characters, which is what an exact-match claim value means.
 func Exact(v string) StringSet { return exact{v} }
+
+// IgnoringCase is the set AWS's StringEqualsIgnoreCase admits for v: every
+// spelling of v that differs from it in ASCII letter case alone. Whether
+// AWS folds a letter outside ASCII onto another spelling is not documented,
+// so a value holding one that has case variants of its own is Unknown, and
+// a candidate holding one is read as possibly matching, that letter
+// standing for any run of characters. Two writings of v that differ in
+// ASCII case alone build one set.
+func IgnoringCase(v string) StringSet {
+	if strings.ContainsFunc(v, foldsOutsideASCII) {
+		return Unknown("the value " + strconv.QuoteToASCII(v) + " holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which values it matches ignoring case is not known")
+	}
+	return folded{asciiLower(v)}
+}
 
 // Any is the set of every string.
 func Any() StringSet { return full{} }
@@ -78,6 +139,7 @@ func IsUnknown(s StringSet) bool {
 type exact struct{ v string }
 
 func (e exact) Contains(v string) bool     { return v == e.v }
+func (e exact) decide(v string) Membership { return certainly(e.Contains(v)) }
 func (e exact) IsEmpty() bool              { return false }
 func (e exact) IsTop() bool                { return false }
 func (e exact) Meet(o StringSet) StringSet { return meet(e, o) }
@@ -98,6 +160,7 @@ func (e exact) String() string { return strconv.QuoteToASCII(e.v) }
 type full struct{}
 
 func (full) Contains(string) bool         { return true }
+func (full) decide(string) Membership     { return Inside }
 func (full) IsEmpty() bool                { return false }
 func (full) IsTop() bool                  { return true }
 func (f full) Meet(o StringSet) StringSet { return meet(f, o) }
@@ -110,6 +173,7 @@ func (full) String() string               { return "*" }
 type empty struct{}
 
 func (empty) Contains(string) bool         { return false }
+func (empty) decide(string) Membership     { return Outside }
 func (empty) IsEmpty() bool                { return true }
 func (empty) IsTop() bool                  { return false }
 func (e empty) Meet(o StringSet) StringSet { return meet(e, o) }
@@ -124,6 +188,7 @@ type unknown struct {
 }
 
 func (unknown) Contains(string) bool         { return true }
+func (unknown) decide(string) Membership     { return Inside }
 func (unknown) IsEmpty() bool                { return false }
 func (unknown) IsTop() bool                  { return true }
 func (u unknown) Meet(o StringSet) StringSet { return meet(u, o) }
@@ -139,13 +204,83 @@ func (u unknown) String() string {
 
 func mergeUnknown(a, b unknown) unknown {
 	reasons := slices.Concat(a.reasons, b.reasons)
-	slices.Sort(reasons)
+	SortOrdered(reasons)
 	return unknown{reasons: slices.Compact(reasons)}
+}
+
+// folded is a value matched ignoring ASCII letter case. v is that value in
+// ASCII lower case, so the set renders one way however it was written, and
+// holds no letter outside ASCII with case variants of its own.
+type folded struct{ v string }
+
+// Contains is true where decide is not Outside.
+func (f folded) Contains(v string) bool { return f.decide(v) != Outside }
+
+// decide compares an ASCII spelling byte by byte up to ASCII letter case.
+// A candidate holding a letter outside ASCII with case variants may fold
+// onto the value in ways AWS does not document: it is Undecided when, each
+// such letter read as any run of characters, it spells the value, and
+// Outside when it does not.
+func (f folded) decide(v string) Membership {
+	if !strings.ContainsFunc(v, foldsOutsideASCII) {
+		return certainly(len(v) == len(f.v) && asciiLower(v) == f.v)
+	}
+	if foldMatch([]rune(v), []rune(f.v)) {
+		return Undecided
+	}
+	return Outside
+}
+
+func (folded) IsEmpty() bool                { return false }
+func (folded) IsTop() bool                  { return false }
+func (f folded) Meet(o StringSet) StringSet { return meet(f, o) }
+func (f folded) Join(o StringSet) StringSet { return join(f, o) }
+func (f folded) String() string             { return "anycase:" + strconv.QuoteToASCII(f.v) }
+
+// foldMatch reports whether candidate, each letter of it that folds beyond
+// ASCII read as any run of characters and every other character compared
+// up to ASCII case, spells value. One row of a table over value's prefixes
+// per character of candidate, as glob matching without backtracking.
+func foldMatch(candidate, value []rune) bool {
+	row := make([]bool, len(value)+1)
+	row[0] = true
+	for _, c := range candidate {
+		next := make([]bool, len(value)+1)
+		if foldsOutsideASCII(c) {
+			reached := false
+			for j := range row {
+				reached = reached || row[j]
+				next[j] = reached
+			}
+		} else {
+			for j := 1; j <= len(value); j++ {
+				next[j] = row[j-1] && asciiLowerRune(c) == value[j-1]
+			}
+		}
+		row = next
+	}
+	return row[len(value)]
+}
+
+// foldsOutsideASCII reports whether r is outside ASCII with case variants
+// of its own, read from the engine's case folding tables, never from the
+// toolchain's, whose Unicode version moves with the compiler.
+func foldsOutsideASCII(r rune) bool { return r >= utf8.RuneSelf && casefold.HasVariants(r) }
+
+// asciiLower is s with its ASCII capitals in lower case and every other
+// byte as it was.
+func asciiLower(s string) string { return strings.Map(asciiLowerRune, s) }
+
+func asciiLowerRune(r rune) rune {
+	if 'A' <= r && r <= 'Z' {
+		return r + ('a' - 'A')
+	}
+	return r
 }
 
 // union is the set of strings in at least one member.
 //
-// Members are exact, glob or inter nodes, never None, Any or Unknown: join
+// Members are exact, glob, value-ignoring-case or inter nodes, never None, Any or Unknown: join
 // folds those away first, so a union node exists only where no single member
 // decides the whole set.
 type union struct {
@@ -159,6 +294,21 @@ func (u union) Contains(v string) bool {
 		}
 	}
 	return false
+}
+
+// decide is Inside when a member is, and otherwise Undecided when a member
+// is.
+func (u union) decide(v string) Membership {
+	out := Outside
+	for _, m := range u.members {
+		switch Decide(m, v) {
+		case Inside:
+			return Inside
+		case Undecided:
+			out = Undecided
+		}
+	}
+	return out
 }
 
 // IsEmpty and IsTop are false. The rules are "empty only when every member is
@@ -175,11 +325,12 @@ func (u union) Join(o StringSet) StringSet { return join(u, o) }
 func (u union) String() string             { return renderMembers(u.members, " | ") }
 
 // inter is the set of strings matching every one of at least two distinct
-// globs. It exists because deciding whether two patterns share a string needs
+// patterns, a pattern being a glob or a value matched ignoring case. It
+// exists because deciding whether two patterns share a string needs
 // automata, which this package does not build: the node keeps every pattern
 // and answers Contains exactly.
 type inter struct {
-	members []glob // sorted by pattern, no duplicates, at least two
+	members []StringSet // globs by pattern, then values ignoring case by value; no duplicates, at least two
 }
 
 func (i inter) Contains(v string) bool {
@@ -191,14 +342,30 @@ func (i inter) Contains(v string) bool {
 	return true
 }
 
+// decide is Outside when a member is, and otherwise Undecided when a
+// member is.
+func (i inter) decide(v string) Membership {
+	out := Inside
+	for _, m := range i.members {
+		switch Decide(m, v) {
+		case Outside:
+			return Outside
+		case Undecided:
+			out = Undecided
+		}
+	}
+	return out
+}
+
 // IsEmpty is false even when the patterns cannot possibly agree, such as "a*"
 // and "b*". Emptiness is undecided here, and undecided must read as "not
 // proven empty": reporting a dangerous policy as admitting nothing is the
 // worst output this program can produce.
 func (inter) IsEmpty() bool { return false }
 
-// IsTop is false: every member rejects the empty string, so the intersection
-// does too.
+// IsTop is false: every member rejects some string, a glob the empty
+// string and a value ignoring case any of another length, so the
+// intersection does too.
 func (inter) IsTop() bool { return false }
 
 func (i inter) Meet(o StringSet) StringSet { return meet(i, o) }
@@ -234,14 +401,32 @@ func meet(a, b StringSet) StringSet {
 	}
 	// Both sides are now unions of terms. Intersection distributes over
 	// union, and each pairwise Meet of terms is either decided outright or
-	// becomes an intersection node.
-	var out StringSet = empty{}
-	for _, s := range terms(a) {
-		for _, t := range terms(b) {
-			out = join(out, meetTerms(s, t))
+	// becomes an intersection node. The pairs are joined once, all
+	// together: joined one at a time, each join sorted the union so far
+	// again, and 264 patterns met with 264 values did not finish in ten
+	// minutes.
+	ta, tb := terms(a), terms(b)
+	pairs := make([]StringSet, 0, len(ta)*len(tb))
+	for _, s := range ta {
+		for _, t := range tb {
+			pairs = append(pairs, meetTerms(s, t))
 		}
 	}
-	return out
+	return joinEvery(pairs)
+}
+
+// Pairs is how many pairs of terms s.Meet(o) meets one by one: the
+// product of the two sets' members, a set that is not a union being one,
+// and none where either set is empty, everything or Unknown, which Meet
+// decides whole. Each pair is a member of the meet that it renders and
+// sorts, and that every reader of the set reads in turn, so it is the
+// measure a caller bounds a meet by before making it, the same for the
+// same sets on every run.
+func Pairs(s, o StringSet) int {
+	if s.IsEmpty() || o.IsEmpty() || s.IsTop() || o.IsTop() {
+		return 0
+	}
+	return len(terms(s)) * len(terms(o))
 }
 
 // meetUnknown is Unknown ∧ x for a non-empty x that is not itself Unknown:
@@ -255,10 +440,10 @@ func meetUnknown(u unknown, x StringSet) StringSet {
 	return x
 }
 
-// meetTerms is Meet between two terms, a term being an exact, a glob or an
-// intersection node. An exact decides the answer outright by membership.
+// meetTerms is Meet between two terms, a term being an exact, a pattern or
+// an intersection node. An exact decides the answer outright by membership.
 // Anything else is the merged list of patterns, because this package does
-// not decide glob ∧ glob.
+// not decide glob ∧ glob, nor whether a glob admits a value in some case.
 func meetTerms(s, t StringSet) StringSet {
 	if e, ok := s.(exact); ok {
 		return meetExact(e, t)
@@ -266,15 +451,87 @@ func meetTerms(s, t StringSet) StringSet {
 	if e, ok := t.(exact); ok {
 		return meetExact(e, s)
 	}
-	return newInter(slices.Concat(globsOf(s), globsOf(t)))
+	return newInter(slices.Concat(patternsOf(s), patternsOf(t)))
 }
 
+// meetExact is {e} when o holds e, nothing when it does not, and Unknown
+// when which is not decided: {e} would claim o admits e, nothing that it
+// refuses it, and either is a proven answer resting on a guess. A set this
+// package built leaves it undecided only where it rests on a folding AWS
+// does not document; a set built elsewhere, only because its Contains may
+// be an upper bound, which is no dialect's folding.
 func meetExact(e exact, o StringSet) StringSet {
-	if o.Contains(e.v) {
+	switch Decide(o, e.v) {
+	case Inside:
 		return e
+	case Outside:
+		return empty{}
 	}
-	return empty{}
+	if _, built := o.(decider); built {
+		return Unknown("whether " + e.String() + " is among " + o.String() + " " + undocumentedFold + ", so the claim is either that value or nothing")
+	}
+	return Unknown("whether " + e.String() + " is among " + o.String() + " is not known: that set says it may hold the value and never proves it does, so the claim is either that value or nothing")
 }
+
+// Within reports whether s.Meet(o) renders as s: whether Meet proves every
+// value of s a value of o, as it does for a value by membership and for a
+// pattern only against the same pattern. It never builds the meet, whose
+// members, one for each pair of the two sets' members, take work as the
+// square of their count to join: each pair is met alone, a value of s
+// against the values of o by looking it up, and the answer is no at the
+// first pair whose meet is not a member of s, nor a value a pattern of s
+// holds, nor nothing.
+func Within(s, o StringSet) bool {
+	if s.IsEmpty() || o.IsEmpty() || s.IsTop() || o.IsTop() {
+		return s.Meet(o).String() == s.String()
+	}
+	members := terms(s)
+	made := make(map[string]bool, len(members))
+	for _, m := range members {
+		made[m.String()] = false
+	}
+	values := map[string]bool{}
+	for _, u := range terms(o) {
+		if e, ok := u.(exact); ok {
+			values[e.v] = true
+		}
+	}
+	for _, m := range members {
+		e, isValue := m.(exact)
+		if isValue && values[e.v] {
+			made[m.String()] = true
+		}
+		for _, u := range terms(o) {
+			if _, ok := u.(exact); ok && isValue {
+				continue
+			}
+			switch p := meetTerms(m, u).(type) {
+			case empty:
+			case unknown:
+				return false
+			case exact:
+				if _, ok := made[p.String()]; ok {
+					made[p.String()] = true
+				}
+			default:
+				if _, ok := made[p.String()]; !ok {
+					return false
+				}
+				made[p.String()] = true
+			}
+		}
+	}
+	for _, m := range members {
+		if !made[m.String()] {
+			return false
+		}
+	}
+	return true
+}
+
+// undocumentedFold is what the reason of an Unknown meetExact makes says,
+// and so every caveat that records one: RestsOnFolding reads it.
+const undocumentedFold = "rests on how AWS folds a letter outside ASCII with case variants of its own, which no AWS page documents"
 
 // terms flattens a union into its members; anything else is a single term.
 func terms(s StringSet) []StringSet {
@@ -284,26 +541,46 @@ func terms(s StringSet) []StringSet {
 	return []StringSet{s}
 }
 
-// globsOf flattens an intersection into its patterns; a glob is a single
-// pattern. Callers guarantee no other kind reaches here, and a violation of
-// that guarantee must fail loudly rather than produce a wrong set.
-func globsOf(s StringSet) []glob {
-	if i, ok := s.(inter); ok {
-		return i.members
+// patternsOf flattens an intersection into its patterns; a glob or a value
+// ignoring case is a single pattern. Callers guarantee no other kind
+// reaches here, and a violation of that guarantee must fail loudly rather
+// than produce a wrong set.
+func patternsOf(s StringSet) []StringSet {
+	switch n := s.(type) {
+	case inter:
+		return n.members
+	case glob, folded:
+		return []StringSet{n}
 	}
-	return []glob{s.(glob)}
+	panic("eval: " + s.String() + " is not a pattern")
 }
 
 // newInter normalises a fresh list of patterns: sorted for a stable
-// rendering, deduplicated so that p ∧ p is p, and collapsed to the bare glob
-// when only one remains.
-func newInter(globs []glob) StringSet {
-	slices.SortFunc(globs, func(a, b glob) int { return strings.Compare(a.pattern, b.pattern) })
-	globs = slices.CompactFunc(globs, func(a, b glob) bool { return a.pattern == b.pattern })
-	if len(globs) == 1 {
-		return globs[0]
+// rendering, deduplicated so that p ∧ p is p, and collapsed to the bare
+// pattern when only one remains.
+func newInter(patterns []StringSet) StringSet {
+	Sort(patterns, comparePatterns)
+	patterns = slices.CompactFunc(patterns, func(a, b StringSet) bool { return comparePatterns(a, b) == 0 })
+	if len(patterns) == 1 {
+		return patterns[0]
 	}
-	return inter{members: globs}
+	return inter{members: patterns}
+}
+
+// comparePatterns orders globs by pattern before values ignoring case by
+// value.
+func comparePatterns(a, b StringSet) int {
+	ga, aGlob := a.(glob)
+	gb, bGlob := b.(glob)
+	switch {
+	case aGlob && bGlob:
+		return strings.Compare(ga.pattern, gb.pattern)
+	case aGlob:
+		return -1
+	case bGlob:
+		return 1
+	}
+	return strings.Compare(a.(folded).v, b.(folded).v)
 }
 
 // join implements Join for every node.
@@ -334,14 +611,62 @@ func join(a, b StringSet) StringSet {
 	return newUnion(slices.Concat(terms(a), terms(b)))
 }
 
+// joinEvery is the join of the pairs meet makes, each the meet of two
+// terms, normalised once, by join's rules: an Unknown absorbs everything
+// and carries every reason, None contributes nothing, and the members of
+// whatever remains form one union. No pair is Any: meet returns before it
+// pairs when either side is top, and a union never holds a top set, so
+// each pair is a meet of two sets neither of which is top, which is a
+// value, a pattern, an intersection of patterns, None or Unknown. So it is
+// what joining the pairs one at a time from None gives, without
+// normalising the union so far at every step.
+func joinEvery(sets []StringSet) StringSet {
+	var reasons []string
+	unknowns := false
+	var members []StringSet
+	for _, s := range sets {
+		switch {
+		case IsUnknown(s):
+			unknowns = true
+			reasons = append(reasons, s.(unknown).reasons...)
+		case !s.IsEmpty():
+			members = append(members, terms(s)...)
+		}
+	}
+	switch {
+	case unknowns:
+		SortOrdered(reasons)
+		return unknown{reasons: slices.Compact(reasons)}
+	case len(members) == 0:
+		return empty{}
+	}
+	return newUnion(members)
+}
+
 // newUnion normalises a fresh list of terms. Duplicates are dropped; an exact
-// that another term already contains is dropped, which is the rule that
+// that another term certainly contains is dropped, which is the rule that
 // Exact(a) ∨ Glob(q) is Glob(q) when q matches a; the rest are sorted by
 // rendering so that the same set built in any order prints identically; and
-// a single survivor is returned bare.
+// a single survivor is returned bare. Each term is rendered once, before
+// the sort: rendering both terms of every comparison cost more than the
+// sort.
 func newUnion(members []StringSet) StringSet {
-	slices.SortFunc(members, func(a, b StringSet) int { return strings.Compare(a.String(), b.String()) })
-	members = slices.CompactFunc(members, func(a, b StringSet) bool { return a.String() == b.String() })
+	keys := make([]string, len(members))
+	for i, m := range members {
+		keys[i] = m.String()
+	}
+	sortStable(len(members), func(i, j int) bool { return keys[i] < keys[j] }, func(i, j int) {
+		keys[i], keys[j] = keys[j], keys[i]
+		members[i], members[j] = members[j], members[i]
+	})
+	distinct := 0
+	for i, m := range members {
+		if i == 0 || keys[i] != keys[i-1] {
+			members[distinct] = m
+			distinct++
+		}
+	}
+	members = members[:distinct]
 	kept := make([]StringSet, 0, len(members))
 	for i, m := range members {
 		if e, ok := m.(exact); ok && containedByOther(e.v, members, i) {
@@ -355,10 +680,12 @@ func newUnion(members []StringSet) StringSet {
 	return union{members: kept}
 }
 
-// containedByOther reports whether a member other than members[skip] contains v.
+// containedByOther reports whether a member other than members[skip]
+// certainly contains v: dropping an exact another member holds only on a
+// folding AWS does not document would leave a member that is a guess.
 func containedByOther(v string, members []StringSet, skip int) bool {
 	for j, m := range members {
-		if j != skip && m.Contains(v) {
+		if j != skip && Decide(m, v) == Inside {
 			return true
 		}
 	}

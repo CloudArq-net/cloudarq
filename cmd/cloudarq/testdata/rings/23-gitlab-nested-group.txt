@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 481 bytes · 21 lines · 1 statement
 sha256 d8efbbe8862f74ed1879435d4bfa5125fd5f747adeea83b7c099bafde33f1218
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone                unknown  grant 1  Anyone could assume this role: nothing read shows GitLab.com requires an account.
   Anyone on a platform  exact             No grant is placed at a whole platform.

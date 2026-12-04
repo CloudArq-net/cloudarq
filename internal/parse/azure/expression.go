@@ -7,13 +7,14 @@ import (
 	"strings"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
 // The flexible federated identity credential expression language, as
 // Microsoft documents it at
 // https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-flexible-federated-identity-credentials
-// (ms.date 2026-08-14, preview): an expression is clauses joined by " and ",
+// (ms.date 2026-09-18, preview): an expression is clauses joined by " and ",
 // a clause is claims['<name>'], one space, an operator, one space, and a
 // comparand in single quotes; the operators are eq and matches, and matches
 // takes * for any run of characters and ? for exactly one. The page says
@@ -134,9 +135,15 @@ type operatorsByClaim map[trust.ClaimKey][]string
 // language is what Microsoft documents of the expression language for one
 // issuer: the claims an expression may name with the operators each takes,
 // and the claims it must name, as groups of which one member must appear.
+// mutable is a group required only of an expression whose subject may be
+// mutable, which every one is unless its clause on sub admits nothing but
+// subjects that begin with immutable; it is nil for an issuer whose rule
+// does not depend on the subject.
 type language struct {
 	operators operatorsByClaim
 	required  [][]trust.ClaimKey
+	mutable   []trust.ClaimKey
+	immutable string
 }
 
 var (
@@ -151,17 +158,44 @@ var (
 		},
 		required: [][]trust.ClaimKey{{"sub"}, {"repository_id", "repository_owner_id"}},
 	}
+	// gitlabLanguage holds the rules of two of Microsoft's pages, which do
+	// not agree, and an expression is read as written only when it meets
+	// both: which one Entra enforces is not stated, and requiring both is
+	// never narrower than requiring either. The page cited above says "When
+	// you use mutable subjects with GitLab, your flexible federated identity
+	// credential expression must match the sub and project_id claims".
+	// https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-federated-credential-mutable-subjects
+	// (ms.date 2026-07-28) says it "must match the sub claim and one or more
+	// of" project_id, namespace_id and user_id, "regardless of whether sub
+	// starts with project_path or project_id", and it is where Microsoft
+	// says which subject is not mutable: GitLab "lets a project present a
+	// subject that leads with the immutable project_id instead of
+	// project_path". So a clause on sub that admits only subjects beginning
+	// "project_id:" waives the first rule, and anything else leaves it in
+	// force: a pattern that could match either form, an Unknown, no clause
+	// at all, or GitLab's job_project_id and source_project_id forms, which
+	// GitLab documents (https://docs.gitlab.com/api/projects/,
+	// ci_id_token_sub_claim_components) and Microsoft does not mention.
+	// namespace_id and user_id meet the second rule but are not in the first
+	// page's list of claims and operators, so a clause on either is Unknown.
+	gitlabLanguage = language{
+		operators: operatorsByClaim{"sub": eqAndMatches, "project_id": eqOnly},
+		required:  [][]trust.ClaimKey{{"sub"}, {"project_id", "namespace_id", "user_id"}},
+		mutable:   []trust.ClaimKey{"project_id"},
+		immutable: "project_id:",
+	}
 	subOnly = language{operators: operatorsByClaim{"sub": eqAndMatches}}
 )
 
 // documentedLanguage is the "Issuer URLs, supported claims, and operators
-// by platform" section of the page cited above, as of 2026-08-14: GitHub
+// by platform" section of the page cited above, as of 2026-09-18: GitHub
 // with sub, job_workflow_ref, repository_id and repository_owner_id, of
 // which "a flexible federated identity credential must match the sub claim
-// and one or both of" repository_id and repository_owner_id; GitLab and
-// Terraform Cloud with sub alone and nothing said about what must appear.
-// It is Microsoft's knowledge about Entra, not the issuer's about its
-// tokens, which is why it sits here and not in the census. An issuer
+// and one or both of" repository_id and repository_owner_id; GitLab with
+// sub, and project_id under eq alone, under the rules gitlabLanguage
+// states; Terraform Cloud with sub alone and nothing said about what must
+// appear. It is Microsoft's knowledge about Entra, not the issuer's about
+// its tokens, which is why it sits here and not in the census. An issuer
 // outside the section has no documented behaviour at all, and the second
 // result says so.
 func documentedLanguage(issuer trust.IssuerRef) (language, bool) {
@@ -171,19 +205,33 @@ func documentedLanguage(issuer trust.IssuerRef) (language, bool) {
 	case issuer == "https://app.terraform.io", issuer == "https://app.eu.terraform.io":
 		return subOnly, true
 	case isGitLabIssuer(issuer):
-		return subOnly, true
+		return gitlabLanguage, true
 	}
 	return language{}, false
 }
 
+// ruleNaming returns the required group that names a claim, nil when no
+// rule does.
+func (l language) ruleNaming(claim trust.ClaimKey) []trust.ClaimKey {
+	for _, group := range l.required {
+		if slices.Contains(group, claim) {
+			return group
+		}
+	}
+	return nil
+}
+
 // spellClaims renders a group of claims for a sentence: "repository_id or
-// repository_owner_id".
+// repository_owner_id", "project_id, namespace_id or user_id".
 func spellClaims(claims []trust.ClaimKey) string {
 	names := make([]string, len(claims))
 	for i, c := range claims {
 		names[i] = string(c)
 	}
-	return strings.Join(names, " or ")
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 // isGitLabIssuer matches the forms the page lists: https://gitlab.com, and
@@ -211,7 +259,11 @@ func isGitLabIssuer(issuer trust.IssuerRef) bool {
 // because a piece is outside the grammar or because it lacks a clause
 // Microsoft says it must have, leaves sub Unknown and nothing else, since
 // what was not understood may have governed every clause, and every
-// documented expression must match sub.
+// documented expression must match sub. A clause counts as documented only
+// when its name is spelled exactly as the issuer's list spells it; any other
+// name leaves its own claim Unknown, a fold's being the documented claim it
+// folds to, while the clauses beside it hold, and it meets none of the
+// issuer's rules.
 func (r *reading) evaluate(expression string, issuer trust.IssuerRef) eval.Term {
 	if strings.Count(expression, "'")%2 == 1 {
 		return r.unbalanced()
@@ -235,15 +287,26 @@ func (r *reading) evaluate(expression string, issuer trust.IssuerRef) eval.Term 
 	}
 	lang, documented := documentedLanguage(issuer)
 	keys := make([]trust.ClaimKey, len(clauses))
+	folded := make([]bool, len(clauses))
+	var counted []trust.ClaimKey
 	count := map[trust.ClaimKey]int{}
 	for i, c := range clauses {
-		keys[i] = r.claimKey(c.name, lang)
+		keys[i], folded[i] = r.claimKey(c.name)
+		if !folded[i] {
+			counted = append(counted, keys[i])
+		}
 		count[keys[i]]++
 	}
 	term := eval.Term{}
 	for i, c := range clauses {
 		key := keys[i]
-		set := r.constraint(c, key, lang, documented, issuer)
+		// A folded clause is caveated once, by claimKey's sentence: the
+		// claim it folds to is not what was written, so nothing constraint
+		// would say of that claim is about this clause.
+		set := eval.Unknown("claim name case")
+		if !folded[i] {
+			set = r.constraint(c, key, lang, documented, issuer)
+		}
 		if count[key] > 1 {
 			if _, seen := term[key]; !seen {
 				r.doubt(trust.Anomaly{
@@ -258,7 +321,7 @@ func (r *reading) evaluate(expression string, issuer trust.IssuerRef) eval.Term 
 		}
 		term[key] = set
 	}
-	return r.required(term, keys, lang, issuer)
+	return r.required(term, counted, lang, issuer)
 }
 
 // required applies what Microsoft says an expression for the issuer must
@@ -266,12 +329,19 @@ func (r *reading) evaluate(expression string, issuer trust.IssuerRef) eval.Term 
 // language: whether Entra refuses it, applies it as written or applies
 // nothing of it is not stated, and only the last reading is wider than the
 // clauses say, so nothing they say survives and sub carries the Unknown.
-// The facts recorded about the clauses stand, so that a reader sees why a
-// claim that looks present is not the one required.
+// Only clauses whose names are spelled as documented are counted, so a
+// fold meets no rule. The facts recorded about the clauses stand, so that a
+// reader sees why a claim that looks present is not the one required. A rule that holds only
+// for a mutable subject holds unless the term's own set for sub shows the
+// subject is not: deciding it from the clause's text rather than from the
+// set would let a repeated or unreadable clause on sub waive it.
 func (r *reading) required(term eval.Term, keys []trust.ClaimKey, lang language, issuer trust.IssuerRef) eval.Term {
+	names := func(group []trust.ClaimKey) bool {
+		return slices.ContainsFunc(group, func(k trust.ClaimKey) bool { return slices.Contains(keys, k) })
+	}
 	missing := false
 	for _, group := range lang.required {
-		if slices.ContainsFunc(group, func(k trust.ClaimKey) bool { return slices.Contains(keys, k) }) {
+		if names(group) {
 			continue
 		}
 		which := "it"
@@ -287,10 +357,37 @@ func (r *reading) required(term eval.Term, keys []trust.ClaimKey, lang language,
 		})
 		missing = true
 	}
+	if lang.mutable != nil && !names(lang.mutable) && !confinedTo(term["sub"], lang.immutable) {
+		r.doubt(trust.Anomaly{
+			Kind:      trust.Unmodelled,
+			Claim:     "sub",
+			Construct: "missing required claim",
+			Message:   "the expression names no clause on " + spellClaims(lang.mutable) + " and does not confine sub to subjects that begin with " + quote(lang.immutable) + "; Microsoft says a flexible federated identity credential for issuer " + quote(string(issuer)) + " must match " + spellClaims(lang.mutable) + " when the subject is mutable, and the one subject it calls immutable for that issuer begins with " + quote(lang.immutable) + ", so whether Entra accepts or evaluates this expression is not documented",
+			Source:    expressionSource,
+		})
+		missing = true
+	}
 	if !missing {
 		return term
 	}
 	return eval.Term{"sub": eval.Unknown("required claim missing")}
+}
+
+// confinedTo reports whether every value a set admits begins with prefix:
+// an exact value that does, or a pattern whose literal run does, which
+// eval.LiteralPrefix reads so that a "?" inside the prefix is never taken
+// for the character it stands in for. Every other set admits a value that
+// does not: Unknown, every string, and the nil of a claim no clause names,
+// which eval.ShapeOf reads as Unknown.
+func confinedTo(set eval.StringSet, prefix string) bool {
+	shape := eval.ShapeOf(set)
+	switch shape.Kind {
+	case eval.ShapeExact:
+		return strings.HasPrefix(shape.Text, prefix)
+	case eval.ShapeGlob:
+		return strings.HasPrefix(eval.LiteralPrefix(shape.Text), prefix)
+	}
+	return false
 }
 
 // unbalanced is the widening for an expression with an odd number of
@@ -361,38 +458,52 @@ func (r *reading) unparseable(expression string, broken []string) eval.Term {
 
 // credentialClaims are the two claims every credential constrains whatever
 // its issuer: the subject an expression must match and the audience the
-// document sets. A name that differs from one of them only in case folds to
-// it even under an issuer whose claims Microsoft does not list, so that the
-// doubt lands on the claim a reader asks about rather than on a spelling no
-// token carries.
+// document sets.
 var credentialClaims = []trust.ClaimKey{"aud", "sub"}
 
-// claimKey is the key a clause constrains. A name that matches a documented
-// claim only in ASCII case is read as that claim: if Entra folds case the
-// reading is exact, and if it does not the clause names a claim no token
-// carries and Entra admits nothing, so the folded reading is never narrower
-// than Entra. The doubt is recorded either way, because which of the two it
-// is cannot be known from the document. The fold is ASCII alone: a name
-// from another script that Unicode folding would equate with a documented
-// one, a long s for an s, is a claim no token carries, not a hand's slip.
-func (r *reading) claimKey(name string, lang language) trust.ClaimKey {
-	key := trust.ClaimKey(name)
-	if _, listed := lang.operators[key]; listed || slices.Contains(credentialClaims, key) {
-		return key
+// documentedClaims is every claim name Microsoft documents for an
+// expression under any issuer, the names its rules require included, with
+// the two every credential constrains: the names a fold may land on.
+var documentedClaims = func() []trust.ClaimKey {
+	names := slices.Clone(credentialClaims)
+	for _, lang := range []language{githubLanguage, gitlabLanguage, subOnly} {
+		names = slices.AppendSeq(names, maps.Keys(lang.operators))
+		for _, group := range lang.required {
+			names = append(names, group...)
+		}
 	}
-	for _, documented := range slices.Concat(slices.Sorted(maps.Keys(lang.operators)), credentialClaims) {
-		if equalFoldASCII(string(documented), name) {
+	slices.Sort(names)
+	return slices.Compact(names)
+}()
+
+// claimKey is the key a clause constrains, and whether its name was
+// folded. A name spelled as no documented claim is, but which case folding
+// makes one, in ASCII case or through a letter such as a long s that
+// Unicode folds into ASCII, is keyed as that claim, so that the facts about
+// the clause name the claim a reader asks about. Microsoft does not say
+// whether claim names are case-sensitive, so Entra may refuse the
+// expression, apply the clause as written, read it as that claim or drop
+// the clause alone; evaluate leaves that claim Unknown and counts the
+// clause toward no rule. The folding is casefold's, never the toolchain's.
+func (r *reading) claimKey(name string) (trust.ClaimKey, bool) {
+	key := trust.ClaimKey(name)
+	if slices.Contains(documentedClaims, key) {
+		return key, false
+	}
+	wide := casefold.Wide(name)
+	for _, documented := range documentedClaims {
+		if casefold.Wide(string(documented)) == wide {
 			r.doubt(trust.Anomaly{
 				Kind:      ClaimFolded,
 				Claim:     documented,
 				Construct: claimLookup(name),
-				Message:   claimLookup(name) + " is read as " + claimLookup(string(documented)) + "; Microsoft does not say whether claim names are case-sensitive",
+				Message:   claimLookup(name) + " differs from " + claimLookup(string(documented)) + " only in case; Microsoft does not say whether claim names are case-sensitive, so whether Entra refuses the expression, applies the clause as written, reads it as " + claimLookup(string(documented)) + " or drops that clause alone is not documented, and " + string(documented) + " is not read",
 				Source:    expressionSource,
 			})
-			return documented
+			return documented, true
 		}
 	}
-	return key
+	return key, false
 }
 
 // equalFoldASCII reports whether two names differ at most in the case of
@@ -407,6 +518,15 @@ func equalFoldASCII(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// lowered is s with its ASCII letters in lower case.
+func lowered(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		b[i] = lowerASCII(c)
+	}
+	return string(b)
 }
 
 func lowerASCII(c byte) byte {
@@ -431,6 +551,7 @@ func (r *reading) constraint(c clause, key trust.ClaimKey, lang language, docume
 		return eval.Unknown(reason)
 	}
 	operators, listed := lang.operators[key]
+	rule := lang.ruleNaming(key)
 	switch {
 	case !documented && issuer == "":
 		return widen("undocumented issuer", quote(string(issuer)), "Microsoft documents claim expressions for GitHub, GitLab and Terraform Cloud issuers; whether Entra evaluates "+quote(c.text)+" without an issuer is not documented")
@@ -440,8 +561,10 @@ func (r *reading) constraint(c clause, key trust.ClaimKey, lang language, docume
 		return widen("escaped quote", "escaped quote", "the comparand of "+quote(c.text)+" holds a doubled single quote; Microsoft says single quotes are escape characters and does not say what a doubled quote means")
 	case c.comparand == "":
 		return widen("empty comparand", "empty comparand", quote(c.text)+" compares against the empty string; Microsoft does not say whether Entra accepts an empty comparand")
+	case !listed && rule != nil:
+		return widen("undocumented claim", claimLookup(string(key)), "Microsoft says an expression for issuer "+quote(string(issuer))+" must match one of "+spellClaims(rule)+", but does not list "+claimLookup(string(key))+" among the claims and operators it supports for that issuer, so whether Entra refuses the expression, applies "+quote(c.text)+" as written or drops that clause alone is not documented, and "+unread(key)+" is not read")
 	case !listed:
-		return widen("undocumented claim", claimLookup(string(key)), "Microsoft does not list "+claimLookup(string(key))+" for issuer "+quote(string(issuer))+", so whether Entra evaluates "+quote(c.text)+" is not documented")
+		return widen("undocumented claim", claimLookup(string(key)), "Microsoft does not list "+claimLookup(string(key))+" for issuer "+quote(string(issuer))+", so whether Entra refuses the expression, applies "+quote(c.text)+" as written or drops that clause alone is not documented, and "+unread(key)+" is not read")
 	case !slices.Contains(operators, c.operator):
 		return widen("undocumented operator", truncated(c.operator), "Microsoft lists "+quoteEach(operators)+" for "+claimLookup(string(key))+" under issuer "+quote(string(issuer))+", not "+quote(c.operator)+", so whether Entra evaluates "+quote(c.text)+" is not documented")
 	case c.operator == "eq":
@@ -458,6 +581,22 @@ func (r *reading) constraint(c clause, key trust.ClaimKey, lang language, docume
 		})
 	}
 	return set
+}
+
+// unread names the claim a sentence says is not read: as written when it
+// is short printable ASCII, and otherwise as "that claim", since the
+// sentence has already quoted its lookup, clipped and escaped, and a second
+// copy would double a sentence an attacker can make long.
+func unread(key trust.ClaimKey) string {
+	if len(key) > 64 {
+		return "that claim"
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x20 || key[i] > 0x7e {
+			return "that claim"
+		}
+	}
+	return string(key)
 }
 
 // quoteEach renders a list of operators for a sentence: "eq" and "matches".

@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 414 bytes · 18 lines · 1 statement
 sha256 75d81b90ed5d19394bb1b01ac64462a5b80ff0b376e80d9aa14031472cb06ce8
 
-Anyone on Spacelift could assume this role.
+Not ruled out: anyone on Spacelift.
 
   Anyone               exact             No grant is placed with people who have no account anywhere.
   Anyone on Spacelift  unknown  grant 1  Anyone on Spacelift could assume this role; who can join its tenant is not established.

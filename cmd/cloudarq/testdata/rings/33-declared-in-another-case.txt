@@ -3,19 +3,20 @@ sha256 37c6d52ed599c90229fd8aaabbf38ffb44c5bb73ec196a24cb230a79d011ed37
 
 Anyone on GitHub can assume this role.
 
-  Anyone            exact           No grant is placed with people who have no account anywhere.
-  Anyone on GitHub  exact  grant 2  Anyone on GitHub can assume this role; no condition confines its tokens to one owner.
-  A named outsider  exact  grant 1  github:acme can assume this role and is not declared as yours.
-  Your pipelines    exact           No grant is confined to owners declared as yours.
-  Your people       exact           No grant trusts a SAML provider declared as yours.
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  exact    grant 2  Anyone on GitHub can assume this role; no condition confines its tokens to one owner.
+  A named outsider  unknown  grant 1  github:acme could assume this role and is not declared as yours.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
 
+github:acme: its name may pass to another owner.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 owners declared  github:Acme
-owner unmatched  github:Acme · no grant that admits is pinned to it; names compare exactly, and one is pinned to github:acme
+owner unmatched  github:Acme · no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known
 
 web-identity/owner-left-open · Anyone on GitHub can assume this role; no condition confines its tokens to one owner.
 
-grant 1 of 2 · statement[0] "DeployFromMain" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+grant 1 of 2 · statement[0] "DeployFromMain" · Allow · https://token.actions.githubusercontent.com · outsider · unknown
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub is repo:acme/infra:ref:refs/heads/main.
 Who holds those identities now is not computed here: no network request is made.
 

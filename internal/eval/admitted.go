@@ -53,29 +53,39 @@ func Everything() AdmittedSet { return AdmittedSet{terms: []Term{{}}} }
 func Nothing() AdmittedSet { return AdmittedSet{} }
 
 // Meet is conjunction: the cross product of the two term lists, each pair
-// merged claim by claim.
+// merged claim by claim. A claim two constraints meet on in Unknown, where
+// neither was, carries a caveat saying why.
 func (a AdmittedSet) Meet(b AdmittedSet) AdmittedSet {
 	product := make([]Term, 0, len(a.terms)*len(b.terms))
+	caveats := slices.Concat(a.caveats, b.caveats)
 	for _, x := range a.terms {
 		for _, y := range b.terms {
-			product = append(product, conjoin(x, y))
+			term, fresh := conjoin(x, y)
+			product = append(product, term)
+			caveats = append(caveats, fresh...)
 		}
 	}
-	return normalise(product, slices.Concat(a.caveats, b.caveats), "Meet")
+	return normalise(product, caveats, "Meet")
 }
 
 // conjoin merges two conjunctions: a claim in both is the Meet of its two
-// constraints, a claim in one carries over unchanged.
-func conjoin(x, y Term) Term {
+// constraints, a claim in one carries over unchanged. It returns a caveat
+// for each claim whose Meet is an Unknown neither constraint was.
+func conjoin(x, y Term) (Term, []Caveat) {
 	merged := maps.Clone(x)
+	var fresh []Caveat
 	for k, s := range y {
-		if existing, ok := merged[k]; ok {
-			merged[k] = existing.Meet(s)
-		} else {
+		existing, ok := merged[k]
+		if !ok {
 			merged[k] = s
+			continue
+		}
+		merged[k] = existing.Meet(s)
+		if IsUnknown(merged[k]) && !IsUnknown(existing) && !IsUnknown(s) {
+			fresh = append(fresh, Caveat{Claim: k, Reason: Reason(merged[k]), Source: "Meet"})
 		}
 	}
-	return merged
+	return merged, fresh
 }
 
 // Join is disjunction: the concatenation of both term lists.
@@ -117,7 +127,7 @@ func normalise(terms []Term, caveats []Caveat, op string) AdmittedSet {
 			return AdmittedSet{terms: []Term{{}}, caveats: normaliseCaveats(append(caveats, overflow(op)))}
 		}
 	}
-	slices.SortFunc(kept, func(x, y renderedTerm) int { return strings.Compare(x.text, y.text) })
+	Sort(kept, func(x, y renderedTerm) int { return strings.Compare(x.text, y.text) })
 	out := make([]Term, len(kept))
 	for i, r := range kept {
 		out[i] = r.term
@@ -174,6 +184,44 @@ func (a AdmittedSet) Admits(token map[ClaimKey]string) bool {
 	return false
 }
 
+// Decide is whether a token satisfies at least one Term: Inside where one
+// Term holds each of its claims certainly, Outside where every Term
+// certainly refuses one, and Undecided otherwise, where the answer rests
+// on how AWS folds a letter outside ASCII with case variants of its own.
+// A claim missing from the token is held only by a constraint that is top,
+// as Admits reads it, and Admits is true exactly where Decide is not
+// Outside.
+func (a AdmittedSet) Decide(token map[ClaimKey]string) Membership {
+	out := Outside
+	for _, term := range a.terms {
+		switch decideTerm(term, token) {
+		case Inside:
+			return Inside
+		case Undecided:
+			out = Undecided
+		}
+	}
+	return out
+}
+
+// decideTerm is whether a token satisfies every claim of one Term.
+func decideTerm(term Term, token map[ClaimKey]string) Membership {
+	out := Inside
+	for k, s := range term {
+		m := certainly(s.IsTop())
+		if v, present := token[k]; present {
+			m = Decide(s, v)
+		}
+		switch m {
+		case Outside:
+			return Outside
+		case Undecided:
+			out = Undecided
+		}
+	}
+	return out
+}
+
 // Excludes explains a rejection. It returns the claim whose constraint kept the
 // token out, and that constraint. ok is false when the token IS admitted.
 //
@@ -215,7 +263,7 @@ func failures(term Term, token map[ClaimKey]string) []ClaimKey {
 		}
 		failed = append(failed, k)
 	}
-	slices.Sort(failed)
+	SortOrdered(failed)
 	return failed
 }
 
@@ -254,7 +302,7 @@ func (a AdmittedSet) String() string {
 // renderTerm sorts the claims by key: a Term is a map, and a rendering that
 // followed map order would differ between runs.
 func renderTerm(t Term) string {
-	keys := slices.Sorted(maps.Keys(t))
+	keys := Sorted(maps.Keys(t))
 	parts := make([]string, len(keys))
 	for i, k := range keys {
 		parts[i] = string(k) + "=" + t[k].String()

@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 419 bytes · 18 lines · 1 statement
 sha256 88b36753cf66e45ebab7689217e873a75c1373067b86373008e7f7ad64edc412
 
-Anyone on Google could assume this role.
+Not ruled out: anyone on Google.
 
   Anyone            exact             No grant is placed with people who have no account anywhere.
   Anyone on Google  unknown  grant 1  Anyone on Google could assume this role; which claims name an owner is not recorded.

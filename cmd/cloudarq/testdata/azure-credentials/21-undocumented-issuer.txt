@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 441 bytes · 14 lines · 1 credential
+sha256 db7c73fd5cb8d70add00fc2fc0170c76aa89306561c172fd1a65ad5717f7d3ea
+
+Anyone on Google could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on Google  unknown  grant 1  Anyone on Google could sign in as this workload identity through these credentials; which claims name an owner is not recorded.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "gcp-flexible" · Allow · https://accounts.google.com · platform · unknown
+This workload identity admits any token from accounts.google.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("undocumented issuer")      not evaluated · note 1 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  Microsoft documents claim expressions for GitHub, GitLab and Terraform Cloud issuers; whether Entra evaluates "claims['sub'] eq '112633961854638529490'" for issuer "https://accounts.google.com" is not documented
+     caveat · sub · claimsMatchingExpression.value
+  2  same as note 1
+     anomaly · unmodelled-construct · sub · "https://accounts.google.com" · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://accounts.google.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "gcp-flexible" · offset 0 · 440 bytes · lines 1-14 · issuer at line 4 issuer · sha256 08ae23a445cdc17119fb59aec985fb1b81d6e9b7daba6c34095663e01598b986

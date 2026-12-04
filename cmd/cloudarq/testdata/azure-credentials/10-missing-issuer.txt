@@ -1,0 +1,27 @@
+read as entra federated identity credentials · 264 bytes · 9 lines · 1 credential
+sha256 bee760333565bf82bf3a6d64f1f7bff348a7b08ab100fa01b446a1fb5d649d39
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: a credential's issuer was not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-no-issuer" · Allow · anyone · unknown
+This workload identity admits any token whose aud is api://AzureADTokenExchange and whose sub is repo:acme/infra:ref:refs/heads/main, from an issuer that was not read.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 5 audiences
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 4 subject
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+notes
+  1  no issuer is set; Microsoft requires one, so which identity provider this credential trusts is not stated
+     anomaly · missing-issuer · issuer · issuer
+
+credential[0] "github-infra-main-no-issuer" · offset 0 · 263 bytes · lines 1-9 · sha256 02695411896f10be66c58fc98a26a74618716cf3df8063d7724ae31862c99d74

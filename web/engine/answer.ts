@@ -289,6 +289,15 @@ export interface Answer {
 	stopped?: boolean;
 	document?: DocumentReport;
 	grants: Grant[];
+	/** What the answer remarks of the recyclable owners of a platform the
+	 *  rings' populations are pinned to: one sentence for each owner, once,
+	 *  in the order of the rows and then of their owners, as "github:acme:
+	 *  its name may pass to another owner." for an owner named by a name,
+	 *  and "Enterprise 123: nothing read says its id stays with one
+	 *  owner." for one named by an id. An AWS account, a SAML provider and
+	 *  a per-tenant issuer's tenant take none. Absent where there is
+	 *  nothing to remark. */
+	remarks?: string[];
 }
 
 /** The token as the engine read it. */

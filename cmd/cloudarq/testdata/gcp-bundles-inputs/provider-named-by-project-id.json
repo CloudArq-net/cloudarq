@@ -1,0 +1,114 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "gcp",
+  "project": {
+    "status": "read",
+    "id": "acme-prod",
+    "number": "123456789012",
+    "parent": "organizations/111111111111"
+  },
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "ancestors": {
+    "status": "read",
+    "items": [
+      {
+        "name": "organizations/111111111111",
+        "parent": "",
+        "policy": {
+          "status": "read",
+          "policy": {
+            "version": 1,
+            "bindings": []
+          }
+        }
+      }
+    ]
+  },
+  "policy": {
+    "status": "read",
+    "policy": {
+      "version": 1,
+      "bindings": []
+    }
+  },
+  "pools": {
+    "status": "read",
+    "items": [
+      {
+        "name": "projects/acme-prod/locations/global/workloadIdentityPools/github",
+        "state": "ACTIVE",
+        "mode": "FEDERATION_ONLY",
+        "providers": {
+          "status": "read",
+          "items": [
+            {
+              "name": "projects/acme-prod/locations/global/workloadIdentityPools/github/providers/actions",
+              "displayName": "GitHub",
+              "state": "ACTIVE",
+              "attributeMapping": {
+                "google.subject": "assertion.sub",
+                "attribute.repository": "assertion.repository",
+                "attribute.repository_owner": "assertion.repository_owner"
+              },
+              "attributeCondition": "assertion.repository_owner_id == '123456'",
+              "oidc": {
+                "issuerUri": "https://token.actions.githubusercontent.com"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "serviceAccounts": {
+    "status": "read",
+    "items": [
+      {
+        "name": "projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com",
+        "email": "deploy@acme-prod.iam.gserviceaccount.com",
+        "uniqueId": "110000000000000000001",
+        "disabled": false,
+        "displayName": "deploy",
+        "policy": {
+          "status": "read",
+          "policy": {
+            "version": 1,
+            "bindings": [
+              {
+                "role": "roles/iam.workloadIdentityUser",
+                "members": [
+                  "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main",
+                  "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/web"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "roles": {
+    "status": "read",
+    "items": [
+      {
+        "name": "roles/iam.workloadIdentityUser",
+        "includedPermissions": [
+          "iam.serviceAccounts.get",
+          "iam.serviceAccounts.getAccessToken",
+          "iam.serviceAccounts.getOpenIdToken",
+          "iam.serviceAccounts.list"
+        ]
+      }
+    ]
+  },
+  "assets": {
+    "status": "read",
+    "items": []
+  },
+  "refused": [],
+  "limits": [
+    "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies searched the policies set on the project's resources for policy:workloadIdentityPools, which was observed to find a workload identity pool's principal:// and principalSet:// members alike, and one whose subject holds a percent escape, but not all asset types are searchable, so a workload identity pool's principal bound directly on a resource may hold a role this bundle does not show; and Google returns only the bindings a query matches, so a binding on a resource to allUsers, allAuthenticatedUsers, principalSet://goog/public:all or a Kubernetes service account written serviceAccount:PROJECT_ID.svc.id.goog[NAMESPACE/KSA_NAME], none of which holds the word workloadIdentityPools, is not looked for, and anyone, or such an account, may hold a role there that this bundle does not show"
+  ],
+  "people": []
+}

@@ -22,6 +22,10 @@ import (
 const ringsDir = "../../testdata/rings"
 
 // The owners the corpus pins, built the way the classifier must build them.
+func hcpTerraformName(v string) Owner {
+	return Owner{Issuer: hcpIssuer, Scope: ScopeOwner, Kind: KindName, Value: v, Recyclable: true}
+}
+
 func githubName(v string) Owner {
 	return Owner{Issuer: githubIssuer, Namespace: NamespaceGitHub, Scope: ScopeOwner, Kind: KindName, Value: v, Recyclable: true}
 }
@@ -197,7 +201,7 @@ var corpus = []corpusCase{
 		at("PreviewFromAcmeRepositories", githubIssuer, Platform, StateExact, Unpinned),
 	}},
 	{"33-declared-in-another-case", []expectation{
-		at("DeployFromMain", githubIssuer, Outsider, StateExact, Pinned, githubName("acme")),
+		at("DeployFromMain", githubIssuer, Outsider, StateUnknown, Pinned, githubName("acme")),
 		at("PreviewFromAcmeRepositories", githubIssuer, Platform, StateExact, Unpinned),
 	}},
 	{"34-aws-account", []expectation{
@@ -356,13 +360,52 @@ var corpus = []corpusCase{
 	}},
 	// A star under StringEquals is the character: a value no subject form
 	// reads is placed no farther out than the owner its literal prefix
-	// closes, and one the name form reads keeps its place; neither exactly,
-	// since the grant admits only a token carrying that text.
+	// closes, never exactly, since the grant admits only a token carrying
+	// that text. One that puts the star where every form reading it puts a
+	// repository's name admits nobody: no repository's name holds a star.
 	{"76-literal-star-for-the-owner-id", []expectation{
 		at("StarForTheOwnerIDUnderStringEquals", githubIssuer, Outsider, StateUnknown, Pinned, githubName("octo-org")),
 	}},
 	{"77-literal-star-for-the-repository", []expectation{
-		at("StarForTheRepositoryUnderStringEquals", githubIssuer, Outsider, StateUnknown, Pinned, githubName("octo-org")),
+		nobody("StarForTheRepositoryUnderStringEquals", githubIssuer),
+	}},
+	// A subject matched ignoring case names its owner in every casing, and
+	// whether another casing is another owner is not settled.
+	{"78-subject-matched-ignoring-case", []expectation{
+		at("DeployFromMainInAnyCase", githubIssuer, Outsider, StateUnknown, Pinned, githubName("acme")),
+	}},
+	// An issuer AWS lists no tab for is read by AWS's Default mapping, and
+	// HCP Terraform's subject leads with the organization that runs.
+	{"79-hcp-terraform-organization-in-the-subject", []expectation{
+		at("HCPTerraformWorkspace", hcpIssuer, Outsider, StateExact, Pinned, hcpTerraformName("acme")),
+	}},
+	// The same star before a ref, and in the immutable form, admits nobody;
+	// a list keeps its other values, and is placed as them alone.
+	{"80-literal-star-for-the-repository-in-every-form", []expectation{
+		nobody("StarForTheRepositoryBeforeTheRef", githubIssuer),
+		nobody("StarForTheRepositoryInTheImmutableForm", githubIssuer),
+		at("StarForTheRepositoryBesideARepository", githubIssuer, Outsider, StateExact, Pinned, githubName("octo-org")),
+	}},
+	// A constraint the engine could not read may hold out every owner its
+	// alternative pins but the declared one: the outsider the others give is
+	// unknown. An alternative read whole keeps its exact place.
+	{"81-repository-pattern-beside-the-owners", []expectation{
+		at("OwnerIDsBesideARepositoryPattern", githubIssuer, Outsider, StateUnknown, Pinned, declaredAs(githubID("123456", "")), githubID("654321", "")),
+		at("OwnerIDsReadWhole", githubIssuer, Outsider, StateExact, Pinned, declaredAs(githubID("123456", "")), githubID("654321", "")),
+	}},
+	// An owner's name beside the owner's id, with the name and the id
+	// declared together: the id says which owner the name is. Another id
+	// shows the holder to be someone else, exactly; an id set that admits
+	// another too, or a constraint on the id nobody read, leaves the holder
+	// in doubt. None is yours.
+	{"82-owner-name-beside-another-owner-id", []expectation{
+		at("AcmeBesideAnotherOwnersID", githubIssuer, Outsider, StateExact, Pinned, githubName("acme"), githubID("999999", "")),
+	}},
+	{"83-owner-name-beside-two-owner-ids", []expectation{
+		at("AcmeBesideTwoOwnerIDs", githubIssuer, Outsider, StateUnknown, Pinned, githubName("acme"), declaredAs(githubID("123456", "")), githubID("999999", "")),
+	}},
+	{"84-owner-name-beside-an-owner-id-not-read", []expectation{
+		at("AcmeBesideAnOwnerIDNotRead", githubIssuer, Outsider, StateUnknown, Pinned, githubName("acme")),
 	}},
 }
 

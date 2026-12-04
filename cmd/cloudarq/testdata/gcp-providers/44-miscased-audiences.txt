@@ -1,0 +1,38 @@
+read as google workload identity pool providers · 631 bytes · 16 lines · 1 provider
+sha256 3fd47cc41c30449af381a305571c29e52ad08c53cfd7cd7ae10844db74658b67
+
+A named outsider can obtain a federated token through these providers.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can obtain a federated token through these providers and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This provider admits any token from token.actions.githubusercontent.com whose aud was not evaluated and whose sub is repo:acme/infra:ref:refs/heads/main, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              ?("miscased key")                      not evaluated · note 1 · line 2 name, line 9 attributeCondition
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 9 attributeCondition
+any other claim  any                                    unconstrained · nothing in the provider narrows it
+
+notes
+  1  the member "AllowedAudiences" differs from "allowedAudiences" only in case; whether Google reads it as that member is not stated, so allowedAudiences is not read
+     caveat · aud · oidc.AllowedAudiences
+  2  same as note 1
+     anomaly · miscased-key · aud · AllowedAudiences · oidc.AllowedAudiences
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; aud is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 0 · 630 bytes · lines 1-16 · issuer at line 11 oidc.issuerUri · sha256 cf1daf7a11535ef9a6156329d53a105cdd6d534b22dc73829558d1fe6d28f904

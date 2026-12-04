@@ -17,13 +17,15 @@ type token = map[trust.ClaimKey]string
 
 // The vocabulary is small on purpose so that generated documents collide
 // with the documented table constantly: claims Microsoft lists and claims
-// it does not, both spellings of a listed claim, a homoglyph of one, the
-// audience under both spellings, operators in and outside the language,
-// comparands that match everything, hold a doubled or a stray quote,
-// contain the word and, or are empty, and issuers Microsoft documents and
-// does not, one padded with whitespace and one that is not https.
+// it does not, GitLab's two among them, one listed and one a rule names
+// without listing it, both spellings of a listed claim, a homoglyph of
+// one, the audience under both spellings, operators in and outside the
+// language, comparands that match everything, hold a doubled or a stray
+// quote, contain the word and, or are empty, and issuers Microsoft
+// documents and does not, one padded with whitespace and one that is not
+// https.
 var (
-	claimNames    = []string{"sub", "sub", "repository_id", "repository_owner_id", "job_workflow_ref", "environment", "SUB", "Repository_Id", "\u017fub", "aud", "AUD"}
+	claimNames    = []string{"sub", "sub", "repository_id", "repository_owner_id", "job_workflow_ref", "environment", "project_id", "namespace_id", "SUB", "Repository_Id", "\u017fub", "aud", "AUD"}
 	operatorNames = []string{"eq", "eq", "eq", "matches", "matches", "startsWith", "EQ"}
 	issuerNames   = []string{string(github), string(github), string(github), string(gitlab), string(terraform), string(google), "", " " + string(github) + " ", "http://gitlab.com"}
 	documentedFor = []string{string(github), string(gitlab), string(terraform)}
@@ -196,15 +198,22 @@ func genAnyDocument() *rapid.Generator[documentSpec] {
 // genClean draws a document every clause of which this reader models: a
 // documented issuer, distinct documented claims under documented operators
 // with every claim Microsoft says must appear, plain comparands, one
-// audience, version 1, no subject. Its parse is exact, which is what makes
-// it a base to corrupt.
+// audience, version 1, no subject. A required group is met by a claim the
+// issuer's list carries, since a clause on any other is Unknown, and the
+// group required of a mutable subject is met too, since no plain comparand
+// is GitLab's immutable subject. Its parse is exact, which is what makes it
+// a base to corrupt.
 func genClean() *rapid.Generator[documentSpec] {
 	return rapid.Custom(func(t *rapid.T) documentSpec {
 		issuer := rapid.SampledFrom(documentedFor).Draw(t, "issuer")
 		lang, _ := documentedLanguage(trust.IssuerRef(issuer))
 		var chosen []trust.ClaimKey
-		for _, group := range lang.required {
-			chosen = append(chosen, rapid.SampledFrom(group).Draw(t, "required"))
+		for _, group := range slices.Concat(lang.required, [][]trust.ClaimKey{lang.mutable}) {
+			listed := slices.DeleteFunc(slices.Clone(group), func(k trust.ClaimKey) bool { _, ok := lang.operators[k]; return !ok })
+			if len(listed) == 0 || slices.ContainsFunc(listed, func(k trust.ClaimKey) bool { return slices.Contains(chosen, k) }) {
+				continue
+			}
+			chosen = append(chosen, rapid.SampledFrom(listed).Draw(t, "required"))
 		}
 		keys := slices.Sorted(maps.Keys(lang.operators))
 		fewest := 0
@@ -294,9 +303,10 @@ func corrupt(t *rapid.T, d documentSpec, kind string) documentSpec {
 	case "case":
 		c.clauses[i].claim = strings.ToUpper(c.clauses[i].claim)
 	case "shape":
-		// Every clause but the one on sub goes, which for GitHub removes the
-		// immutable claim Microsoft requires; for an issuer with no such rule
-		// the document is still clean, and the property holds trivially.
+		// Every clause but the one on sub goes, which for GitHub and GitLab
+		// removes a claim Microsoft requires; for an issuer with no such
+		// rule the document is still clean, and the property holds
+		// trivially.
 		c.clauses = slices.DeleteFunc(c.clauses, func(cl clauseSpec) bool { return cl.claim != "sub" })
 	}
 	return c

@@ -3,12 +3,20 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"pgregory.net/rapid"
+
+	"github.com/CloudArq-net/cloudarq/internal/eval"
 )
 
 // The rules a way in meets, read as a consumer reads them: through the
@@ -96,7 +104,7 @@ var ringsRules = map[string]map[string]string{
 
 // ringsCaseCount is how many cases testdata/rings holds: a case added or
 // lost changes what the rules were held over, and must be named above.
-const ringsCaseCount = 77
+const ringsCaseCount = 84
 
 // trustOne is a trust policy of one Allow statement: its principal, its
 // action and its Condition, as JSON, with no Condition when it is "".
@@ -479,6 +487,509 @@ func TestDenyRefusesTheWayIn(t *testing.T) {
 	}
 }
 
+// denyLists is a policy of an Allow and a Deny of GitHub's tokens, each
+// holding one condition: under its operator, the claim, a list of values.
+func denyLists(claim, allowOp string, allow []string, denyOp string, deny []string) string {
+	condition := func(op string, values []string) string {
+		b, err := json.Marshal(map[string]any{op: map[string]any{claim: values}})
+		if err != nil {
+			panic(err)
+		}
+		return string(b)
+	}
+	statement := func(effect, op string, values []string) string {
+		return `{"Effect":"` + effect + `","Principal":` + githubIssuer + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":` + condition(op, values) + `}`
+	}
+	return `{"Version":"2012-10-17","Statement":[` + statement("Allow", allowOp, allow) + `,` + statement("Deny", denyOp, deny) + `]}`
+}
+
+// denyListOf is n values, the ith written by format of i.
+func denyListOf(n int, format string) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf(format, i)
+	}
+	return out
+}
+
+// TestADenyIsWeighedInTimeOfItsLists: whether a Deny refuses a way in is
+// answered in time and memory of the lists the two write, whatever they
+// hold: values, patterns, both, values in any case, values whose case
+// AWS does not document. Found by a review: a grant's 41 patterns of the
+// subject weighed against a Deny's 41 took six seconds, and 60 against
+// 60 twenty-seven, though neither is refused.
+func TestADenyIsWeighedInTimeOfItsLists(t *testing.T) {
+	const (
+		bound  = 500 * time.Millisecond
+		memory = 100 << 20
+		sub    = "token.actions.githubusercontent.com:sub"
+		aud    = "token.actions.githubusercontent.com:aud"
+	)
+	mixed := func(n int, pattern, value string) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf(value, i)
+			if i%2 == 0 {
+				out[i] = fmt.Sprintf(pattern, i)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name, document, want string
+	}{
+		{"41 patterns of the subject against 41 of other refs",
+			denyLists(sub, "StringLike", denyListOf(41, "repo:acme/r%d*:environment:*"), "StringLike", denyListOf(41, "repo:acme/r%d*:ref:*")), "-"},
+		{"60 patterns of the subject against 60 of other refs",
+			denyLists(sub, "StringLike", denyListOf(60, "repo:acme/r%d*:environment:*"), "StringLike", denyListOf(60, "repo:acme/r%d*:ref:*")), "-"},
+		{"60 patterns leaving the owner open against 60 of other refs",
+			denyLists(sub, "StringLike", denyListOf(60, "repo:acme%d*:environment:*"), "StringLike", denyListOf(60, "repo:acme%d*:ref:*")), wantOwnerLeftOpen},
+		{"60 patterns against the same 60",
+			denyLists(aud, "StringLike", denyListOf(60, "a%d*"), "StringLike", denyListOf(60, "a%d*")), wantNoOwner},
+		{"60 values against the same 60",
+			denyLists(aud, "StringEquals", denyListOf(60, "a%d"), "StringEquals", denyListOf(60, "a%d")), "-"},
+		{"60 values against 59 of them",
+			denyLists(aud, "StringEquals", denyListOf(60, "a%d"), "StringEquals", denyListOf(59, "a%d")), wantNoOwner},
+		{"60 values against 60 patterns holding each",
+			denyLists(aud, "StringEquals", denyListOf(60, "a%dx"), "StringLike", denyListOf(60, "a%d*")), "-"},
+		{"60 values and patterns against 60 others",
+			denyLists(aud, "StringLike", mixed(60, "a%d*", "b%d"), "StringLike", mixed(60, "a%d*x", "c%d")), wantNoOwner},
+		{"60 values in any case against the same 60",
+			denyLists(aud, "StringEqualsIgnoreCase", denyListOf(60, "a%d"), "StringEqualsIgnoreCase", denyListOf(60, "a%d")), wantNoOwner},
+		{"60 values against the same 60 in any case",
+			denyLists(aud, "StringEquals", denyListOf(60, "A%d"), "StringEqualsIgnoreCase", denyListOf(60, "a%d")), wantNoOwner},
+		{"60 values whose case is not documented against the same 60",
+			denyLists(aud, "StringEquals", denyListOf(60, "é%d"), "StringEqualsIgnoreCase", denyListOf(60, "é%d")), wantNoOwner},
+	} {
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		done := make(chan []byte, 1)
+		go func() { done <- AdmitsFor([]byte(c.document), nil) }()
+		select {
+		case <-time.After(bound):
+			t.Errorf("%s: %d bytes, no answer in %s", c.name, len(c.document), bound)
+			// The work goes on, and would be counted in the time and the
+			// memory of every case after it: each case is measured alone,
+			// once the one before it has answered.
+			select {
+			case <-done:
+				t.Logf("%s: answered in %s", c.name, time.Since(start).Round(time.Millisecond))
+			case <-time.After(time.Minute):
+				t.Fatalf("%s: no answer in a minute, so no case after it can be measured alone", c.name)
+			}
+		case answer := <-done:
+			took := time.Since(start)
+			runtime.ReadMemStats(&after)
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > memory {
+				t.Errorf("%s: %d bytes allocated %d MB", c.name, len(c.document), allocated>>20)
+			}
+			if got := rulesRead(t, answer); !maps.Equal(got, map[string]populationRead{"1/0": {"exact", c.want}}) {
+				t.Errorf("%s: %v, want the way in exact and %s", c.name, got, c.want)
+			}
+			t.Logf("%s: %d bytes in %s", c.name, len(c.document), took.Round(time.Microsecond))
+		}
+	}
+}
+
+// meetWithin is within as it was answered before it was answered member
+// by member: the meet of each claim's two sets, built whole, rendered as
+// the term's own set. It is the answer within is held to.
+func meetWithin(term, deny eval.Term) bool {
+	for claim, d := range deny {
+		t, constrained := term[claim]
+		if !constrained || eval.IsUnknown(t) || eval.IsUnknown(d) || t.Meet(d).String() != t.String() {
+			return false
+		}
+	}
+	return true
+}
+
+// denyCorpus is every AWS document under testdata, the policy of each
+// case of testdata/answers, and the trust policy of each role of each
+// bundle of testdata/bundles, by path.
+func denyCorpus(t *testing.T) map[string][]byte {
+	t.Helper()
+	docs := corpus(t)
+	for _, pattern := range []string{"rings/*/aws.json", "fixes/*/aws.json"} {
+		paths, err := filepath.Glob(filepath.Join(testdata, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range paths {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs[p] = raw
+		}
+	}
+	bundles, err := filepath.Glob(filepath.Join(testdata, "bundles", "*", "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, refused := 0, 0
+	for _, p := range bundles {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Base(filepath.Dir(p))
+		b, err := ReadBundle(raw)
+		switch {
+		case err != nil && slices.Contains(bundlesRefusedByDesign, name):
+			refused++
+			continue
+		case err != nil:
+			t.Fatalf("bundle %s is refused, and the corpus means it to be read: %v", name, err)
+		case slices.Contains(bundlesRefusedByDesign, name):
+			t.Fatalf("bundle %s is read, and the corpus means it to be refused", name)
+		}
+		read++
+		for _, role := range b.Roles {
+			docs[p+"#"+role.Arn] = role.Document
+		}
+	}
+	if read+refused != len(bundles) || refused != len(bundlesRefusedByDesign) {
+		t.Fatalf("%d bundles, %d read and %d refused of the %d the corpus means to be refused", len(bundles), read, refused, len(bundlesRefusedByDesign))
+	}
+	t.Logf("%d bundles read and %d refused by design", read, refused)
+	return docs
+}
+
+// bundlesRefusedByDesign are the cases of testdata/bundles that ReadBundle
+// refuses, as each one's rationale says it is: a role whose path its own
+// ARN contradicts, and an Organization that does not hold together. Every
+// other bundle is read, and its roles join denyCorpus.
+var bundlesRefusedByDesign = []string{"03-path-not-the-arns", "08-organization-not-holding-together"}
+
+// TestWithinAnswersAsTheMeetOnTheCorpus: within answers every pair of
+// terms of the grants of each document of the corpus, a term with
+// itself among them, as the meet built whole answers it.
+func TestWithinAnswersAsTheMeetOnTheCorpus(t *testing.T) {
+	docs := denyCorpus(t)
+	read, pairs, refused := 0, 0, 0
+	for _, path := range slices.Sorted(maps.Keys(docs)) {
+		r, err := readPolicy(docs[path])
+		if err != nil {
+			continue
+		}
+		read++
+		var terms []eval.Term
+		for _, g := range r.grants {
+			terms = append(terms, g.Admits.Terms()...)
+		}
+		for _, term := range terms {
+			for _, deny := range terms {
+				pairs++
+				got, want := within(term, deny), meetWithin(term, deny)
+				if got != want {
+					t.Errorf("%s: within(%s, %s) is %t, the meet says %t", path, eval.NewAdmittedSet(term), eval.NewAdmittedSet(deny), got, want)
+				}
+				if want {
+					refused++
+				}
+			}
+		}
+	}
+	if read < 150 || refused == 0 || refused == pairs {
+		t.Fatalf("%d documents read, %d pairs of terms, %d within: the corpus examines too little", read, pairs, refused)
+	}
+	t.Logf("%d documents read, %d pairs of terms, %d within", read, pairs, refused)
+}
+
+// drawnSet is a set of one claim's values, drawn from every constructor
+// eval offers and, below depth, from Meet and Join of smaller draws, its
+// values over few runes, a letter whose case AWS documents no folding
+// for among them, so that sets collide.
+func drawnSet(t *rapid.T, depth int, label string) eval.StringSet {
+	value := rapid.StringOfN(rapid.RuneFrom([]rune("aB*?é")), 0, 3, -1)
+	kinds := 6
+	if depth > 0 {
+		kinds = 8
+	}
+	switch rapid.IntRange(0, kinds-1).Draw(t, label) {
+	case 0:
+		return eval.Exact(value.Draw(t, label+" exact"))
+	case 1:
+		return eval.Glob(value.Draw(t, label+" glob"))
+	case 2:
+		return eval.IgnoringCase(value.Draw(t, label+" ignoring case"))
+	case 3:
+		return eval.Any()
+	case 4:
+		return eval.None()
+	case 5:
+		return eval.Unknown(rapid.SampledFrom([]string{"r1", "r2"}).Draw(t, label+" reason"))
+	case 6:
+		return drawnSet(t, depth-1, label+" l").Meet(drawnSet(t, depth-1, label+" r"))
+	}
+	return drawnSet(t, depth-1, label+" l").Join(drawnSet(t, depth-1, label+" r"))
+}
+
+// drawnTerm is a term over two claims, each left out or drawn.
+func drawnTerm(t *rapid.T, label string) eval.Term {
+	term := eval.Term{}
+	for _, claim := range []eval.ClaimKey{"a", "b"} {
+		if rapid.Bool().Draw(t, label+" "+string(claim)+" constrained") {
+			term[claim] = drawnSet(t, 3, label+" "+string(claim))
+		}
+	}
+	return term
+}
+
+// TestWithinAnswersAsTheMeetOnDrawnTerms: within answers as the meet
+// built whole for drawn terms, the grant's term drawn alone, or as the
+// Deny's own, or narrowed from it, or widened, so that terms within
+// others are drawn as often as terms that are not. Those draws leave a
+// quarter of Deny terms constraining nothing and rarely reach a union or
+// an intersection, so three checks in four draw by shapedTerms instead,
+// and the shapes eval.Within's member-by-member path is about must each
+// be reached as often as a stated floor.
+func TestWithinAnswersAsTheMeetOnDrawnTerms(t *testing.T) {
+	var reached claimShapes
+	rapid.Check(t, func(t *rapid.T) {
+		var deny, term eval.Term
+		if rapid.IntRange(0, 3).Draw(t, "shaped") == 0 {
+			deny = drawnTerm(t, "deny")
+			term = drawnTerm(t, "term")
+			switch rapid.IntRange(0, 3).Draw(t, "related") {
+			case 1:
+				term = maps.Clone(deny)
+			case 2, 3:
+				for claim, d := range deny {
+					x := drawnSet(t, 2, "with "+string(claim))
+					if rapid.Bool().Draw(t, "narrowed "+string(claim)) {
+						term[claim] = d.Meet(x)
+					} else {
+						term[claim] = d.Join(x)
+					}
+				}
+			}
+		} else {
+			deny, term = shapedTerms(t)
+		}
+		if got, want := within(term, deny), meetWithin(term, deny); got != want {
+			t.Fatalf("within(%s, %s) is %t, the meet says %t", eval.NewAdmittedSet(term), eval.NewAdmittedSet(deny), got, want)
+		}
+		reached.count(term, deny)
+	})
+	// Over 100 checks, three in four drawn by shapedTerms, ten seeds
+	// reached at least 114 member-by-member claims, 35 unions within, 48
+	// not, 78 intersections, 17 Unknown meets and 48 intersections beside
+	// their own pattern; each floor is under half of that.
+	reached.atLeast(t, claimShapes{memberwise: 55, unionWithin: 15, unionNot: 20, intersection: 35, unknownMeet: 7, interBesideOwn: 20})
+}
+
+// shapedRunes are the runes of the values shapedSet draws: letters
+// matched ignoring case, the Kelvin sign and the long s that AWS may fold
+// onto two of them, and é, so that a value meets a value matched ignoring
+// case on a folding AWS does not document often.
+var shapedRunes = []rune("aks\u212Aſé")
+
+// shapedLeaf is a value, a pattern, or a value matched ignoring case, and
+// whether it is a pattern.
+func shapedLeaf(t *rapid.T, label string) (eval.StringSet, bool) {
+	switch rapid.IntRange(0, 2).Draw(t, label) {
+	case 0:
+		return eval.Exact(rapid.StringOfN(rapid.RuneFrom(shapedRunes), 1, 2, -1).Draw(t, label+" value")), false
+	case 1:
+		return shapedPattern(t, label), true
+	}
+	return shapedAnyCase(t, label), true
+}
+
+// shapedAnyCase is a value matched ignoring case over ASCII letters only,
+// so that it is never Unknown itself.
+func shapedAnyCase(t *rapid.T, label string) eval.StringSet {
+	return eval.IgnoringCase(rapid.StringOfN(rapid.RuneFrom([]rune("aksAKS")), 1, 2, -1).Draw(t, label+" any case"))
+}
+
+// shapedPattern is a glob over a, k and s holding a metacharacter, so
+// that it is a pattern and never everything.
+func shapedPattern(t *rapid.T, label string) eval.StringSet {
+	letters := rapid.StringOfN(rapid.RuneFrom([]rune("aks")), 1, 2, -1).Draw(t, label+" letters")
+	meta := rapid.SampledFrom([]string{"*", "?"}).Draw(t, label+" meta")
+	if rapid.Bool().Draw(t, label+" meta first") {
+		return eval.Glob(meta + letters)
+	}
+	return eval.Glob(letters + meta)
+}
+
+// shapedIntersection is the meet of two or three patterns, each a glob or
+// a value matched ignoring case.
+func shapedIntersection(t *rapid.T, label string) eval.StringSet {
+	out := eval.Any()
+	for i := range rapid.IntRange(2, 3).Draw(t, label+" leaves") {
+		l := label + " leaf " + strconv.Itoa(i)
+		if rapid.IntRange(0, 2).Draw(t, l) == 0 {
+			out = out.Meet(shapedAnyCase(t, l))
+		} else {
+			out = out.Meet(shapedPattern(t, l))
+		}
+	}
+	return out
+}
+
+// shapedSets draws a grant's set s and a Deny's o of one claim so that
+// most reach eval.Within's member-by-member path: o a union of two to
+// six members, values, patterns, values matched ignoring case and
+// intersections; s built from o's own members, so that it is often
+// within o, beside members of its own, a pattern beside its intersection
+// with another, or a value AWS may fold onto a letter o matches ignoring
+// case; and, half the time, s met with o until that changes nothing, so
+// that each pattern of s is beside its intersection with each of o's.
+func shapedSets(t *rapid.T, label string) (eval.StringSet, eval.StringSet) {
+	o := eval.None()
+	var members, patterns []eval.StringSet
+	for i := range rapid.IntRange(2, 6).Draw(t, label+" o members") {
+		l := label + " o member " + strconv.Itoa(i)
+		m, pattern := shapedLeaf(t, l)
+		if rapid.IntRange(0, 4).Draw(t, l+" intersection") == 0 {
+			m, pattern = shapedIntersection(t, l), false
+		}
+		members = append(members, m)
+		if pattern {
+			patterns = append(patterns, m)
+		}
+		o = o.Join(m)
+	}
+	s := eval.None()
+	for i := range rapid.IntRange(1, 6).Draw(t, label+" s members") {
+		l := label + " s member " + strconv.Itoa(i)
+		switch rapid.IntRange(0, 9).Draw(t, l) {
+		case 0, 1, 2, 3:
+			s = s.Join(rapid.SampledFrom(members).Draw(t, l+" of o"))
+		case 4, 5:
+			p := shapedPattern(t, l+" pattern")
+			if len(patterns) > 0 && rapid.Bool().Draw(t, l+" pattern of o") {
+				p = rapid.SampledFrom(patterns).Draw(t, l+" o pattern")
+			}
+			s = s.Join(p).Join(p.Meet(shapedPattern(t, l+" with")))
+		case 6:
+			s = s.Join(shapedIntersection(t, l))
+		case 7:
+			s = s.Join(eval.Exact(rapid.SampledFrom([]string{"\u212A", "ſ", "é", "\u212Aa", "ſk", "aé"}).Draw(t, l+" folding")))
+		default:
+			leaf, _ := shapedLeaf(t, l)
+			s = s.Join(leaf)
+		}
+	}
+	if rapid.Bool().Draw(t, label+" settled in o") {
+		for range 4 {
+			m := s.Meet(o)
+			if m.String() == s.String() {
+				break
+			}
+			s = m
+		}
+	}
+	return s, o
+}
+
+// shapedTerms is a Deny's term and a grant's over two claims: the first
+// constrained by both, by sets shapedSets draws; the second left out of
+// both, or constrained by the Deny alone, or by both as the first is.
+func shapedTerms(t *rapid.T) (eval.Term, eval.Term) {
+	deny, term := eval.Term{}, eval.Term{}
+	term["a"], deny["a"] = shapedSets(t, "a")
+	switch rapid.IntRange(0, 5).Draw(t, "b") {
+	case 0:
+	case 1:
+		_, deny["b"] = shapedSets(t, "b")
+	default:
+		term["b"], deny["b"] = shapedSets(t, "b")
+	}
+	return deny, term
+}
+
+// claimShapes counts the Deny terms a property of within drew, those
+// constraining nothing, and the claims a Deny constrains and the term
+// does too whose two sets reach eval.Within's member-by-member path,
+// neither empty nor top, by shape: the term's a union within the Deny's
+// and one not, the term's an intersection or holding one, a meet that is
+// Unknown though neither set is, and the term's a union holding an
+// intersection beside one of its own patterns. Shapes are read from the
+// rendering, a union's members between " | ", an intersection's between
+// " & ", which no value drawn here holds.
+type claimShapes struct {
+	denies, emptyDenies, claims, memberwise, unionWithin, unionNot, intersection, unknownMeet, interBesideOwn int
+}
+
+func (c *claimShapes) count(term, deny eval.Term) {
+	c.denies++
+	if len(deny) == 0 {
+		c.emptyDenies++
+	}
+	for claim, d := range deny {
+		s, ok := term[claim]
+		if !ok {
+			continue
+		}
+		c.claims++
+		if s.IsEmpty() || d.IsEmpty() || s.IsTop() || d.IsTop() {
+			continue
+		}
+		c.memberwise++
+		rendered := s.String()
+		if strings.Contains(rendered, " | ") {
+			if s.Meet(d).String() == rendered {
+				c.unionWithin++
+			} else {
+				c.unionNot++
+			}
+		}
+		if eval.IsUnknown(s.Meet(d)) {
+			c.unknownMeet++
+		}
+		if strings.Contains(rendered, " & ") {
+			c.intersection++
+		}
+		if heldBesideItsIntersection(rendered) {
+			c.interBesideOwn++
+		}
+	}
+}
+
+// heldBesideItsIntersection reports whether a union, as rendered, holds an
+// intersection one of whose patterns is another of its members.
+func heldBesideItsIntersection(rendered string) bool {
+	if !strings.Contains(rendered, " | ") {
+		return false
+	}
+	members := strings.Split(strings.TrimSuffix(strings.TrimPrefix(rendered, "("), ")"), " | ")
+	for _, m := range members {
+		if !strings.Contains(m, " & ") {
+			continue
+		}
+		for _, p := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(m, "("), ")"), " & ") {
+			if slices.Contains(members, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// atLeast fails unless every shape was reached as often as floor says it
+// must be in 100 Deny terms, scaled to the terms drawn, so that a property
+// that stops reaching a shape fails rather than passes on nothing.
+func (c claimShapes) atLeast(t *testing.T, floor claimShapes) {
+	t.Helper()
+	need := func(f int) int { return f * c.denies / 100 }
+	if c.memberwise < need(floor.memberwise) || c.unionWithin < need(floor.unionWithin) || c.unionNot < need(floor.unionNot) ||
+		c.intersection < need(floor.intersection) || c.unknownMeet < need(floor.unknownMeet) || c.interBesideOwn < need(floor.interBesideOwn) {
+		t.Fatalf("reached %s; in 100 Deny terms it must reach %s", c, floor)
+	}
+	t.Logf("reached %s", c)
+}
+
+func (c claimShapes) String() string {
+	return fmt.Sprintf("%d Deny terms, %d constraining nothing; memberwise=%d of %d claims, unionWithin=%d unionNot=%d intersection=%d unknownMeet=%d interBesideOwn=%d",
+		c.denies, c.emptyDenies, c.memberwise, c.claims, c.unionWithin, c.unionNot, c.intersection, c.unknownMeet, c.interBesideOwn)
+}
+
 // inputValues are the inputs every finding carries, each always present,
 // by name, with the values it takes. ownerLeftOpen, the starts of an
 // owner's name a subject writes, is a list of the policy's own text, empty
@@ -784,5 +1295,45 @@ func TestRemarkDeclinesWhereTheRoleIsNotKept(t *testing.T) {
 		if !declined || d.Declined != "answer" {
 			t.Errorf("%s: %+v, declined %v; want declined as answer", c.name, d, declined)
 		}
+	}
+}
+
+// TestAnyValueIsAGlobOfWildcardsAlone: a StringLike pattern lets the caller
+// send a value of their own choosing when it is written of stars and
+// question marks alone, which the trimmed form says as nothing left once
+// both are trimmed. Every pattern of up to six pieces, each a star, a
+// question mark, a letter, a letter of two bytes, a star of three bytes or a
+// byte that is not UTF-8, is a value of the caller's choosing exactly when
+// that form says so, alone, in a list beside a letter and in an
+// intersection with "*".
+func TestAnyValueIsAGlobOfWildcardsAlone(t *testing.T) {
+	pieces := []string{"*", "?", "a", "\u00e9", "\u2217", "\xff"}
+	glob := func(text string) eval.Shape { return eval.Shape{Kind: eval.ShapeGlob, Text: text} }
+	examined, chosen := 0, 0
+	var each func(pattern string, left int)
+	each = func(pattern string, left int) {
+		examined++
+		want := strings.Trim(pattern, "*?") == ""
+		if want {
+			chosen++
+		}
+		for _, s := range []eval.Shape{
+			glob(pattern),
+			{Kind: eval.ShapeUnion, Members: []eval.Shape{glob("a"), glob(pattern)}},
+			{Kind: eval.ShapeIntersection, Members: []eval.Shape{glob("*"), glob(pattern)}},
+		} {
+			if got := anyValue(s); got != want {
+				t.Errorf("anyValue of %+q as %v is %v; written of wildcards alone: %v", pattern, s.Kind, got, want)
+			}
+		}
+		if left > 0 {
+			for _, p := range pieces {
+				each(pattern+p, left-1)
+			}
+		}
+	}
+	each("", 6)
+	if chosen != 127 {
+		t.Errorf("%d of %d patterns are written of wildcards alone; want 127, the empty one and the stars and question marks up to six", chosen, examined)
 	}
 }

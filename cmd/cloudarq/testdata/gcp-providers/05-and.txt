@@ -1,0 +1,35 @@
+read as google workload identity pool providers · 713 bytes · 17 lines · 1 provider
+sha256 4880be4ab678a44ce8eb3c537f95cb9303a9a28513759d1e820f189ffa31f45a
+
+A named outsider can obtain a federated token through these providers.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme and github:@123456 can obtain a federated token through these providers and are not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This provider admits any token from token.actions.githubusercontent.com whose aud is https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github, whose repository_owner_id is 123456 and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                                                                                                             IN WORDS · AS WRITTEN
+aud                  "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"  exactly this audience · line 10 attributeCondition, line 13 oidc.allowedAudiences
+repository_owner_id  "123456"                                                                                                           exactly this value · line 10 attributeCondition
+sub                  like:"repo:acme/*"                                                                                                 any subject beginning repo:acme/ · line 10 attributeCondition
+any other claim      any                                                                                                                unconstrained · nothing in the provider narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github",
+    "sub": "repo:acme/",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 0 · 712 bytes · lines 1-17 · issuer at line 12 oidc.issuerUri · sha256 044dc1a29fd2be2ec41e98d6b6eee282ffa9d88025258e8dbea4599921eab094

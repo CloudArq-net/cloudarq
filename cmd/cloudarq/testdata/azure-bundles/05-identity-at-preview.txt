@@ -1,0 +1,58 @@
+"deployer"  "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer"
+
+read as entra federated identity credentials · 1649 bytes · 29 lines · 2 credentials
+sha256 5694c0d26b6afadec931ea1e65c73455581ee4a667bec15507a69bedf547a06e
+
+A named outsider can sign in as this managed identity through these credentials.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grants 1, 2  github:acme and repository 456789 can sign in as this managed identity through these credentials; the repository cannot be declared.
+  Your pipelines        exact               No grant is confined to owners declared as yours.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+grant 1 of 2 · credential[0] "github-main" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This managed identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub is repo:acme/infra:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 9 properties.audiences
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 8 properties.subject
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-main" · offset 20 · 704 bytes · lines 2-13 · issuer at line 7 properties.issuer · sha256 53a6e8da2d742af77af82d7e983d81cab2146c016ad347ec94196d3374d275fb
+
+grant 2 of 2 · credential[1] "github-tags" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This managed identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_id is 456789 and whose sub matches repo:acme/infra:ref:refs/tags/v*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                   IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"             exactly this audience · line 20 properties.audiences
+repository_id    "456789"                                 exactly this value · line 24 properties.claimsMatchingExpression.value
+sub              like:"repo:acme/infra:ref:refs/tags/v*"  any subject beginning repo:acme/infra:ref:refs/tags/v · line 24 properties.claimsMatchingExpression.value
+any other claim  any                                      unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:ref:refs/tags/v",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[1] "github-tags" · offset 744 · 887 bytes · lines 14-28 · issuer at line 19 properties.issuer · sha256 e23241e4452fad783586d28a357aa8ea33802dffa079ee2c520d51545abbcc94
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

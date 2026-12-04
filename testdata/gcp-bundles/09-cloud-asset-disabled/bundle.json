@@ -1,0 +1,148 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "gcp",
+  "project": {
+    "status": "read",
+    "id": "acme-prod",
+    "number": "123456789012",
+    "parent": "organizations/111111111111"
+  },
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "ancestors": {
+    "status": "read",
+    "items": [
+      {
+        "name": "organizations/111111111111",
+        "parent": "",
+        "policy": {
+          "status": "read",
+          "policy": {
+            "version": 1,
+            "bindings": [
+              {
+                "role": "roles/resourcemanager.organizationAdmin",
+                "members": [
+                  "group:(removed)"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "policy": {
+    "status": "read",
+    "policy": {
+      "version": 1,
+      "bindings": [
+        {
+          "role": "roles/owner",
+          "members": [
+            "user:(removed)"
+          ]
+        }
+      ]
+    }
+  },
+  "pools": {
+    "status": "read",
+    "items": [
+      {
+        "name": "projects/123456789012/locations/global/workloadIdentityPools/github",
+        "state": "ACTIVE",
+        "mode": "FEDERATION_ONLY",
+        "providers": {
+          "status": "read",
+          "items": [
+            {
+              "name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions",
+              "displayName": "(removed)",
+              "state": "ACTIVE",
+              "attributeMapping": {
+                "google.subject": "assertion.sub",
+                "attribute.repository": "assertion.repository",
+                "attribute.repository_owner": "assertion.repository_owner"
+              },
+              "attributeCondition": "assertion.repository_owner_id == '123456'",
+              "oidc": {
+                "issuerUri": "https://token.actions.githubusercontent.com"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "serviceAccounts": {
+    "status": "read",
+    "items": [
+      {
+        "name": "projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com",
+        "email": "deploy@acme-prod.iam.gserviceaccount.com",
+        "uniqueId": "110000000000000000001",
+        "disabled": false,
+        "displayName": "deploy",
+        "policy": {
+          "status": "read",
+          "policy": {
+            "version": 1,
+            "bindings": [
+              {
+                "role": "roles/iam.workloadIdentityUser",
+                "members": [
+                  "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "roles": {
+    "status": "read",
+    "items": [
+      {
+        "name": "roles/iam.workloadIdentityUser",
+        "includedPermissions": [
+          "iam.serviceAccounts.get",
+          "iam.serviceAccounts.getAccessToken",
+          "iam.serviceAccounts.getOpenIdToken",
+          "iam.serviceAccounts.list"
+        ]
+      }
+    ]
+  },
+  "assets": {
+    "status": "refused",
+    "items": []
+  },
+  "refused": [
+    {
+      "call": "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies",
+      "on": "",
+      "code": 403,
+      "status": "PERMISSION_DENIED",
+      "reason": "SERVICE_DISABLED",
+      "domain": "googleapis.com",
+      "service": "cloudasset.googleapis.com",
+      "permission": "",
+      "why": ""
+    }
+  ],
+  "limits": [
+    "GET cloudasset.googleapis.com/v1/projects/{project}:searchAllIamPolicies was not answered whole, so the allow policies set on the project's resources themselves are not all in this bundle, and a workload identity pool's principal, or anyone, bound directly on a resource may hold a role it does not show"
+  ],
+  "people": [
+    {
+      "policy": "the allow policy of organizations/111111111111",
+      "removed": 1
+    },
+    {
+      "policy": "the allow policy of projects/acme-prod",
+      "removed": 1
+    }
+  ]
+}

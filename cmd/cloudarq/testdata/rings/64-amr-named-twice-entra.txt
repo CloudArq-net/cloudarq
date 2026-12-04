@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 717 bytes · 22 lines · 1 statement
 sha256 f498b915b9a7ac7dfdb46062cd884f884da61065d10e55fa81492e79dfb866cc
 
-Anyone on login.microsoftonline.com could assume this role.
+Not ruled out: anyone on login.microsoftonline.com.
 
   Anyone                               exact             No grant is placed with people who have no account anywhere.
   Anyone on login.microsoftonline.com  unknown  grant 1  Anyone on login.microsoftonline.com could assume this role; who can join its tenant is not established.

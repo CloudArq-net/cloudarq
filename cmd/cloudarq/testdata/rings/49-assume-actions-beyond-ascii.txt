@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 1432 bytes · 57 lines · 7 statements
 sha256 5324839d5c2be0a29252c823c1b49c61a1bd046d838273207d3552c4846d1e9c
 
-Anyone could assume this role; so can SAML and cloud services.
+Not ruled out: anyone; SAML and cloud services can assume it.
 
   Anyone            unknown  grants 1, 2, 8  Anyone could assume this role: some credentials it trusts may need no account.
   Anyone on GitHub  unknown  grant 9         Anyone on GitHub could assume this role; one of its conditions was not read.
@@ -164,5 +164,7 @@ notes
      caveat · statement[0].Action
   2  same as note 1
      anomaly · unmodelled-construct · Action · statement[0].Action
+  3  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[0].Condition
 
 statement[0] "GitHubThroughADotlessI" · offset 50 · 253 bytes · lines 4-11 · issuer at line 8 Principal.Federated · sha256 833d78701d6d058ac0cb8e78ef73823b99a0d9e9b9233dbc23e44ee28be8b915

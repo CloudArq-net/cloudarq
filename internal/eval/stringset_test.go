@@ -2,7 +2,10 @@ package eval
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // probes is the fixed corpus every table cell is judged on. "ab" is in both
@@ -466,6 +469,323 @@ func TestCompoundsAgainstAny(t *testing.T) {
 			if got.String() != s.String() {
 				t.Errorf("%s ∨ None = %s, want the set unchanged", s, got)
 			}
+		}
+	}
+}
+
+// A value matched ignoring case admits every spelling of it that differs in
+// ASCII letter case alone, and nothing that differs in any other way. Its
+// rendering is canonical: two writings that differ in case alone are one set.
+func TestIgnoringCaseAdmitsTheValueInAnyASCIICasing(t *testing.T) {
+	s := IgnoringCase("repo:Acme/infra:ref:refs/heads/main")
+	for _, v := range []string{"repo:acme/infra:ref:refs/heads/main", "REPO:ACME/INFRA:REF:REFS/HEADS/MAIN", "repo:Acme/Infra:ref:refs/heads/Main"} {
+		if !s.Contains(v) {
+			t.Errorf("%s admits no %q", s, v)
+		}
+	}
+	for _, v := range []string{"", "repo:acme/infra:ref:refs/heads/mai", "repo:acme/infra:ref:refs/heads/main2", "repo:acne/infra:ref:refs/heads/main", "repo:acme/infra:ref:refs/heads/maim"} {
+		if s.Contains(v) {
+			t.Errorf("%s admits %q", s, v)
+		}
+	}
+	if got, want := s.String(), `anycase:"repo:acme/infra:ref:refs/heads/main"`; got != want {
+		t.Errorf("String() = %s, want %s", got, want)
+	}
+	if got, want := IgnoringCase("REPO:ACME/INFRA:REF:REFS/HEADS/MAIN").String(), s.String(); got != want {
+		t.Errorf("a writing in another case renders %s, want %s", got, want)
+	}
+	if s.IsEmpty() || s.IsTop() || IsUnknown(s) {
+		t.Errorf("%s: IsEmpty %v, IsTop %v, IsUnknown %v; want all false", s, s.IsEmpty(), s.IsTop(), IsUnknown(s))
+	}
+}
+
+// Whether AWS folds a letter outside ASCII onto another spelling is not
+// documented, so a request value holding one may match: such a letter is
+// read as standing for any run of characters. A value written with one
+// cannot be read at all.
+func TestIgnoringCaseAdmitsWhatAWSMayFoldBeyondASCII(t *testing.T) {
+	s := IgnoringCase("refs/heads/main")
+	for _, v := range []string{"refſ/heads/main", "refs/heads/maİn", "ſ"} {
+		if !s.Contains(v) {
+			t.Errorf("%s admits no %q, which AWS may fold onto it", s, v)
+		}
+	}
+	for _, v := range []string{"refs/heads/ma中n", "refſ/heads/mai", "ſrefs/heads/mainx"} {
+		if s.Contains(v) {
+			t.Errorf("%s admits %q, which no folding of its letters spells as the value", s, v)
+		}
+	}
+	u := IgnoringCase("straße")
+	if !IsUnknown(u) || Reason(u) == "" {
+		t.Errorf("IgnoringCase(%q) = %s, want Unknown with a reason", "straße", u)
+	}
+	if got := IgnoringCase("ma中n"); !got.Contains("MA中N") || got.Contains("ma丮n") {
+		t.Errorf("%s: a character with no case must compare as itself", got)
+	}
+}
+
+// Against an exact value the answer is decided by membership; against a
+// pattern, or another value ignoring case, both are kept as an intersection,
+// which answers Contains exactly; joined with a value it admits, it absorbs
+// the value.
+func TestIgnoringCaseMeetsAndJoins(t *testing.T) {
+	s := IgnoringCase("repo:acme/infra")
+	if got := s.Meet(Exact("REPO:ACME/infra")); got.String() != Exact("REPO:ACME/infra").String() {
+		t.Errorf("Meet(Exact admitted) = %s", got)
+	}
+	if got := s.Meet(Exact("repo:acme/other")); !got.IsEmpty() {
+		t.Errorf("Meet(Exact not admitted) = %s, want ∅", got)
+	}
+	if got := s.Meet(IgnoringCase("REPO:ACME/INFRA")); got.String() != s.String() {
+		t.Errorf("Meet(itself in another case) = %s, want %s", got, s)
+	}
+	i := s.Meet(Glob("repo:acme/*"))
+	if got, want := i.String(), `(like:"repo:acme/*" & anycase:"repo:acme/infra")`; got != want {
+		t.Errorf("Meet(Glob) = %s, want %s", got, want)
+	}
+	if !i.Contains("repo:acme/INFRA") || i.Contains("repo:ACME/infra") || i.IsEmpty() {
+		t.Errorf("%s answers Contains wrongly", i)
+	}
+	if got := Glob("repo:acme/*").Meet(s).String(); got != i.String() {
+		t.Errorf("Meet is not commutative: %s vs %s", got, i)
+	}
+	if got := s.Join(Exact("REPO:acme/INFRA")); got.String() != s.String() {
+		t.Errorf("Join(Exact admitted) = %s, want %s", got, s)
+	}
+	if got, want := s.Join(Exact("x")).String(), `("x" | anycase:"repo:acme/infra")`; got != want {
+		t.Errorf("Join(Exact not admitted) = %s, want %s", got, want)
+	}
+}
+
+// Where AWS may fold an exact value onto one matched ignoring case, or may
+// not, neither the value nor nothing is proven, so the Meet is Unknown, in
+// either order, and its reason says what it rests on. Nothing would call a
+// grant AWS may honour one nobody can use; the value would claim a folding
+// no page documents. A value the folding cannot spell is refused outright.
+func TestIgnoringCaseAndAValueAWSMayFoldMeetInAnUnknown(t *testing.T) {
+	set, value := IgnoringCase("refs/heads/main"), Exact("refſ/heads/main")
+	const reason = `whether "ref\u017f/heads/main" is among anycase:"refs/heads/main" rests on how AWS folds a letter outside ASCII with case variants of its own, which no AWS page documents, so the claim is either that value or nothing`
+	for _, got := range []StringSet{set.Meet(value), value.Meet(set)} {
+		if !IsUnknown(got) || Reason(got) != reason {
+			t.Errorf("%s ∧ %s = %s, want Unknown because %s", set, value, got, reason)
+		}
+	}
+	if got := set.Meet(Exact("refſ/heads/mai")); !got.IsEmpty() {
+		t.Errorf("%s ∧ a value no folding spells as it = %s, want ∅", set, got)
+	}
+}
+
+// An intersection is decided by the least certain pattern that does not
+// refuse: a value one pattern admits only on a folding AWS does not document
+// is Undecided, although the other pattern certainly admits it, and one any
+// pattern certainly refuses is Outside, whatever the folding.
+func TestAnIntersectionIsUndecidedWhereAPatternOfItIs(t *testing.T) {
+	s := Glob("ref*").Meet(IgnoringCase("refs/heads/main"))
+	for _, c := range []struct {
+		v    string
+		want Membership
+	}{
+		{"refs/heads/MAIN", Inside},
+		{"refſ/heads/main", Undecided},
+		{"REFſ/heads/main", Outside},
+		{"refs/heads/other", Outside},
+		{"refſ/heads/other", Outside},
+	} {
+		if got := Decide(s, c.v); got != c.want {
+			t.Errorf("Decide(%s, %q) = %s, want %s", s, c.v, membership(got), membership(c.want))
+		}
+	}
+}
+
+// A union is decided by the surest member that does not refuse: a value one
+// member certainly admits is Inside, although another admits it only on a
+// folding AWS does not document, and one admitted only so is Undecided. The
+// sets with no structure answer for every value: Any and Unknown hold it,
+// and None does not.
+func TestAUnionIsDecidedByItsSurestMember(t *testing.T) {
+	u := IgnoringCase("set").Join(Glob("ſe*")).Join(Exact("x"))
+	for _, c := range []struct {
+		s    StringSet
+		v    string
+		want Membership
+	}{
+		{u, "SET", Inside},
+		{u, "x", Inside},
+		{u, "ſet", Inside},
+		{u, "Sſ", Undecided},
+		{u, "other", Outside},
+		{Any(), "ſ", Inside},
+		{Unknown("r"), "ſ", Inside},
+		{None(), "ſ", Outside},
+	} {
+		if got := Decide(c.s, c.v); got != c.want {
+			t.Errorf("Decide(%s, %q) = %s, want %s", c.s, c.v, membership(got), membership(c.want))
+		}
+	}
+}
+
+// foreignValue is a StringSet this package did not build that says it holds
+// one value, and not that it is empty, so that a Meet reads its structure.
+type foreignValue struct {
+	foreignSet
+	v string
+}
+
+func (f foreignValue) Contains(v string) bool { return v == f.v }
+func (foreignValue) IsEmpty() bool            { return false }
+
+// A value met with a set this package did not build is undecided because
+// that set's Contains may be an upper bound, not because of how AWS folds
+// case: the reason names no dialect, and RestsOnFolding does not read it as
+// AWS's.
+func TestAValueMetWithAForeignSetRestsOnNoFolding(t *testing.T) {
+	const want = `whether "a" is among "looks exact" is not known: that set says it may hold the value and never proves it does, so the claim is either that value or nothing`
+	for _, got := range []StringSet{Exact("a").Meet(foreignValue{v: "a"}), Exact("b").Join(Exact("a")).Meet(foreignValue{v: "a"})} {
+		if r := Reason(got); r != want {
+			t.Errorf("the reason is %q, want %q", r, want)
+		}
+		if RestsOnFolding(Caveat{Claim: "sub", Reason: Reason(got), Source: "Meet"}) {
+			t.Errorf("%s is read as resting on how AWS folds case", got)
+		}
+	}
+}
+
+// Contains on a set this package did not build may be an upper bound, so
+// Decide takes its refusal as one and never its admission as proven.
+func TestDecideReadsAForeignSetAsAnUpperBound(t *testing.T) {
+	f := foreignValue{v: "a"}
+	for v, want := range map[string]Membership{"a": Undecided, "b": Outside} {
+		if got := Decide(f, v); got != want {
+			t.Errorf("Decide(a foreign set that says it holds a, %q) = %s, want %s", v, membership(got), membership(want))
+		}
+	}
+}
+
+// A set this package cannot read fails loudly, with words that name the
+// fault: a nil set has no members to decide, and a foreign set has no
+// patterns to intersect. Any answer would be one nothing supports, and a
+// foreign set left out of an intersection would widen it without a word.
+func TestASetThisPackageCannotReadFailsLoudly(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func()
+		want string
+	}{
+		{"Decide on nil", func() { Decide(nil, "a") }, "eval: Decide on a nil StringSet"},
+		{"a pattern met with a foreign set", func() { Glob("a*").Meet(foreignValue{v: "a"}) }, `eval: "looks exact" is not a pattern`},
+	} {
+		func() {
+			defer func() {
+				if got := recover(); got != c.want {
+					t.Errorf("%s panicked with %v, want %q", c.name, got, c.want)
+				}
+			}()
+			c.do()
+		}()
+	}
+}
+
+// Within is whether the meet of two sets renders as the first, answered
+// member by member: a value by membership, which a member undecided on it
+// leaves unproven though another holds it; a pattern only against the
+// same pattern, so that a pattern beside another in the second set is not
+// proven within it; and a union only where each of its members is made
+// again, and nothing beside them but values one of them holds.
+func TestWithinTable(t *testing.T) {
+	const kelvin = "K"
+	for _, c := range []struct {
+		name string
+		s, o StringSet
+		want bool
+	}{
+		{"nothing in a value", None(), Exact("a"), true},
+		{"a value in nothing", Exact("a"), None(), false},
+		{"everything in everything", Any(), Any(), true},
+		{"a value in everything", Exact("a"), Any(), true},
+		{"everything in a value", Any(), Exact("a"), false},
+		{"Unknown in Unknown", Unknown("r"), Unknown("r"), true},
+		{"a value in Unknown", Exact("a"), Unknown("r"), true},
+		{"Unknown in a value", Unknown("r"), Exact("a"), false},
+		{"a value in itself", Exact("a"), Exact("a"), true},
+		{"a value in another", Exact("a"), Exact("b"), false},
+		{"a value in a pattern holding it", Exact("ab"), Glob("a*"), true},
+		{"a value in a pattern not holding it", Exact("ba"), Glob("a*"), false},
+		{"a pattern in itself", Glob("a*"), Glob("a*"), true},
+		{"a pattern in another", Glob("a*"), Glob("b*"), false},
+		{"a pattern in itself beside another", Glob("a*"), Glob("a*").Join(Glob("b*")), false},
+		{"two patterns in themselves", Glob("a*").Join(Glob("b*")), Glob("a*").Join(Glob("b*")), false},
+		{"a pattern in itself beside a value it does not hold", Glob("a*"), Glob("a*").Join(Exact("ba")), true},
+		{"a pattern in values it holds", Glob("a*"), Exact("ab").Join(Exact("c")), false},
+		{"values in values holding them", Exact("a").Join(Exact("b")), Exact("a").Join(Exact("b")).Join(Exact("c")), true},
+		{"values in values holding one", Exact("a").Join(Exact("b")), Exact("a").Join(Exact("c")), false},
+		{"values in a pattern and values", Exact("a").Join(Exact("bx")), Glob("b*").Join(Exact("a")), true},
+		{"a pattern and its intersection in two patterns", Glob("a*").Join(Glob("a*").Meet(Glob("*b"))), Glob("a*").Join(Glob("*b")), true},
+		{"a value AWS may fold, beside it", Exact(kelvin), Exact(kelvin).Join(IgnoringCase("k")), false},
+		{"a value AWS may fold", Exact(kelvin), IgnoringCase("k"), false},
+		{"a value in any case beside a value it may fold onto", IgnoringCase("k"), IgnoringCase("k").Join(Exact(kelvin)), false},
+		{"a value in any case in itself", IgnoringCase("k"), IgnoringCase("k"), true},
+	} {
+		if got := Within(c.s, c.o); got != c.want {
+			t.Errorf("%s: Within(%s, %s) = %t, want %t", c.name, c.s, c.o, got, c.want)
+		}
+		if meet := c.s.Meet(c.o).String() == c.s.String(); meet != c.want {
+			t.Errorf("%s: the meet of %s and %s is %s, which says %t, want %t", c.name, c.s, c.o, c.s.Meet(c.o), meet, c.want)
+		}
+	}
+}
+
+// TestAMeetOfTwoListsTakesTimeAsTheirPairs: a StringLike of n patterns
+// met with a StringEqualsIgnoreCase of n values on one claim is n² pairs,
+// none of which this package decides. Each pair was joined into the union
+// so far one at a time, and every join sorted the whole union again,
+// rendering both members of every comparison: 60 of each took 17 seconds
+// and 264 of each, 4,086 characters of policy, did not finish in ten
+// minutes. The meet is built in a goroutine so that a slow one fails here
+// in five seconds rather than hanging the run.
+func TestAMeetOfTwoListsTakesTimeAsTheirPairs(t *testing.T) {
+	const n = 60
+	var patterns, values StringSet = None(), None()
+	for i := range n {
+		patterns = patterns.Join(Glob("*a" + strconv.Itoa(i)))
+		values = values.Join(IgnoringCase("b" + strconv.Itoa(i)))
+	}
+	done := make(chan StringSet, 1)
+	start := time.Now()
+	go func() { done <- patterns.Meet(values) }()
+	select {
+	case met := <-done:
+		t.Logf("%d patterns met with %d values in %v", n, n, time.Since(start))
+		if members := strings.Count(met.String(), " | ") + 1; members != n*n {
+			t.Errorf("the meet holds %d members, want one for each of the %d pairs", members, n*n)
+		}
+		if met.IsEmpty() {
+			t.Errorf("no pair is decided, so the meet is not proven empty: %s", met)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%d patterns met with %d values have not returned in five seconds", n, n)
+	}
+}
+
+// TestPairsIsWhatAMeetMeetsOneByOne: a meet distributes over the members
+// of two unions, a set that is not one being one member, and decides an
+// empty, everything or Unknown operand whole, meeting no pair.
+func TestPairsIsWhatAMeetMeetsOneByOne(t *testing.T) {
+	two := Glob("a*").Join(Glob("*b"))
+	three := Exact("x").Join(IgnoringCase("y")).Join(Glob("z?"))
+	for _, c := range []struct {
+		s, o StringSet
+		want int
+	}{
+		{two, three, 6},
+		{three, two, 6},
+		{two, Glob("c*"), 2},
+		{Exact("x"), Exact("y"), 1},
+		{two, None(), 0},
+		{two, Any(), 0},
+		{Unknown("not read"), three, 0},
+	} {
+		if got := Pairs(c.s, c.o); got != c.want {
+			t.Errorf("Pairs(%s, %s) = %d, want %d", c.s, c.o, got, c.want)
 		}
 	}
 }

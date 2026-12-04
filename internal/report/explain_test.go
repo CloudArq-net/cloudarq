@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,8 +11,12 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/CloudArq-net/issuers/tenancy"
+
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
+	"github.com/CloudArq-net/cloudarq/internal/registry"
+	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
@@ -408,8 +413,8 @@ func TestAPlainConditionOnAMultivaluedKeyDecidesNothing(t *testing.T) {
 		name, key, headline, place string
 		policy                     []byte
 	}{
-		{"a Facebook user's two values", "cognito-identity.amazonaws.com:amr", "Anyone could assume this role.", "anyone", facebook},
-		{"a password and a second factor", tenant + ":amr", "Anyone on login.microsoftonline.com could assume this role.", "platform", entra},
+		{"a Facebook user's two values", "cognito-identity.amazonaws.com:amr", "Not ruled out: anyone.", "anyone", facebook},
+		{"a password and a second factor", tenant + ":amr", "Not ruled out: anyone on login.microsoftonline.com.", "platform", entra},
 	} {
 		a := ringsOf(t, Admits(c.policy))
 		if a.Headline == nil || a.Headline.Sentence != c.headline || len(a.Grants) != 1 || a.Grants[0].Empty || !slices.Equal(a.Grants[0].Placement, []string{c.place}) || a.Grants[0].PlacementState != "unknown" {
@@ -1037,4 +1042,120 @@ func TestThePolicysResultIsCarried(t *testing.T) {
 		}
 	}
 	t.Logf("the corpus's results: %v", seen)
+}
+
+// TestATokenGitHubNeverMintsIsSatisfiedAndSaidSo: a token whose sub is
+// the text a grant placed with nobody holds it to, a * in a repository's
+// place, satisfies every claim the grant names, as AWS compares them, and
+// the grant's words add, once, that no token GitHub mints has that sub,
+// which is why the grant is in no ring; with one grant, so does the line
+// over the token. A grant placed in a ring that admits the same token says
+// no such thing, and nor does a grant placed with nobody that rejects it.
+func TestATokenGitHubNeverMintsIsSatisfiedAndSaidSo(t *testing.T) {
+	const claims = `{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"`
+	for _, c := range []struct {
+		name, sub string
+		says      []int
+	}{
+		{"77-literal-star-for-the-repository", "repo:octo-org/*", []int{1}},
+		{"80-literal-star-for-the-repository-in-every-form", "repo:octo-org/*:ref:refs/heads/main", []int{1}},
+		{"80-literal-star-for-the-repository-in-every-form", "repo:octo-org@123456/*", []int{2}},
+		// grant 3 admits it too, and is placed with octo-org for its other value
+		{"80-literal-star-for-the-repository-in-every-form", "repo:octo-org/*", nil},
+	} {
+		doc, _ := ringsCase(t, c.name)
+		e := explanationFor(t, doc, []byte(claims+c.sub+`"}`))
+		if len(e.Grants) == 0 {
+			t.Fatalf("%s, sub %s: no grant explained: %+v", c.name, c.sub, e)
+		}
+		for _, o := range e.Grants {
+			none := " No token GitHub mints has this sub, so grant " + strconv.Itoa(o.Number) + " is in no ring."
+			if !slices.Contains(c.says, o.Number) {
+				if strings.Contains(o.Sentence, "No token GitHub mints") {
+					t.Errorf("%s, sub %s: grant %d, placed %v and admitted %v, says %q", c.name, c.sub, o.Number, o.Placement, o.Admitted, o.Sentence)
+				}
+				continue
+			}
+			if !o.Admitted || !slices.Equal(o.Placement, []string{"nobody"}) || len(o.Claims) == 0 || slices.ContainsFunc(o.Claims, func(r ClaimOutcome) bool { return r.Result != "satisfies" }) {
+				t.Errorf("%s, sub %s: grant %d is admitted %v, placed %v, with %+v", c.name, c.sub, o.Number, o.Admitted, o.Placement, o.Claims)
+			}
+			if !strings.HasSuffix(o.Sentence, none) || strings.Count(o.Sentence, "No token GitHub mints") != 1 {
+				t.Errorf("%s, sub %s: grant %d says %q, not once that%s", c.name, c.sub, o.Number, o.Sentence, none)
+			}
+			if len(e.Grants) == 1 && e.Sentence != o.Sentence {
+				t.Errorf("%s, sub %s: the line over the token says %q, its one grant %q", c.name, c.sub, e.Sentence, o.Sentence)
+			}
+		}
+	}
+}
+
+// TestTheIssuerNoTokenIsMintedByIsTheCensuss: the census gives a
+// repository's characters for GitHub Actions alone, and the words saying
+// no token the issuer mints has a sub were read for GitHub's tokens alone.
+// Every issuer the census holds at a URL, the enterprise path among them,
+// is given here, as a later census might list them for it, a subject form
+// whose owner a / ends and the characters of an owner's and a repository's
+// name. Where the parser reads the issuer's sub, a grant holding it to a *
+// in a repository's place is placed with nobody, and a token with that sub
+// satisfies it; the words name the issuer as the census names its
+// platform, as a ring's label does, and name GitHub for GitHub's issuers
+// alone. An issuer whose sub the parser does not read leaves the grant
+// unconstrained, which no tenancy narrows.
+func TestTheIssuerNoTokenIsMintedByIsTheCensuss(t *testing.T) {
+	letters := []ring.CharRange{{First: 'a', Last: 'z'}}
+	given := &ring.Tenancy{
+		SubjectForms:         []ring.SubjectForm{{Lead: "project:", Scope: ring.ScopeOwner, Parts: []ring.Part{{Kind: ring.KindName, Delimiter: "/"}}}},
+		OwnerCharacters:      letters,
+		RepositoryCharacters: letters,
+	}
+	named, unread := map[string]bool{}, 0
+	for _, e := range tenancy.All() {
+		if !strings.HasPrefix(e.Issuer, "https://") {
+			continue
+		}
+		provider := strings.TrimPrefix(string(instanceOf(e)), "https://")
+		r, err := readPolicy(policyOf(`{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/` + provider + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"` + provider + `:sub":"project:acme/*"}}}`))
+		if err != nil || len(r.grants) != 1 || len(r.grants[0].Admits.Terms()) != 1 {
+			t.Errorf("%s: the policy was read as %+v, %v", e.Name, r.grants, err)
+			continue
+		}
+		g := r.grants[0]
+		if _, read := g.Admits.Terms()[0]["sub"]; !read {
+			unread++
+			continue
+		}
+		facts, names := registry.Facts(g.Issuer)
+		facts.Tenancy = given
+		facts.PrincipalModelled = r.doc.Statements[r.statements[0]].ModelsPrincipalOf(g)
+		placement := ring.Classify(g, facts, nil)
+		if !placement.MintsNone {
+			t.Errorf("%s: the grant is placed %+v, not with nobody for want of a token", g.Issuer, placement)
+			continue
+		}
+		grant, err := r.grant(0, placement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok, err := readToken([]byte(`{"iss":"` + string(g.Issuer) + `","sub":"project:acme/*"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := r.outcome(grant, tok)
+		name := platformName(g.Issuer, names)
+		if want := " No token " + name + " mints has this sub, so grant 1 is in no ring."; !o.Admitted || !strings.HasSuffix(o.Sentence, want) {
+			t.Errorf("%s: admitted %v, says %q, not that%s", g.Issuer, o.Admitted, o.Sentence, want)
+		}
+		if names.Platform != "GitHub" && strings.Contains(o.Sentence, "GitHub") {
+			t.Errorf("%s, on %q: the words name GitHub: %q", g.Issuer, names.Platform, o.Sentence)
+		}
+		named[name] = true
+	}
+	for _, name := range []string{"GitHub", "Bitbucket", "HCP Terraform", "Amazon EKS", "Google"} {
+		if !named[name] {
+			t.Errorf("no issuer was named %q; named %v", name, slices.Sorted(maps.Keys(named)))
+		}
+	}
+	if len(named) < 9 || unread == 0 {
+		t.Fatalf("%d names, %d issuers unread; the test would examine too little", len(named), unread)
+	}
 }

@@ -1,0 +1,37 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 383 bytes · 12 lines · 1 credential
+sha256 22d74ca50f50ca2e0a0b96e0bd83a64aed801563da88e137668c6d008ea1e44e
+
+Anyone could sign in as this application through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this application through these credentials: a credential's issuer was not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-main-no-issuer" · Allow · anyone · unknown
+This application admits any token whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main, from an issuer that was not read.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"         exactly this audience · line 7 audiences
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 5 subject
+any other claim  any                                  unconstrained · nothing in the credential narrows it
+
+notes
+  1  no issuer is set; Microsoft requires one, so which identity provider this credential trusts is not stated
+     anomaly · missing-issuer · issuer · issuer
+
+credential[0] "github-main-no-issuer" · offset 14 · 357 bytes · lines 2-11 · sha256 2f421905674b23f2780821f32e234e7ad950a915db21e68e1f6f327d71f7cf90
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

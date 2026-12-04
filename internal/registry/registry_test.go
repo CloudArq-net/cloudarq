@@ -11,6 +11,7 @@ import (
 	"github.com/CloudArq-net/issuers/tenancy"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -321,7 +322,22 @@ func TestTheFactsTheCorpusRestsOn(t *testing.T) {
 		name   string
 		want   ring.Facts
 	}{
-		{"https://app.terraform.io", "HCP Terraform (Terraform Cloud)", shared(ring.Unverified)},
+		// HCP Terraform's tokens name the organization performing the run,
+		// and both subject forms HashiCorp documents lead with it
+		{"https://app.terraform.io", "HCP Terraform (Terraform Cloud)", ring.Facts{
+			IssuerKind: ring.Shared, AnonymousTokens: ring.No,
+			Tenancy: &ring.Tenancy{
+				Claims: []ring.TenancyClaim{
+					{Claim: "terraform_organization_name", Scope: ring.ScopeOwner, Kind: ring.KindName, Recyclable: ring.Yes},
+					{Claim: "terraform_organization_id", Scope: ring.ScopeOwner, Kind: ring.KindID},
+				},
+				SubjectForms: []ring.SubjectForm{
+					{Lead: "organization:", Scope: ring.ScopeOwner, Parts: []ring.Part{{Kind: ring.KindName, Delimiter: ":"}}},
+					{Lead: "organization:", Scope: ring.ScopeOwner, Parts: []ring.Part{{Kind: ring.KindName, Delimiter: ":"}}},
+				},
+				OwnerCharacters: []ring.CharRange{{First: 'A', Last: 'Z'}, {First: 'a', Last: 'z'}, {First: '0', Last: '9'}, {First: '-', Last: '-'}, {First: '_', Last: '_'}},
+			},
+		}},
 		{"https://agent.buildkite.com", "Buildkite", shared(ring.Unverified)},
 		{"https://oidc.circleci.com/org/2c3f7a0e-0000-4000-8000-000000000000", "CircleCI", ring.Facts{
 			IssuerKind: ring.PerTenant, Namespace: ring.NamespaceIssuer, AnonymousTokens: ring.No,
@@ -547,7 +563,10 @@ func TestTheNamespaceIsTheCensus(t *testing.T) {
 // has no key known to be documented. GitHub's enterprise path is one: AWS
 // names a condition key by the provider, and no AWS sentence names a
 // provider at a path under GitHub's issuer, so the census writes the
-// path's keys unverified.
+// path's keys unverified. AWS's page has no tab for HCP Terraform, and
+// says of its Default tab "Use this mapping if your IdP is not listed in
+// the tab options.", so HCP Terraform's keys are the Default tab's: sub and
+// aud are documented, and no claim of HashiCorp's own is.
 func TestTheKeysAWSDocuments(t *testing.T) {
 	cases := []struct {
 		issuer            trust.IssuerRef
@@ -564,6 +583,9 @@ func TestTheKeysAWSDocuments(t *testing.T) {
 		{github, "workflow_ref", false, true},
 		{"https://token.actions.githubusercontent.com/acme-ent", "repository_owner_id", false, false},
 		{"https://token.actions.githubusercontent.com/acme-ent", "sub", false, false},
+		{hcpTerraform, "sub", true, true},
+		{hcpTerraform, "AUD", true, true},
+		{hcpTerraform, "terraform_organization_name", false, true},
 		{"https://gitlab.com", "sub", false, false},
 		{"https://ci.example.com", "sub", false, false},
 		{"https://to" + kelvinSign + "en.actions.githubusercontent.com", "sub", false, false},
@@ -572,6 +594,35 @@ func TestTheKeysAWSDocuments(t *testing.T) {
 		if documented, known := AWSDocumentsConditionKey(c.issuer, c.key); documented != c.documented || known != c.known {
 			t.Errorf("%s, %s: (%v, %v), want (%v, %v)", c.issuer, c.key, documented, known, c.documented, c.known)
 		}
+	}
+}
+
+// hcpTerraform is HCP Terraform's issuer, which AWS's page of condition
+// keys gives no tab of its own.
+const hcpTerraform trust.IssuerRef = "https://app.terraform.io"
+
+// TestAnIssuerWithoutATabIsReadByTheDefaultMapping: the census's keys read
+// an HCP Terraform grant as AWS does, by its Default tab, so a condition on
+// sub constrains the token's sub, and one on aud its azp, or its aud when
+// it sets no azp, and no claim is left Unknown. The document is
+// testdata/policies case 25, read as the command reads it.
+func TestAnIssuerWithoutATabIsReadByTheDefaultMapping(t *testing.T) {
+	const want = `{aud="aws.workload.identity", sub=like:"organization:acme:project:Default Project:workspace:prod:run_phase:*"}`
+	raw, err := os.ReadFile("../../testdata/policies/25-issuer-without-a-tab-read-by-the-default-mapping.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := aws.ParseTrustPolicy(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	vocabulary := aws.DocumentedKeys(AWSDocumentsConditionKey, AWSDocumentsMultivalued, AWSReadsAMultiValuedClaim)
+	gs := d.Grants(trust.TargetRef{Kind: "role", ID: "arn:aws:iam::123456789012:role/deploy"}, vocabulary)
+	if len(gs) != 1 {
+		t.Fatalf("%d grants, want 1", len(gs))
+	}
+	if g := gs[0]; g.Issuer != hcpTerraform || !g.Exact() || g.Admits.String() != want || len(g.Anomalies) != 0 {
+		t.Errorf("on %s: %s, exact %v, anomalies %+v; want %s, exact, and none", g.Issuer, g.Admits, g.Exact(), g.Anomalies, want)
 	}
 }
 
@@ -677,6 +728,8 @@ func TestWhereAWSReadsAKey(t *testing.T) {
 		{github, "OAUD", KeyClaim{Claim: "aud", Table: "aud"}, true},
 		{"https://accounts.google.com", "google/organization_number", KeyClaim{Table: "google:organization_number"}, true},
 		{"https://www.amazon.com", "user_id", KeyClaim{Claim: "User ID", Table: "User ID"}, true},
+		{hcpTerraform, "sub", KeyClaim{Claim: "sub", Table: "sub"}, true},
+		{hcpTerraform, "aud", KeyClaim{Claim: "azp", Fallback: "aud", Table: "azp"}, true},
 		{github, "repository_owner", KeyClaim{}, false},
 		{"https://gitlab.com", "sub", KeyClaim{}, false},
 	}
@@ -684,6 +737,51 @@ func TestWhereAWSReadsAKey(t *testing.T) {
 		if got, ok := AWSConditionKeyClaim(c.issuer, c.key); got != c.want || ok != c.ok {
 			t.Errorf("%s, %s: %+v, %v; want %+v, %v", c.issuer, c.key, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// TestTheKeysAWSRequiresATrustPolicyToTest: the keys of which AWS requires
+// a trust policy trusting an issuer to test one are the census's, for every
+// entry, and none where the census records no such check: GitHub's
+// enterprise path, GitLab.com, HCP Terraform, an issuer nobody surveyed and
+// a look-alike of GitHub's host. The keys handed out are the caller's: an
+// edit to them never reaches the next caller.
+func TestTheKeysAWSRequiresATrustPolicyToTest(t *testing.T) {
+	cases := []struct {
+		issuer trust.IssuerRef
+		keys   []string
+		known  bool
+	}{
+		{github, []string{"sub", "job_workflow_ref"}, true},
+		{"https://TOKEN.actions.githubusercontent.com", []string{"sub", "job_workflow_ref"}, true},
+		{"https://token.actions.githubusercontent.com/acme-ent", nil, false},
+		{"https://gitlab.com", nil, false},
+		{hcpTerraform, nil, false},
+		{"https://ci.example.com", nil, false},
+		{"https://to" + kelvinSign + "en.actions.githubusercontent.com", nil, false},
+	}
+	for _, c := range cases {
+		if keys, known := AWSRequiredConditionKeys(c.issuer); !slices.Equal(keys, c.keys) || known != c.known {
+			t.Errorf("%s: %q, %v; want %q, %v", c.issuer, keys, known, c.keys, c.known)
+		}
+	}
+	keys, _ := AWSRequiredConditionKeys(github)
+	keys[0] = "aud"
+	if again, _ := AWSRequiredConditionKeys(github); !slices.Equal(again, []string{"sub", "job_workflow_ref"}) {
+		t.Errorf("an edit to the keys handed out reached the next caller: %q", again)
+	}
+	checked := 0
+	for _, e := range tenancy.All() {
+		keys, known := AWSRequiredConditionKeys(trust.IssuerRef(instance(e)))
+		if !slices.Equal(keys, e.AWSIdentityProviderControlKeys) || known != (len(e.AWSIdentityProviderControlKeys) > 0) {
+			t.Errorf("%s: %q, %v; the census holds %q", e.Name, keys, known, e.AWSIdentityProviderControlKeys)
+		}
+		if known {
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no census entry records AWS's check; the comparison read nothing")
 	}
 }
 

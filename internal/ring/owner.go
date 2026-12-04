@@ -88,6 +88,10 @@ type Owner struct {
 	// be taken over by whoever registers the name next, and so can a pin on
 	// an id no vendor sentence calls immutable.
 	Recyclable bool
+	// Organisation is, for an AWS account, the organisation a membership
+	// the classifier was given holds it in (HeldMember), empty where none
+	// does, or where two hold it in two organisations.
+	Organisation string
 	// Declared is whether the user declared the owner as theirs.
 	Declared bool
 }
@@ -124,6 +128,9 @@ func (o Owner) String() string {
 	b.WriteString(" on " + strconv.QuoteToASCII(string(o.Issuer)))
 	if o.Namespace != "" {
 		b.WriteString(" in " + string(o.Namespace))
+	}
+	if o.Organisation != "" {
+		b.WriteString(" in organisation " + strconv.QuoteToASCII(o.Organisation))
 	}
 	if o.Recyclable {
 		b.WriteString(" recyclable")

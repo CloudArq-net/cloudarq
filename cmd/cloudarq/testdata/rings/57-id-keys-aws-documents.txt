@@ -9,6 +9,7 @@ A named outsider can assume this role.
   Your pipelines        exact                  No grant is confined to owners declared as yours.
   Your people           exact                  No grant trusts a SAML provider declared as yours.
 
+Enterprise 123: nothing read says its id stays with one owner.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 
 grant 1 of 3 · statement[2] "EnterpriseByID" · Allow · https://token.actions.githubusercontent.com · outsider · exact
@@ -19,6 +20,10 @@ CLAIM            ADMITS               IN WORDS · AS WRITTEN
 aud              "sts.amazonaws.com"  exactly this audience · line 41 StringEquals
 enterprise_id    "123"                exactly this value · line 42 StringEquals
 any other claim  any                  unconstrained · no condition names it
+
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[2].Condition
 
 a token this grant admits
   {
@@ -39,6 +44,10 @@ aud              "sts.amazonaws.com"  exactly this audience · line 27 StringEqu
 repository_id    "456789"             exactly this value · line 28 StringEquals
 any other claim  any                  unconstrained · no condition names it
 
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[1].Condition
+
 a token this grant admits
   {
     "iss": "https://token.actions.githubusercontent.com",
@@ -57,6 +66,10 @@ CLAIM                ADMITS               IN WORDS · AS WRITTEN
 aud                  "sts.amazonaws.com"  exactly this audience · line 13 StringEquals
 repository_owner_id  "123456"             exactly this value · line 14 StringEquals
 any other claim      any                  unconstrained · no condition names it
+
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[0].Condition
 
 a token this grant admits
   {

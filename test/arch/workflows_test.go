@@ -52,9 +52,14 @@ const (
 // an entry cannot outlive the job it was written for.
 //
 // release.yml's build job asks GitHub for a signing identity (id-token) to
-// attest the files it built (attestations). No workflow here writes the
-// repository's contents, packages or releases.
+// attest the files it built (attestations). ci.yml's check job reads the
+// repository's contents, since a token that holds nothing cannot clone a
+// private copy of it. No workflow here writes the repository's contents,
+// packages or releases.
 var jobGrants = map[string]map[string]map[string]string{
+	"ci.yml": {
+		"check": {"contents": "read"},
+	},
 	"release.yml": {
 		"build": {"id-token": "write", "attestations": "write"},
 	},

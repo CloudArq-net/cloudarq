@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // update makes the generator write tables.go instead of comparing it:
@@ -59,8 +60,10 @@ func TestTheTablesAreCaseFoldingTxt(t *testing.T) {
 	for _, m := range mappings {
 		byStatus[m.status]++
 	}
-	t.Logf("%d mappings read, %d C, %d F, %d S, %d T; %d runes with variants, %d with a wide spelling of their own",
-		len(mappings), byStatus['C'], byStatus['F'], byStatus['S'], byStatus['T'], len(derived.variants), len(derived.wide))
+	shifts, rest := shiftsOf(derived.wide)
+	t.Logf("%d mappings read, %d C, %d F, %d S, %d T; %d runes with variants in %d runs, %d with a wide spelling of their own, %d of them one other rune in %d shifts",
+		len(mappings), byStatus['C'], byStatus['F'], byStatus['S'], byStatus['T'], len(derived.variants), len(runsOf(derived.variants)),
+		len(derived.wide), len(derived.wide)-len(rest), len(shifts))
 }
 
 // TestTheGuardRefusesATableTheSourceDoesNotGenerate: a guard that stopped
@@ -335,31 +338,77 @@ func (w widest) reconcile(a, b []rune) error {
 }
 
 // render writes tables.go already in gofmt's layout, so that no formatter's
-// version decides the bytes the guard compares.
+// version decides the bytes the guard compares. The runes with variants are
+// written as runs, and the wide spellings that are one other rune as shifts,
+// which hold the same answers in a fraction of the WebAssembly engine's
+// bytes; TestEveryRuneReadsAsTheSourceDerives holds the lookups to derive.
 func (d derived) render() []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "// Code generated from %s by TestTheTablesAreCaseFoldingTxt. DO NOT EDIT.\n\n", sourcePath)
 	fmt.Fprintf(&b, "// The source is %s,\n// %s, captured %s, sha256 %s.\n", sourceURL, strings.TrimPrefix(sourceVersion, "# "), captured, sourceSHA256)
 	b.WriteString("// It is the Unicode Consortium's data, under the Unicode License v3, whose\n// notice is testdata/license.txt.\n\n")
 	b.WriteString("package casefold\n\n")
-	b.WriteString("// variants is every rune CaseFolding.txt maps, and every rune it maps one\n// onto alone.\n")
-	b.WriteString("var variants = [...]rune{\n")
-	for i := 0; i < len(d.variants); i += 8 {
-		b.WriteString("\t")
-		for j, r := range d.variants[i:min(i+8, len(d.variants))] {
-			if j > 0 {
-				b.WriteString(" ")
-			}
-			fmt.Fprintf(&b, "0x%04X,", r)
-		}
-		b.WriteString("\n")
+	b.WriteString("// variants is every rune CaseFolding.txt maps, and every rune it maps one\n// onto alone, as runs: the runes from the first of a pair to the second.\n")
+	b.WriteString("var variants = [...][2]rune{\n")
+	for _, run := range runsOf(d.variants) {
+		fmt.Fprintf(&b, "\t{0x%04X, 0x%04X},\n", run[0], run[1])
 	}
 	b.WriteString("}\n\n")
-	b.WriteString("// wide is every rune whose wide spelling is not itself, with that spelling.\n")
+	shifts, rest := shiftsOf(d.wide)
+	b.WriteString("// shifts is every rune whose wide spelling is one other rune, as runs: the\n// runes from lo to hi, step apart, each spelled as itself plus by.\n")
+	b.WriteString("var shifts = [...]shift{\n")
+	for _, s := range shifts {
+		fmt.Fprintf(&b, "\t{0x%04X, 0x%04X, %d, %d},\n", s.lo, s.hi, s.step, s.by)
+	}
+	b.WriteString("}\n\n")
+	b.WriteString("// wide is every rune whose wide spelling is neither itself nor one other\n// rune, with that spelling.\n")
 	b.WriteString("var wide = [...]spelling{\n")
-	for _, s := range d.wide {
+	for _, s := range rest {
 		fmt.Fprintf(&b, "\t{0x%04X, %s},\n", s.r, strconv.QuoteToASCII(s.text))
 	}
 	b.WriteString("}\n")
 	return b.Bytes()
+}
+
+// runsOf is sorted runes as the runs of consecutive ones they make.
+func runsOf(runes []rune) [][2]rune {
+	var runs [][2]rune
+	for _, r := range runes {
+		if n := len(runs); n > 0 && runs[n-1][1] == r-1 {
+			runs[n-1][1] = r
+			continue
+		}
+		runs = append(runs, [2]rune{r, r})
+	}
+	return runs
+}
+
+// shiftsOf parts wide spellings sorted by rune into the shifts that hold
+// every one spelled as one other rune and the spellings left. A shift takes
+// the next such rune while it moves by the same amount and stands as far
+// from the last as the shift's step, which its second rune sets; every rune
+// a shift holds, lo plus a multiple of step up to hi, is one of its own.
+func shiftsOf(spellings []spelling) ([]shift, []spelling) {
+	var shifts []shift
+	var rest []spelling
+	for _, s := range spellings {
+		one, size := utf8.DecodeRuneInString(s.text)
+		if s.text == "" || size != len(s.text) || one == utf8.RuneError {
+			rest = append(rest, s)
+			continue
+		}
+		by := one - s.r
+		if n := len(shifts); n > 0 && shifts[n-1].by == by {
+			last := &shifts[n-1]
+			if last.lo == last.hi {
+				last.step = s.r - last.hi
+			}
+			if s.r-last.hi == last.step {
+				last.hi = s.r
+				continue
+			}
+		}
+		shifts = append(shifts, shift{lo: s.r, hi: s.r, step: 1, by: by})
+	}
+	return shifts, rest
 }

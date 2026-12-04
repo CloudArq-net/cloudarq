@@ -1,0 +1,56 @@
+"deploy"  "a1000000-0000-4000-8000-0000000000a1"
+
+Not read: the passwordCredentials and keyCredentials of this application, its secrets and certificates, which are doors of their own and are not answered here, and who its owners are.
+
+read as entra federated identity credentials · 598 bytes · 16 lines · 1 credential
+sha256 d91f2177c476ed1d534c64b53f0b3d3d7969520057cf0734b3ddd7a16f5a088f
+
+A named outsider can sign in as this application through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme and repository 456789 can sign in as this application through these credentials; the repository cannot be declared.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-both" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This application admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_id is 456789 and whose sub matches repo:acme/*, or whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+term 1 of 2
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 8 audiences
+repository_id    "456789"                      exactly this value · line 12 claimsMatchingExpression.value
+sub              like:"repo:acme/*"            any subject beginning repo:acme/ · line 6 subject, line 12 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+term 2 of 2
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"         exactly this audience · line 8 audiences
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 6 subject, line 12 claimsMatchingExpression.value
+any other claim  any                                  unconstrained · nothing in the credential narrows it
+
+notes
+  1  subject and claimsMatchingExpression are both set; Microsoft says they are mutually exclusive, so the credential is read as admitting what either alone would
+     caveat · sub · subject
+  2  same as note 1
+     anomaly · subject-and-expression · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant; the set is an upper bound, so the token is admitted by the bound, not proven admitted by the credential.
+
+credential[0] "github-both" · offset 14 · 572 bytes · lines 2-15 · issuer at line 5 issuer · sha256 cd15e0b32dce799670c8d4682e4c9d1884b08b799bec97ea579106c8c33ab29b
+
+The list of subscriptions was read in part, so which others there are, and who can sign in as the user-assigned managed identities they hold, is not known.
+
+Microsoft Graph's list of service principals was read whole, and none of them is of an application another organisation registered.
+Of the service principals Microsoft Graph listed, none is of an application registered in Microsoft's services tenant.
+Of the service principals Microsoft Graph listed, no other is counted: none is of an application registered in this tenant, and none of the type ManagedIdentity, Legacy, ServiceIdentity or SocialIdp.

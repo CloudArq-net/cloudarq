@@ -1,8 +1,12 @@
 package casefold
 
 import (
+	"bytes"
+	"math"
+	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 )
 
 // TestALetterReadsAsEveryStringItMayFoldTo: each pair is one string under
@@ -64,6 +68,60 @@ func TestEveryLineOfCaseFoldingTxtHolds(t *testing.T) {
 		}
 	}
 	t.Logf("%d C, %d F, %d S and %d T lines examined", byStatus['C'], byStatus['F'], byStatus['S'], byStatus['T'])
+}
+
+// TestEveryRuneReadsAsTheSourceDerives: for every rune from -2 to two past
+// U+10FFFF, and the least and the greatest a rune can hold, HasVariants,
+// IntoASCII and Wide answer what the derivation from the pinned
+// CaseFolding.txt gives, whatever form the tables take: variants for the
+// runes the derivation lists, the wide spelling it gives a rune or else the
+// rune itself, and ASCII text only where that spelling is non-empty and wholly
+// ASCII for a rune past ASCII. The examples and the lines of the source above
+// say what must merge; this says nothing else does, rune by rune.
+func TestEveryRuneReadsAsTheSourceDerives(t *testing.T) {
+	d, err := derive(pinnedMappings(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	variants := map[rune]bool{}
+	for _, r := range d.variants {
+		variants[r] = true
+	}
+	spelled := map[rune]string{}
+	for _, s := range d.wide {
+		spelled[s.r] = s.text
+	}
+	examined, failed := 0, 0
+	read := func(r rune) {
+		examined++
+		text, own := spelled[r]
+		into := r >= utf8.RuneSelf && own && text != "" && strings.IndexFunc(text, func(c rune) bool { return c >= utf8.RuneSelf }) < 0
+		wrong := HasVariants(r) != variants[r] || IntoASCII(r) != into
+		if !own {
+			text = string(r)
+		}
+		if utf8.ValidRune(r) && (Wide(string(r)) != text || Wide("A"+string(r)+"\xff") != "a"+text+"\xff") {
+			wrong = true
+		}
+		if wrong {
+			if failed++; failed <= 20 {
+				t.Errorf("%U: variants %v, into ASCII %v, spelled %+q; the source derives %v, %v, %+q",
+					r, HasVariants(r), IntoASCII(r), Wide(string(r)), variants[r], into, text)
+			}
+		}
+	}
+	for r := rune(-2); r <= utf8.MaxRune+2; r++ {
+		read(r)
+	}
+	for _, r := range []rune{math.MinInt32, math.MaxInt32} {
+		read(r)
+	}
+	if failed > 0 {
+		t.Errorf("%d of %d runes read otherwise than the source derives", failed, examined)
+	}
+	if examined != utf8.MaxRune+7 || len(variants) == 0 || len(spelled) == 0 {
+		t.Errorf("%d runes examined against %d with variants and %d spelled wide", examined, len(variants), len(spelled))
+	}
 }
 
 // TestALetterHasVariantsWhenAFoldingRelatesIt: a letter a line of
@@ -132,4 +190,74 @@ func TestTheTablesHoldEveryRelationTheToolchainKnows(t *testing.T) {
 		t.Fatal("no relation examined")
 	}
 	t.Logf("unicode %s: %d relations examined", unicode.Version, related)
+}
+
+// TestSimpleFoldsToIsTheDecodersFolding: encoding/json reads a member's
+// name as a field's when bytes.EqualFold says they are one, which takes a
+// rune as every rune the toolchain's simple folding cycles it through. For
+// every code point and every ASCII byte, SimpleFoldsTo says the two are one
+// exactly when that cycle does. The standard library is read by this test
+// only.
+func TestSimpleFoldsToIsTheDecodersFolding(t *testing.T) {
+	into := 0
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		name := utf8.AppendRune(nil, r)
+		var folds [utf8.RuneSelf]bool
+		for f := unicode.SimpleFold(r); ; f = unicode.SimpleFold(f) {
+			if f < utf8.RuneSelf {
+				folds[f] = true
+			}
+			if f == r {
+				break
+			}
+		}
+		for a := byte(0); a < utf8.RuneSelf; a++ {
+			want := folds[a] && utf8.ValidRune(r)
+			if got := SimpleFoldsTo(name, string(rune(a))); got != want || want && !bytes.EqualFold(name, []byte{a}) {
+				t.Errorf("SimpleFoldsTo(%+q, %+q) = %v; the decoder's folding says %v", name, a, got, want)
+			}
+			if want && r >= utf8.RuneSelf {
+				into++
+			}
+		}
+	}
+	if into != 4 {
+		t.Errorf("%d pairs of a rune past ASCII and an ASCII letter fold together; want 4, the Kelvin sign with k and K, the long s with s and S", into)
+	}
+	for _, c := range []struct {
+		name, ascii string
+		want        bool
+	}{
+		{"ROLEname", "RoleName", true},
+		{"Aſsume", "ASSUME", true},
+		{"Kind", "kind", true},
+		{"kin", "kind", false},
+		{"kinds", "kind", false},
+		{"ße", "sse", false},
+		{"İd", "id", false},
+		{"\x80", "x", false},
+		{"", "", true},
+	} {
+		if got := SimpleFoldsTo([]byte(c.name), c.ascii); got != c.want || got != bytes.EqualFold([]byte(c.name), []byte(c.ascii)) {
+			t.Errorf("SimpleFoldsTo(%+q, %+q) = %v; want %v, as bytes.EqualFold", c.name, c.ascii, got, c.want)
+		}
+	}
+	if !SimpleFoldsTo([]byte("é"), "é") || SimpleFoldsTo([]byte("É"), "é") {
+		t.Error("a byte of the ASCII name past ASCII is to be one with itself alone")
+	}
+}
+
+// TestSimpleFoldsToIsTheSourcesFolding: the lines of the pinned
+// CaseFolding.txt, of status C or S, that map a rune past ASCII into ASCII
+// are the two SimpleFoldsTo knows.
+func TestSimpleFoldsToIsTheSourcesFolding(t *testing.T) {
+	found := map[rune]byte{}
+	for _, m := range pinnedMappings(t) {
+		if (m.status == 'C' || m.status == 'S') && m.code >= utf8.RuneSelf && m.to[0] < utf8.RuneSelf {
+			found[m.code] = byte(m.to[0])
+		}
+	}
+	if len(found) != 2 || found['K'] != simplyASCII('K') || found['ſ'] != simplyASCII('ſ') {
+		t.Errorf("the simple folding maps %q into ASCII; SimpleFoldsTo knows the Kelvin sign as k and the long s as s", found)
+	}
 }

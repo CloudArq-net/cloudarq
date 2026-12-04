@@ -14,8 +14,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
+	"github.com/CloudArq-net/issuers/tenancy"
 )
 
 const testdata = "../../testdata"
@@ -140,7 +142,10 @@ func TestEveryWitnessIsAdmittedByItsGrant(t *testing.T) {
 					_, named := trust.Claim(read.Claim)
 					return documented && !named
 				}
-				if !engine.Admits.IsEmpty() && !slices.ContainsFunc(slices.Concat(g.Terms...), func(c Claim) bool { return c.Constraint.Kind == kindIntersection || unnamed(c) }) {
+				// a grant placed with nobody admits no token its issuer mints,
+				// so none is offered as one it admits
+				nobody := slices.Equal(g.Placement, []string{"nobody"})
+				if !engine.Admits.IsEmpty() && !nobody && !slices.ContainsFunc(slices.Concat(g.Terms...), func(c Claim) bool { return c.Constraint.Kind == kindIntersection || unnamed(c) }) {
 					t.Errorf("%s grant %d: no witness for a set that admits something: %s", path, g.Number, g.Admits)
 				}
 				continue
@@ -174,6 +179,9 @@ func TestWitnessIsTheSimplestInstance(t *testing.T) {
 		{`like:"repo:acme/*"`, "repo:acme/", true},
 		{`like:"repo:acme*/infra*:*"`, "repo:acme/infra:", true},
 		{`like:"a?c"`, "axc", true},
+		{`anycase:"repo:acme/infra"`, "repo:acme/infra", true},
+		{`(anycase:"b" | like:"c*")`, "b", true},
+		{`(like:"a*" & anycase:"ab")`, "", false},
 		{`like:"*:main"`, ":main", true},
 		{`("a" | "b")`, "a", true},
 		{`(like:"b*" | "a")`, "b", true},
@@ -203,8 +211,31 @@ func TestAUnionOfPatternsIsSaidAsAlternatives(t *testing.T) {
 	}
 }
 
+// TestAValueInAnyCaseIsReadAsAnycase: eval's rendering of a value matched
+// ignoring case is read as the kind anycase, its value the lower-cased one
+// eval keeps, alone and as a pattern of an intersection, and builds the
+// same set again.
+func TestAValueInAnyCaseIsReadAsAnycase(t *testing.T) {
+	for _, s := range []eval.StringSet{eval.IgnoringCase("Repo:ACME/infra"), eval.Glob("repo:*").Meet(eval.IgnoringCase("REPO:acme/x"))} {
+		c, err := constraintOf(s)
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		leaf := c
+		if c.Kind == kindIntersection {
+			leaf = c.Members[1]
+		}
+		if leaf.Kind != "anycase" || strings.ToLower(leaf.Value) != leaf.Value {
+			t.Errorf("%s read as %+v; want the kind anycase with the lower-cased value", s, c)
+		}
+		if got := c.set().String(); got != s.String() {
+			t.Errorf("%s built back as %s", s, got)
+		}
+	}
+}
+
 func TestConstraintReaderRefusesWhatItWasNotTaught(t *testing.T) {
-	for _, text := range []string{"*", "∅", `?("x")`, `("a")`, `("a" | )`, `like:x`, `"a" "b"`, `("a" & "b")`} {
+	for _, text := range []string{"*", "∅", `?("x")`, `("a")`, `("a" | )`, `like:x`, `"a" "b"`, `("a" & "b")`, `anycase:x`, `("a" & anycase:"b")`} {
 		if c, rest, err := parseConstraint(text); err == nil && rest == "" {
 			t.Errorf("%s read as %+v; a rendering outside the grammar must be refused", text, c)
 		}
@@ -485,6 +516,173 @@ func TestAKeyAWSDoesNotDocumentIsNotRead(t *testing.T) {
 		if g := answerFor(t, onGitHub(key, value)).Grants[0]; !g.Exact || !slices.Equal(g.Placement, []string{"outsider"}) || g.PlacementState != "exact" {
 			t.Errorf("%s, a key AWS documents: exact %v, notes %+v, placed %v %s", key, g.Exact, g.Notes, g.Placement, g.PlacementState)
 		}
+	}
+}
+
+// TestAStatementTestingNoKeyAWSRequiresIsNoted: when a role's trust policy
+// trusts GitHub's issuer, AWS checks on creating or updating it that its
+// condition tests sub or job_workflow_ref, and leaves a trust policy that
+// existed before unchecked. An Allow that tests neither carries a note
+// naming both of AWS's pages, the keys as the census lists them, the
+// statement's condition as the construct and the statement as the source.
+// A key that may be one of them, as a letter outside ASCII or a policy
+// variable may make it, takes the note away, as a Deny does, and so does an
+// issuer the census records no such check for, as the enterprise path.
+func TestAStatementTestingNoKeyAWSRequiresIsNoted(t *testing.T) {
+	const github = "token.actions.githubusercontent.com"
+	statement := func(effect, provider, condition string) string {
+		s := `{"Effect":"` + effect + `","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/` + provider + `"},"Action":"sts:AssumeRoleWithWebIdentity"`
+		if condition != "" {
+			s += `,"Condition":` + condition
+		}
+		return s + `}`
+	}
+	policy := func(statements ...string) []byte {
+		return []byte(`{"Version":"2012-10-17","Statement":[` + strings.Join(statements, ",") + `]}`)
+	}
+	equals := func(keys ...string) string {
+		members := make([]string, len(keys))
+		for i, k := range keys {
+			members[i] = strconv.QuoteToASCII(k) + `:"x"`
+		}
+		return `{"StringEquals":{` + strings.Join(members, ",") + `}}`
+	}
+	noted := func(g Grant) (Note, int) {
+		var found Note
+		count := 0
+		for _, n := range g.Notes {
+			if n.Anomaly == "no-identity-provider-control" {
+				found, count = n, count+1
+			}
+		}
+		return found, count
+	}
+	cases := []struct {
+		name string
+		doc  []byte
+		note []bool // whether the grant of each statement, in order, carries the note
+	}{
+		{"no condition at all", policy(statement("Allow", github, "")), []bool{true}},
+		{"aud alone", policy(statement("Allow", github, equals(github+":aud"))), []bool{true}},
+		{"aud and repository_id", policy(statement("Allow", github, equals(github+":aud", github+":repository_id"))), []bool{true}},
+		{"sub of another provider", policy(statement("Allow", github, equals(github+":aud", "accounts.google.com:sub"))), []bool{true}},
+		{"sub", policy(statement("Allow", github, equals(github+":aud", github+":sub"))), []bool{false}},
+		{"sub in capitals", policy(statement("Allow", github, equals(github+":SUB"))), []bool{false}},
+		{"the provider in capitals", policy(statement("Allow", github, equals("Token.Actions.GitHubUserContent.com:sub"))), []bool{false}},
+		{"job_workflow_ref", policy(statement("Allow", github, `{"StringLike":{"`+github+`:job_workflow_ref":"acme/*"}}`)), []bool{false}},
+		{"sub with a long s", policy(statement("Allow", github, equals(github+":\u017fub"))), []bool{false}},
+		{"a variable in the key's place", policy(statement("Allow", github, equals(github+":${aws:username}"))), []bool{false}},
+		{"a variable in the provider's place", policy(statement("Allow", github, equals("${aws:PrincipalTag/provider}:sub"))), []bool{false}},
+		{"a Deny", policy(statement("Allow", github, equals(github+":sub")), statement("Deny", github, equals(github+":aud"))), []bool{false, false}},
+		{"the enterprise path", policy(statement("Allow", github+"/acme-ent", equals(github+"/acme-ent:aud"))), []bool{false}},
+		{"an issuer without the check", policy(statement("Allow", "gitlab.com", equals("gitlab.com:aud"))), []bool{false}},
+		{"one of two statements", policy(statement("Allow", github, equals(github+":sub")), statement("Allow", github, equals(github+":repository_id"))), []bool{false, true}},
+	}
+	for _, c := range cases {
+		a := answerFor(t, c.doc)
+		if len(a.Grants) != len(c.note) {
+			t.Errorf("%s: %d grants, want %d", c.name, len(a.Grants), len(c.note))
+			continue
+		}
+		for _, g := range a.Grants {
+			n, count := noted(g)
+			if want := c.note[g.Statement]; count != map[bool]int{false: 0, true: 1}[want] {
+				t.Errorf("%s, grant %d: the note %d times, want it %v; notes %+v", c.name, g.Number, count, want, g.Notes)
+				continue
+			}
+			if count == 0 {
+				continue
+			}
+			source := "statement[" + strconv.Itoa(g.Statement) + "].Condition"
+			if n.Kind != "anomaly" || n.Claim != "" || n.Construct != "Condition" || n.Source != source || n.Number != len(g.Notes) {
+				t.Errorf("%s, grant %d: the note %+v, want an anomaly on the statement's condition at %s, numbered last of %d", c.name, g.Number, n, source, len(g.Notes))
+			}
+			for _, words := range []string{"sub", "job_workflow_ref", "AWS's page on creating a role for an OIDC provider", "its page on identity-provider controls"} {
+				if !strings.Contains(n.Message, words) {
+					t.Errorf("%s, grant %d: the note %q does not say %q", c.name, g.Number, n.Message, words)
+				}
+			}
+		}
+	}
+}
+
+// TestTheNoteNamesEveryKeyTheCensusLists: the keys the note names are the
+// census's, as many as it lists: GitHub's two today, and one or three
+// should a later census list them for GitHub's issuer. Another issuer's
+// note is held by TestTheNoteNamesAnAWSPageOnlyForGitHub.
+func TestTheNoteNamesEveryKeyTheCensusLists(t *testing.T) {
+	const github = "https://token.actions.githubusercontent.com"
+	const pages = "; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and "
+	const before = ", and the second says IAM does not check trust policies that already existed"
+	for _, c := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"sub"}, "the statement does not test sub" + pages + "does not test it" + before},
+		{[]string{"sub", "job_workflow_ref"}, "the statement tests neither sub nor job_workflow_ref" + pages + "tests neither" + before},
+		{[]string{"sub", "job_workflow_ref", "repository_id"}, "the statement tests none of sub, job_workflow_ref or repository_id" + pages + "tests none of them" + before},
+	} {
+		if got := controlsWords(github, c.keys); got != c.want {
+			t.Errorf("%q:\n got %q\nwant %q", c.keys, got, c.want)
+		}
+	}
+	keys, _ := registry.AWSRequiredConditionKeys(github)
+	a := answerFor(t, []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}]}`))
+	if notes := a.Grants[0].Notes; len(keys) == 0 || len(notes) != 1 || notes[0].Message != controlsWords(github, keys) {
+		t.Errorf("the census's keys %q; the notes %+v", keys, notes)
+	}
+}
+
+// TestTheNoteNamesAnAWSPageOnlyForGitHub: the census records the keys of
+// AWS's check for an issuer and not the page that states it, and the words
+// crediting AWS's page on creating a role for an OIDC provider were read
+// for GitHub's issuer alone. Every other issuer is given keys here as a
+// later census might list them for it: each issuer the census holds, the
+// enterprise path among them, and one it does not survey. The note on a
+// statement that tests none of them names no AWS page and says the census
+// records the check; GitHub's issuer, given the same keys, keeps both pages.
+func TestTheNoteNamesAnAWSPageOnlyForGitHub(t *testing.T) {
+	const github trust.IssuerRef = "https://token.actions.githubusercontent.com"
+	const census = "; the census records that IAM refuses to create or update a trust policy that trusts this issuer and "
+	const already = ", and that IAM does not check trust policies that already existed"
+	forms := []struct {
+		keys           []string
+		untested, none string
+	}{
+		{[]string{"sub"}, "does not test sub", "does not test it"},
+		{[]string{"sub", "job_workflow_ref"}, "tests neither sub nor job_workflow_ref", "tests neither"},
+		{[]string{"sub", "job_workflow_ref", "repository_id"}, "tests none of sub, job_workflow_ref or repository_id", "tests none of them"},
+	}
+	issuers := []trust.IssuerRef{"https://ci.example.com"}
+	for _, e := range tenancy.All() {
+		issuers = append(issuers, instanceOf(e))
+	}
+	others, githubs := 0, 0
+	for _, issuer := range issuers {
+		for _, f := range forms {
+			a, ok := controlsAnomaly(trust.Grant{Issuer: issuer, Effect: trust.Allow}, 0, statementLayout{}, f.keys)
+			if !ok {
+				t.Errorf("%s, %q: no note on a statement that tests no key", issuer, f.keys)
+				continue
+			}
+			if issuer == github {
+				githubs++
+				if !strings.Contains(a.Message, "; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say ") {
+					t.Errorf("%s, %q: the note %q names neither of AWS's pages", issuer, f.keys, a.Message)
+				}
+				continue
+			}
+			others++
+			if strings.Contains(a.Message, "page") {
+				t.Errorf("%s, %q: the note names an AWS page: %q", issuer, f.keys, a.Message)
+			}
+			if want := "the statement " + f.untested + census + f.none + already; a.Message != want {
+				t.Errorf("%s, %q:\n got %q\nwant %q", issuer, f.keys, a.Message, want)
+			}
+		}
+	}
+	if githubs != len(forms) || others < 25*len(forms) {
+		t.Fatalf("GitHub's issuer read %d times and %d others; the test would examine too little", githubs, others)
 	}
 }
 
@@ -949,5 +1147,102 @@ func TestRenderMatchesEncodingJSON(t *testing.T) {
 	e.quote("bad \xff utf-8 \xc0")
 	if want := `"bad \ufffd utf-8 \ufffd"`; string(e.b) != want {
 		t.Errorf("quote of invalid UTF-8:\n got %s\nwant %s", e.b, want)
+	}
+}
+
+// The literal quote writes is the one an encoding/json Encoder writes with
+// SetEscapeHTML(false), for every rune alone and between other text, every
+// byte that cannot start UTF-8, a surrogate's bytes and sequences cut
+// short.
+func TestQuoteIsTheEncodersLiteral(t *testing.T) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	encoded := func(s string) string {
+		b.Reset()
+		if err := enc.Encode(s); err != nil {
+			t.Fatalf("%+q does not encode: %v", s, err)
+		}
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	check := func(s string) {
+		if got, want := jsonLiteral(s), encoded(s); got != want {
+			t.Fatalf("%+q: jsonLiteral writes %s, the Encoder %s", s, got, want)
+		}
+	}
+	for r := rune(0); r <= 0x10ffff; r++ {
+		check(string(r))
+		if r < 0x3000 {
+			check("a" + string(r) + "<b>&\"" + string(r))
+		}
+	}
+	for c := 0x80; c <= 0xff; c++ {
+		check(string([]byte{byte(c)}))
+		check("x" + string([]byte{byte(c), 'y', byte(c)}) + "\u2028")
+	}
+	for _, s := range []string{"", "\xed\xa0\x80", "\xe2\x80", "\xf0\x9f\x98", "\xef\xbf\xbd", "a\xffb\u2029c\x00d\x7f", "repo:acme/service:ref:refs/heads/main"} {
+		check(s)
+	}
+}
+
+// hiddenIn is a grant fixture of one dialect with old written as new, which
+// holds a character a reader sees nothing of.
+func hiddenIn(t *testing.T, file, old, new string) []byte {
+	t.Helper()
+	doc, err := os.ReadFile(filepath.Join(testdata, "grants", "01-one-repo-one-branch", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(doc, []byte(old)) {
+		t.Fatalf("%s does not write %q", file, old)
+	}
+	return bytes.Replace(doc, []byte(old), []byte(new), 1)
+}
+
+// namesWhereItStands checks that an answer's text names a hidden character
+// where it stands in each of the words given and holds none of them as it
+// is, and that its JSON holds the value as the document wrote it.
+func namesWhereItStands(t *testing.T, text, js string, words []string, value string) {
+	t.Helper()
+	if strings.ContainsFunc(text, hiddenInText) {
+		t.Errorf("the text holds a character it does not name:\n%s", text)
+	}
+	for _, w := range words {
+		if !strings.Contains(text, w) {
+			t.Errorf("the text does not say %q:\n%s", w, text)
+		}
+	}
+	if !strings.Contains(js, value) {
+		t.Errorf("the JSON does not hold %+q:\n%s", value, js)
+	}
+}
+
+// A subject an AWS policy writes with a soft hyphen in it, which AWS lets a
+// policy hold, prints as "refs/heads/main" would: the sentence names it
+// where it stands, the quoted value keeps its escape so that a copy of it
+// is the value, and the JSON value is the value the policy wrote.
+func TestAnAWSSubjectNamesTheCharacterItHides(t *testing.T) {
+	doc := hiddenIn(t, "aws.json", "refs/heads/main", `refs/heads/ma\u00adin`)
+	a := AnswerFor(doc, nil)
+	namesWhereItStands(t, a.Text(Options{}), string(a.JSON()), []string{
+		"whose sub is repo:acme/infra:ref:refs/heads/ma<U+00AD>in.",
+		`"repo:acme/infra:ref:refs/heads/ma\u00adin"  exactly this subject`,
+	}, `"constraint":{"kind":"exact","value":"repo:acme/infra:ref:refs/heads/ma`+"\u00ad"+`in"}`)
+}
+
+// A part's name is a quoted string, so a character that reorders or hides
+// the words is its escape there, which is the same name, and so is a
+// control, which is named where it stands, never left out.
+func TestAPartNameEscapesWhatItWouldHide(t *testing.T) {
+	for name, want := range map[string]string{
+		"a\u200bb": `Statement[0] "a\u200bb"`,
+		"a\u200eb": `Statement[0] "a\u200eb"`,
+		"a\x1bb":   `Statement[0] "a\x1bb"`,
+		"a\u0085b": `Statement[0] "a\u0085b"`,
+		"a\nb":     `Statement[0] "a\nb"`,
+	} {
+		if got := partName("Statement", name, 0); got != want {
+			t.Errorf("partName(%+q) = %s, want %s", name, got, want)
+		}
 	}
 }

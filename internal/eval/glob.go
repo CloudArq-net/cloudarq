@@ -31,7 +31,7 @@ func Glob(pattern string) StringSet {
 	if !strings.ContainsAny(pattern, "*?") {
 		return exact{pattern}
 	}
-	if strings.Trim(pattern, "*") == "" {
+	if strings.Count(pattern, "*") == len(pattern) {
 		return full{}
 	}
 	parts := strings.Split(pattern, "*")
@@ -48,6 +48,8 @@ func Glob(pattern string) StringSet {
 // byte at that position: over-admission, the safe direction, on input no
 // cloud API produces.
 func (g glob) Contains(v string) bool { return matchSegments(g.segments, []rune(v)) }
+
+func (g glob) decide(v string) Membership { return certainly(g.Contains(v)) }
 
 // IsEmpty is false: every pattern has a witness, obtained by deleting each "*"
 // and replacing each "?" with any character.

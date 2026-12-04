@@ -7,6 +7,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/issuers"
 	"github.com/CloudArq-net/issuers/tenancy"
 
@@ -93,7 +94,7 @@ func KnownIssuers() []trust.IssuerRef {
 			out = append(out, ref)
 		}
 	}
-	slices.Sort(out)
+	eval.SortOrdered(out)
 	return slices.Compact(out)
 }
 
@@ -102,7 +103,7 @@ func KnownIssuers() []trust.IssuerRef {
 // tenant on them.
 func MultiTenantHosts() []string {
 	hosts := issuers.MultiTenantHosts()
-	slices.Sort(hosts)
+	eval.SortOrdered(hosts)
 	return slices.Compact(hosts)
 }
 
@@ -238,7 +239,7 @@ func namespace(prefix string) ring.Namespace {
 	return ""
 }
 
-// keyed holds the census entry the four condition-key lookups below read,
+// keyed holds the census entry the condition-key lookups below read,
 // for the issuer they were last asked about. A document asks them about its
 // issuer for every condition key of every statement, and tenancy.Match walks
 // every entry's pattern and hands back a copy of the entry it finds, so that
@@ -362,6 +363,23 @@ func AWSConditionKeyClaim(issuer trust.IssuerRef, key string) (read KeyClaim, ok
 	return KeyClaim{Claim: record.Claim, Fallback: record.FallbackClaim, Table: cmp.Or(record.Claim, record.TableClaim)}, ok
 }
 
+// AWSRequiredConditionKeys are the condition keys, each the part after the
+// provider and the colon, of which AWS requires a trust policy that trusts
+// issuer to test one, as the census records AWS's identity-provider
+// controls: IAM refuses to create or update a trust policy whose condition
+// tests none of them, and does not check one that existed before until it
+// is changed. Where AWS's pages name different keys, the census lists each
+// key a page names, so a policy that tests none of them is refused on every
+// page. known is false, and keys nil, when the census records no such check
+// for the issuer or has not surveyed it. The keys are the caller's own.
+func AWSRequiredConditionKeys(issuer trust.IssuerRef) (keys []string, known bool) {
+	e, ok := keyEntry(issuer)
+	if !ok || len(e.AWSIdentityProviderControlKeys) == 0 {
+		return nil, false
+	}
+	return slices.Clone(e.AWSIdentityProviderControlKeys), true
+}
+
 // established is a census answer and whether the census knows it.
 func established(value, known bool) ring.Established {
 	switch {
@@ -411,10 +429,12 @@ func tenancyOf(e tenancy.Issuer) *ring.Tenancy {
 	}
 	withoutCase, known := e.NamesCompareWithoutCase()
 	t := &ring.Tenancy{
-		NotTenancy:      claimKeys(e.NotTenancy),
-		NeverPin:        e.NeverPin,
-		OwnerCharacters: characters(e.OwnerNameCharacters),
-		NamesIgnoreCase: withoutCase && known,
+		NotTenancy:           claimKeys(e.NotTenancy),
+		NeverPin:             e.NeverPin,
+		OwnerCharacters:      characters(e.OwnerNameCharacters),
+		RepositoryCharacters: characters(e.RepositoryNameCharacters),
+		NamesIgnoreCase:      withoutCase && known,
+		NamesCaseKnown:       known,
 	}
 	for _, c := range e.TenancyClaims {
 		kind, known := partKind(c.Kind)

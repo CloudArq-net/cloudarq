@@ -1,0 +1,22 @@
+"deploy"  "deploy@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 3753 bytes · 115 lines · 1 member
+sha256 697953f1f5b9fc7eea16fc1aa3c5e2b5aec7e231a7468df09120cc641c8d8702
+
+Anyone could act as this service account through workload identity federation; who else can is not known, since a member counted outside federation, of the kind domain: or serviceAccount:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone                unknown  grant 1  Anyone could act as this service account through workload identity federation: a member names anyone, or a workload identity pool or a provider whose issuer was not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, 1 domain: member (domain:example.com) and 1 serviceAccount: member (serviceAccount:ci@other-project.iam.gserviceaccount.com) can act as this service account by a role that lets them; the rings place none of them.
+
+grant 1 of 1 · member[0] "allUsers" · Allow · anyone · unknown
+This member is allUsers, which names anyone, so it is read as admitting every identity.
+Exact means the set is known exactly, not that it is small: no construct went unevaluated.
+
+member[0] "allUsers" · offset 2217 · 10 bytes · line 81 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · sha256 4ce683de423f119e52705854abf9473ae7fd8c3860bc91f72a1c77bd24cb0a59

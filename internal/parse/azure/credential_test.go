@@ -2,6 +2,7 @@ package azure
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -36,7 +37,7 @@ type fact struct {
 // The sentences a fact prints, pinned once where several documents share
 // them: a drift in one is a change in what the engine says.
 const (
-	noSubjectConstraint = "neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read omits claimsMatchingExpression, so a constraint on sub may exist that this document does not show"
+	noSubjectConstraint = "neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show"
 	emptySubject        = "subject is the empty string; Graph documents subject as nullable and no documented issuer mints a token whose sub is empty, so it is read as no subject"
 	notOfTheForm        = " is not of the form claims['<name>'] eq '<value>' or claims['<name>'] matches '<value>'; Microsoft documents no other form, so nothing the expression says about the token is modelled"
 )
@@ -96,16 +97,28 @@ var golden = map[string]struct {
 			Message: "2 audiences are set; Microsoft accepts exactly one, so the credential is read as accepting any of them",
 			Source:  "audiences"},
 	}}},
-	"12-claim-name-case": {github, `{` + audience + `, repository_id="456789", sub="` + mainBranch + `"}`, []fact{
+	"12-claim-name-case": {github, `{` + audience + `, sub=?("required claim missing")}`, []fact{
 		{
 			anomaly: trust.Anomaly{Kind: "claim-folded", Claim: "repository_id", Construct: "claims['REPOSITORY_ID']",
-				Message: "claims['REPOSITORY_ID'] is read as claims['repository_id']; Microsoft does not say whether claim names are case-sensitive",
+				Message: "claims['REPOSITORY_ID'] differs from claims['repository_id'] only in case; Microsoft does not say whether claim names are case-sensitive, so whether Entra refuses the expression, applies the clause as written, reads it as claims['repository_id'] or drops that clause alone is not documented, and repository_id is not read",
 				Source:  "claimsMatchingExpression.value"},
 			doubt: true,
 		},
 		{
 			anomaly: trust.Anomaly{Kind: "claim-folded", Claim: "sub", Construct: "claims['SUB']",
-				Message: "claims['SUB'] is read as claims['sub']; Microsoft does not say whether claim names are case-sensitive",
+				Message: "claims['SUB'] differs from claims['sub'] only in case; Microsoft does not say whether claim names are case-sensitive, so whether Entra refuses the expression, applies the clause as written, reads it as claims['sub'] or drops that clause alone is not documented, and sub is not read",
+				Source:  "claimsMatchingExpression.value"},
+			doubt: true,
+		},
+		{
+			anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "sub", Construct: "missing required claim",
+				Message: `the expression names no clause on repository_id or repository_owner_id; Microsoft says a flexible federated identity credential for issuer ` + githubText + ` must match one of them, so whether Entra accepts or evaluates this expression is not documented`,
+				Source:  "claimsMatchingExpression.value"},
+			doubt: true,
+		},
+		{
+			anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "sub", Construct: "missing required claim",
+				Message: `the expression names no clause on sub; Microsoft says a flexible federated identity credential for issuer ` + githubText + ` must match it, so whether Entra accepts or evaluates this expression is not documented`,
 				Source:  "claimsMatchingExpression.value"},
 			doubt: true,
 		},
@@ -125,7 +138,7 @@ var golden = map[string]struct {
 	"15-undocumented-clause": {github, `{` + audience + `, environment=?("undocumented claim"), repository_id=?("undocumented operator"), sub="` + mainBranch + `"}`, []fact{
 		{
 			anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "environment", Construct: "claims['environment']",
-				Message: `Microsoft does not list claims['environment'] for issuer ` + githubText + `, so whether Entra evaluates "claims['environment'] eq 'production'" is not documented`,
+				Message: `Microsoft does not list claims['environment'] for issuer ` + githubText + `, so whether Entra refuses the expression, applies "claims['environment'] eq 'production'" as written or drops that clause alone is not documented, and environment is not read`,
 				Source:  "claimsMatchingExpression.value"},
 			doubt: true,
 		},
@@ -160,7 +173,7 @@ var golden = map[string]struct {
 			Message: `issuer "http://token.actions.githubusercontent.com" does not begin with https://; Entra matches it against the token's iss claim, and every documented issuer states its iss as an https URL`,
 			Source:  "issuer"},
 	}}},
-	"20-miscased-key": {github, `{` + audience + `, sub=?("no subject constraint")}`, []fact{
+	"20-miscased-key": {github, `{}`, []fact{
 		{
 			anomaly: trust.Anomaly{Kind: "miscased-key", Construct: "Subject",
 				Message: `the member "Subject" differs from Graph's "subject" only in case; Graph member names are exact, so it is not read as subject`,
@@ -169,6 +182,12 @@ var golden = map[string]struct {
 		{
 			anomaly: trust.Anomaly{Kind: "no-subject-constraint", Claim: "sub", Construct: "subject", Message: noSubjectConstraint, Source: "subject"},
 			doubt:   true,
+		},
+		{
+			anomaly: trust.Anomaly{Kind: "unknown-member", Construct: "Subject",
+				Message: `the member "Subject" is none this parser knows of a federated identity credential, so what it does to what it admits is not known`,
+				Source:  "Subject"},
+			doubt: true,
 		},
 	}},
 	"21-undocumented-issuer": {google, `{` + audience + `, sub=?("undocumented issuer")}`, []fact{{
@@ -216,6 +235,31 @@ var golden = map[string]struct {
 	"29-empty-subject-with-expression": {github, `{` + audience + `, repository_id="456789", sub="` + mainBranch + `"}`, []fact{
 		{anomaly: trust.Anomaly{Kind: "empty-subject", Claim: "sub", Construct: "subject", Message: emptySubject, Source: "subject"}},
 	}},
+	"30-gitlab-project-id": {gitlab, `{` + audience + `, project_id="57382910", sub=like:"project_path:acme/web:ref_type:branch:ref:*"}`, nil},
+	"31-gitlab-mutable-subject": {gitlab, `{` + audience + `, sub=?("required claim missing")}`, []fact{
+		{
+			anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "namespace_id", Construct: "claims['namespace_id']",
+				Message: `Microsoft says an expression for issuer "https://gitlab.com" must match one of project_id, namespace_id or user_id, but does not list claims['namespace_id'] among the claims and operators it supports for that issuer, so whether Entra refuses the expression, applies "claims['namespace_id'] eq '72'" as written or drops that clause alone is not documented, and namespace_id is not read`,
+				Source:  "claimsMatchingExpression.value"},
+			doubt: true,
+		},
+		{
+			anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "sub", Construct: "missing required claim", Message: gitlabMutable, Source: "claimsMatchingExpression.value"},
+			doubt:   true,
+		},
+	}},
+	"32-gitlab-immutable-subject-alone": {gitlab, `{` + audience + `, sub=?("required claim missing")}`, []fact{{
+		anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "sub", Construct: "missing required claim",
+			Message: `the expression names no clause on project_id, namespace_id or user_id; Microsoft says a flexible federated identity credential for issuer "https://gitlab.com" must match one of them, so whether Entra accepts or evaluates this expression is not documented`,
+			Source:  "claimsMatchingExpression.value"},
+		doubt: true,
+	}}},
+	"33-managed-identity-flexible-resource": {"https://oidc.prod-aks.azure.com/TenantGUID/IssuerGUID", `{` + audience + `, sub=?("unparseable expression")}`, []fact{{
+		anomaly: trust.Anomaly{Kind: trust.Unmodelled, Claim: "sub", Construct: "unparseable clause",
+			Message: `"claims['sub'] matches system:serviceaccount:ns:*"` + notOfTheForm,
+			Source:  "claimsMatchingExpression.value"},
+		doubt: true,
+	}}},
 }
 
 // readCredential loads one golden document by its case name.
@@ -396,11 +440,11 @@ func TestShapesAccepted(t *testing.T) {
 	if _, err := ParseFederatedCredential([]byte(`[]`)); err == nil || !strings.Contains(err.Error(), "a collection of 0 credentials") {
 		t.Errorf("empty array to the singular: %v", err)
 	}
-	// Unknown members and @odata annotations are ignored deliberately, and a
-	// value member holding a scalar is not a collection whatever its case.
+	// A value member holding a scalar is not a collection whatever its case:
+	// it is a member this parser does not know, as future is.
 	c, g := parseOne(t, []byte(`{"@odata.type": "#microsoft.graph.federatedIdentityCredential", "issuer": "https://gitlab.com", "subject": "project_path:acme/infra:ref_type:branch:ref:main", "audiences": ["a"], "description": "d", "id": "x", "future": {"nested": [1]}, "value": "not a collection", "Value": 1}`))
-	if len(g.Anomalies) != 0 || !g.Exact() || c.Name != "" {
-		t.Errorf("unknown members must be ignored: anomalies %v", g.Anomalies)
+	if len(g.Anomalies) != 1 || g.Exact() || c.Name != "" || g.Anomalies[0].Message != `the members "Value", "future" and "value" are none this parser knows of a federated identity credential, so what they do to what it admits is not known` {
+		t.Errorf("unknown members: anomalies%s", renderAnomalies(g.Anomalies))
 	}
 	// Microsoft's own page shows a GET of one credential answered with the
 	// object under a value member; that wrapper is one credential.
@@ -435,22 +479,172 @@ func TestResourceManagerShape(t *testing.T) {
 	if string(g.Source) != strings.TrimSpace(string(raw)) {
 		t.Errorf("Source is not the resource's own bytes: %s", g.Source)
 	}
-	// The list endpoint's collection, nextLink included.
-	cs, err := ParseFederatedCredentials([]byte(`{"value": [` + string(raw) + `, ` + string(raw) + `], "nextLink": "https://management.azure.com/next"}`))
+	// A flexible credential arrives the same way at a preview api-version:
+	// the expression is read from the properties, and the resource labels it.
+	c, _ = parseOne(t, readCredential(t, "33-managed-identity-flexible-resource"))
+	if c.Name != "ficResourceName" || !strings.HasSuffix(c.ID, "/federatedIdentityCredentials/ficResourceName") || c.Subject != "" ||
+		c.Expression == nil || *c.Expression != (Expression{Value: "claims['sub'] matches system:serviceaccount:ns:*", LanguageVersion: 1}) {
+		t.Errorf("flexible resource: name %q id %q subject %q expression %+v", c.Name, c.ID, c.Subject, c.Expression)
+	}
+	// The list endpoint's collection.
+	cs, err := ParseFederatedCredentials([]byte(`{"value": [` + string(raw) + `, ` + string(raw) + `]}`))
 	if err != nil || len(cs) != 2 || cs[1].Name != "ficResourceName" || string(cs[1].Grants(infraApp)[0].Source) != strings.TrimSpace(string(raw)) {
 		t.Errorf("resource collection: %d credentials, err %v", len(cs), err)
 	}
 	// The resource's labels are read from the resource: a name written in
-	// the properties is an unknown member there, ignored as any other.
+	// the properties is an unknown member there, as any other.
 	c, g = parseOne(t, []byte(`{"name": "outer", "properties": {"issuer": "https://gitlab.com", "subject": "s", "audiences": ["a"], "name": "inner", "id": "inner"}}`))
-	if c.Name != "outer" || c.ID != "" || g.Admits.String() != `{aud="a", sub="s"}` || len(g.Anomalies) != 0 {
+	if c.Name != "outer" || c.ID != "" || !g.Admits.IsTop() || joinKinds(g.Anomalies) != "unknown-member" {
 		t.Errorf("labels inside the properties are not the resource's: name %q id %q admits %s%s", c.Name, c.ID, g.Admits, renderAnomalies(g.Anomalies))
 	}
 	// Miscased members are reported wherever they sit, as they are on a
 	// Graph object, under the same sentence.
 	_, g = parseOne(t, []byte(`{"Name": "fic", "properties": {"Issuer": "https://gitlab.com", "subject": "s", "audiences": ["a"]}}`))
-	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key,miscased-key,missing-issuer" {
+	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key,miscased-key,missing-issuer,unknown-member" {
 		t.Errorf("miscased members of a resource: kinds %s%s", kinds, renderAnomalies(g.Anomalies))
+	}
+}
+
+// TestAListNotKnownWholeIsRefused: a collection that names a next page, as
+// Graph and as Resource Manager name one, holds part of a list, and so may
+// one whose count is not the number of its values, or one that carries an
+// annotation this parser does not know: a credential it does not hold could
+// let anyone in. Each is refused, in words that name the member. A next page
+// that is null is none, a count that agrees says nothing more, and what Graph
+// writes about the answer itself says nothing of the list.
+func TestAListNotKnownWholeIsRefused(t *testing.T) {
+	const one = `{"name":"n","issuer":"https://token.actions.githubusercontent.com","subject":"repo:acme/infra:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]}`
+	const page = "so it holds part of a list of credentials, and the credentials on the pages it does not hold could let anyone in; give every page's credentials as one list"
+	refused := 0
+	refuse := func(raw, says string) {
+		t.Helper()
+		refused++
+		if cs, err := ParseFederatedCredentials([]byte(raw)); err == nil || cs != nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: read as %d credentials, err %v; want an error that says %q", raw, len(cs), err, says)
+		}
+	}
+	for _, value := range []string{"[]", "[" + one + "]", "[" + one + "," + one + "]", one} {
+		for _, name := range []string{"nextLink", "@odata.nextLink", "@nextLink", "odata.nextLink", "value@odata.nextLink", "NEXTLINK", "@OData.NextLink"} {
+			refuse(`{"value":`+value+`,"`+name+`":"https://graph.microsoft.com/beta/next"}`, `the document names a next page in its member "`+name+`", `+page)
+		}
+		refuse(`{"nextLink":"","value":`+value+`}`, `the document names a next page in its member "nextLink", `+page)
+		for _, name := range []string{"@odata.count", "@count", "odata.count", "value@odata.count", "@odata.COUNT"} {
+			for _, count := range []string{"7", `"1"`, "null", "1.0", "1e0"} {
+				refuse(`{"value":`+value+`,"`+name+`":`+count+`}`, `the document's member "`+name+`" is `)
+			}
+		}
+		for _, name := range []string{"@odata.deltaLink", "@odata.removed", "@odata.type", "@microsoft.graph.next", "value@odata.bind", "@"} {
+			refuse(`{"`+name+`":null,"value":`+value+`}`, `the document's list of credentials carries the annotation "`+name+`", which this parser does not know, so whether it is the whole list is not known`)
+		}
+	}
+	refuse(`{"value":[`+one+`],"@odata.count":2}`, `the document's member "@odata.count" is 2 and its value holds 1, so whether it holds the whole list of credentials is not known`)
+	if refused < 4*(8+25+6) {
+		t.Fatalf("%d lists tried", refused)
+	}
+	for _, raw := range []string{
+		`{"value":[` + one + `],"nextLink":null}`,
+		`{"value":[` + one + `],"@odata.nextLink":null,"@odata.count":1}`,
+		`{"@odata.context":"https://graph.microsoft.com/beta/$metadata#federatedIdentityCredentials","@microsoft.graph.tips":"Use $select","value":[` + one + `]}`,
+		`{"@odata.context":"https://graph.microsoft.com/beta/$metadata#federatedIdentityCredentials/$entity","value":` + one + `}`,
+	} {
+		if cs, err := ParseFederatedCredentials([]byte(raw)); err != nil || len(cs) != 1 {
+			t.Errorf("%s: read as %d credentials, err %v; want one", raw, len(cs), err)
+		}
+	}
+}
+
+// TestACredentialWithAMemberNotKnownIsNotExact: a member this parser does
+// not know may ask for more than the members it reads, or let in more, so
+// what the credential admits is not known to be what they say: the set is
+// everything, and one caveat on it names every such member. What Microsoft documents
+// a credential to hold, and the Azure CLI writes beside it, is known. A
+// label's name in another case names nothing and asks for nothing.
+func TestACredentialWithAMemberNotKnownIsNotExact(t *testing.T) {
+	const states = `"issuer":"https://gitlab.com","subject":"s","audiences":["a"]`
+	for _, known := range []string{
+		`{"@odata.context":"c","@odata.type":"#microsoft.graph.federatedIdentityCredential","@odata.id":"i","@odata.etag":"e","@odata.editLink":"l","@microsoft.graph.tips":"t","id":"i","name":"n","description":null,` + states + `,"claimsMatchingExpression":null}`,
+		`{"id":"i","name":"n","type":"t","systemData":{"createdBy":"x"},"properties":{` + states + `}}`,
+		`{"id":"i","name":"n","resourceGroup":"rg","systemData":null,"type":"t",` + states + `}`,
+		`{"Name":"n","Description":"d",` + states + `}`,
+		`{"issuer":"https://app.terraform.io","audiences":["a"],"claimsMatchingExpression":{"@odata.type":"#microsoft.graph.federatedIdentityExpression","value":"claims['sub'] eq 'x'","languageVersion":1}}`,
+	} {
+		if _, g := parseOne(t, []byte(known)); !g.Exact() {
+			t.Errorf("%s: a member Microsoft documents is not known: %v", known, g.Admits.Caveats())
+		}
+	}
+	tried := 0
+	for raw, named := range map[string]string{
+		`{` + states + `,"subjects":["*"]}`:                               `the member "subjects" is none`,
+		`{` + states + `,"Subject":"*"}`:                                  `the member "Subject" is none`,
+		`{` + states + `,"@odata.bind":"x"}`:                              `the member "@odata.bind" is none`,
+		`{` + states + `,"properties":{"enabled":false}}`:                 `the member "properties" is none`,
+		`{` + states + `,"nextLink":"https://management.azure.com/next"}`: `the member "nextLink" is none`,
+		`{"id":"i","enabled":false,"properties":{` + states + `}}`:        `the member "enabled" is none`,
+		`{"id":"i","properties":{` + states + `,"notBefore":1}}`:          `the member "properties.notBefore" is none`,
+		`{` + states + `,"b":1,"a":1,"d":1,"c":1,"e":1,"a":2}`:            `the members "a", "b", "c" and 2 more are none`,
+		`{` + states + `,"` + strings.Repeat("x", 300) + `":1}`:           `the member "` + strings.Repeat("x", 200) + `"... is none`,
+		`{` + states + `,"\u202eevil":1}`:                                 `the member "\u202eevil" is none`,
+		`{"issuer":"https://app.terraform.io","audiences":["a"],"claimsMatchingExpression":{"value":"claims['sub'] eq 'x'","languageVersion":1,"negate":true}}`: `the member "claimsMatchingExpression.negate" is none`,
+	} {
+		tried++
+		_, g := parseOne(t, []byte(raw))
+		caveats := g.Admits.Caveats()
+		if g.Exact() || !g.Admits.IsTop() || len(caveats) != 1 || caveats[0].Claim != "" || !strings.HasPrefix(caveats[0].Reason, named) || !strings.HasSuffix(caveats[0].Reason, " to what it admits is not known") {
+			t.Errorf("%s: caveats %v; want one that says %s", raw, caveats, named)
+		}
+	}
+	if tried != 11 {
+		t.Errorf("%d credentials tried", tried)
+	}
+	// However many there are, one sentence names them.
+	var many strings.Builder
+	for i := range 20_000 {
+		fmt.Fprintf(&many, `,"m%d":0`, i)
+	}
+	_, g := parseOne(t, []byte(`{`+states+many.String()+`}`))
+	if len(g.Anomalies) != 1 || len(g.Anomalies[0].Message) > 300 {
+		t.Errorf("20,000 unknown members: %d anomalies", len(g.Anomalies))
+	}
+}
+
+// TestAnotherDialectsDocumentIsRefused: an object holding a member that
+// only another platform's document holds, an AWS trust policy's statements
+// or what a Google Cloud provider is told by, is not a credential whatever
+// else it carries, and is refused in words, wherever in the document it is,
+// rather than read as the credential its other members would state.
+func TestAnotherDialectsDocumentIsRefused(t *testing.T) {
+	const states = `"issuer":"https://token.actions.githubusercontent.com","subject":"repo:acme/infra:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]`
+	tried := 0
+	for member, document := range map[string]string{
+		"Statement":           "an AWS trust policy",
+		"statement":           "an AWS trust policy",
+		"oidc":                "a Google Cloud workload identity pool provider",
+		"OIDC":                "a Google Cloud workload identity pool provider",
+		"attributeMapping":    "a Google Cloud workload identity pool provider",
+		"attributeCondition":  "a Google Cloud workload identity pool provider",
+		"attribute_mapping":   "a Google Cloud workload identity pool provider",
+		"attribute_condition": "a Google Cloud workload identity pool provider",
+	} {
+		foreign := `"` + member + `":[]`
+		for where, raw := range map[string]string{
+			"the document":              `{"Version":"2012-10-17",` + foreign + `,` + states + `}`,
+			"the document ":             `{` + foreign + `,"value":[{` + states + `}]}`,
+			"[1]":                       `[{` + states + `},{` + foreign + `,` + states + `}]`,
+			"value[0]":                  `{"value":[{` + states + `,` + foreign + `}]}`,
+			"value":                     `{"value":{` + states + `,` + foreign + `}}`,
+			"the document's properties": `{"id":"i","properties":{` + foreign + `,` + states + `}}`,
+			"the document  ":            `{"id":"i",` + foreign + `,"properties":{` + states + `}}`,
+		} {
+			tried++
+			cs, err := ParseFederatedCredentials([]byte(raw))
+			want := "federated identity credential: " + strings.TrimSpace(where) + ` holds the member "` + member + `", which is of ` + document + ` and of no federated identity credential, so it is not read as one`
+			if cs != nil || err == nil || err.Error() != want {
+				t.Errorf("%s: read as %d credentials, err %v; want %q", raw, len(cs), err, want)
+			}
+		}
+	}
+	if tried != 8*7 {
+		t.Errorf("%d documents tried", tried)
 	}
 }
 
@@ -714,14 +908,14 @@ func TestNotACredentialDocument(t *testing.T) {
 	// A document recognisable only by a member's case is still a credential
 	// document: every member is refused by name and the facts say so.
 	c, g := parseOne(t, []byte(`{"Issuer": "https://x", "SUBJECT": "s", "AUDIENCES": ["a"]}`))
-	if len(g.Anomalies) != 6 || c.Issuer != "" || c.Subject != "" || c.Audiences != nil {
+	if len(g.Anomalies) != 7 || c.Issuer != "" || c.Subject != "" || c.Audiences != nil {
 		t.Errorf("miscased everything: %+v%s", c, renderAnomalies(g.Anomalies))
 	}
 	// The case that makes a member a misspelling is ASCII case: a name from
 	// another script that only Unicode folding would equate with Graph's is
 	// another member, and neither a mark nor a misspelling.
 	c, g = parseOne(t, []byte(`{"iſſuer": "https://x", "ſubject": "s", "audiences": ["a"]}`))
-	if kinds := joinKinds(g.Anomalies); kinds != "missing-issuer,no-subject-constraint" || c.Issuer != "" || c.Subject != "" {
+	if kinds := joinKinds(g.Anomalies); kinds != "missing-issuer,no-subject-constraint,unknown-member" || c.Issuer != "" || c.Subject != "" {
 		t.Errorf("long s in member names: kinds %s issuer %q subject %q", kinds, c.Issuer, c.Subject)
 	}
 	if _, err := ParseFederatedCredentials([]byte(`{"iſſuer": "https://x", "ſubject": "s"}`)); err == nil || !strings.Contains(err.Error(), "not a credential") {
@@ -749,7 +943,7 @@ func TestNestingIsBoundedByTheReader(t *testing.T) {
 		{"objects one past the bound", strings.Repeat(`{"subject":`, 1001) + `"s"` + strings.Repeat("}", 1001), refused},
 		{"the list that overflowed the stack", nested("[", "]", 2000000), refused},
 		{"the object that overflowed the stack", strings.Repeat(`{"subject":`, 2000000) + `"s"` + strings.Repeat("}", 2000000), refused},
-		{"inside an ignored member, past the bound", `{"issuer": "https://gitlab.com", "subject": "s", "audiences": ["a"], "future": ` + nested("[", "]", 1000) + `}`, refused},
+		{"inside an unknown member, past the bound", `{"issuer": "https://gitlab.com", "subject": "s", "audiences": ["a"], "future": ` + nested("[", "]", 1000) + `}`, refused},
 	}
 	for _, c := range cases {
 		cs, err := ParseFederatedCredentials([]byte(c.raw))
@@ -761,11 +955,11 @@ func TestNestingIsBoundedByTheReader(t *testing.T) {
 			t.Errorf("%s: error %q does not carry %q", c.name, err, c.want)
 		}
 	}
-	// Inside an ignored member, at the bound, the credential is read and the
-	// member ignored as any other.
+	// Inside an unknown member, at the bound, the credential is read and the
+	// member said to be unknown as any other.
 	_, g := parseOne(t, []byte(`{"issuer": "https://gitlab.com", "subject": "s", "audiences": ["a"], "future": `+nested("[", "]", 999)+`}`))
-	if got := g.Admits.String(); got != `{aud="a", sub="s"}` || len(g.Anomalies) != 0 {
-		t.Errorf("nesting at the bound inside an ignored member: admits %s anomalies%s", got, renderAnomalies(g.Anomalies))
+	if got := g.Admits.String(); !g.Admits.IsTop() || joinKinds(g.Anomalies) != "unknown-member" {
+		t.Errorf("nesting at the bound inside an unknown member: admits %s anomalies%s", got, renderAnomalies(g.Anomalies))
 	}
 }
 
@@ -985,15 +1179,15 @@ func TestDuplicateMembers(t *testing.T) {
 	}
 	// A duplicate written in another case is a miscased member, not a duplicate.
 	_, g = parseOne(t, []byte(`{"issuer": "https://gitlab.com", "subject": "a", "Subject": "b", "audiences": ["a"]}`))
-	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key" || g.Admits.String() != `{aud="a", sub="a"}` {
+	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key,unknown-member" || !g.Admits.IsTop() || g.Exact() {
 		t.Errorf("subject beside Subject: kinds %s admits %s", kinds, g.Admits)
 	}
 	// Inside the expression too.
-	_, g = parseOne(t, []byte(`{"issuer": "https://gitlab.com", "audiences": ["a"], "claimsMatchingExpression": {"Value": "claims['sub'] eq 'x'", "value": "claims['sub'] eq 'y'", "languageVersion": 1}}`))
-	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key" || g.Admits.String() != `{aud="a", sub="y"}` {
+	_, g = parseOne(t, []byte(`{"issuer": "https://app.terraform.io", "audiences": ["a"], "claimsMatchingExpression": {"Value": "claims['sub'] eq 'x'", "value": "claims['sub'] eq 'y'", "languageVersion": 1}}`))
+	if kinds := joinKinds(g.Anomalies); kinds != "miscased-key,unknown-member" || !g.Admits.IsTop() || g.Exact() {
 		t.Errorf("Value beside value: kinds %s admits %s", kinds, g.Admits)
 	}
-	if len(g.Anomalies) != 1 || g.Anomalies[0].Source != "claimsMatchingExpression.Value" || g.Anomalies[0].Message != `the member "Value" differs from Graph's "value" only in case; Graph member names are exact, so it is not read as value` {
+	if len(g.Anomalies) != 2 || g.Anomalies[0].Source != "claimsMatchingExpression.Value" || g.Anomalies[0].Message != `the member "Value" differs from Graph's "value" only in case; Graph member names are exact, so it is not read as value` {
 		t.Errorf("miscased member inside the expression:%s", renderAnomalies(g.Anomalies))
 	}
 }
@@ -1093,7 +1287,7 @@ func TestEmptySubject(t *testing.T) {
 		"claims['sub'] eq 'x'",
 		"claims['sub'] eq 'a' or claims['sub'] eq 'b'",
 	} {
-		_, g = parseOne(t, []byte(`{"issuer": "https://gitlab.com", "subject": "", "audiences": ["a"], "claimsMatchingExpression": {"value": "`+expression+`", "languageVersion": 1}}`))
+		_, g = parseOne(t, []byte(`{"issuer": "https://app.terraform.io", "subject": "", "audiences": ["a"], "claimsMatchingExpression": {"value": "`+expression+`", "languageVersion": 1}}`))
 		if kinds := joinKinds(g.Anomalies); !strings.HasPrefix(kinds, "empty-subject") || strings.Contains(kinds, "subject-and-expression") {
 			t.Errorf("empty subject beside %q: kinds %s", expression, kinds)
 		}
@@ -1276,7 +1470,7 @@ func TestQuotedTextIsPrintable(t *testing.T) {
 	}
 	// A long clause yields a bounded sentence.
 	value := "claims['sub'] eq 'a' and claims['x'] eq '" + strings.Repeat("a", 5000) + "'"
-	_, g := parseOne(t, []byte(`{"issuer": "https://gitlab.com", "audiences": ["a"], "claimsMatchingExpression": {"value": `+string(mustJSON(value))+`, "languageVersion": 1}}`))
+	_, g := parseOne(t, []byte(`{"issuer": "https://app.terraform.io", "audiences": ["a"], "claimsMatchingExpression": {"value": `+string(mustJSON(value))+`, "languageVersion": 1}}`))
 	if len(g.Anomalies) != 1 {
 		t.Fatalf("anomalies%s", renderAnomalies(g.Anomalies))
 	}

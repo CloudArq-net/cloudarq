@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 614 bytes · 15 lines · 1 credential
+sha256 26dee941a54b8ba80609ea631d2f52ad2faec25014c3f5c30765db61666dbf1e
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: whether oidc.prod-aks.azure.com/TenantGUID/IssuerGUID requires an account was not surveyed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "ficResourceName" · Allow · https://oidc.prod-aks.azure.com/TenantGUID/IssuerGUID · anyone · unknown
+This workload identity admits any token from oidc.prod-aks.azure.com/TenantGUID/IssuerGUID whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 properties.audiences
+sub              ?("unparseable expression")   not evaluated · note 1 · line 11 properties.claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  "claims['sub'] matches system:serviceaccount:ns:*" is not of the form claims['<name>'] eq '<value>' or claims['<name>'] matches '<value>'; Microsoft documents no other form, so nothing the expression says about the token is modelled
+     caveat · sub · claimsMatchingExpression.value
+  2  same as note 1
+     anomaly · unmodelled-construct · sub · unparseable clause · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://oidc.prod-aks.azure.com/TenantGUID/IssuerGUID",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "ficResourceName" · offset 0 · 613 bytes · lines 1-15 · issuer at line 5 properties.issuer · sha256 17b39e82c349edb68fca586eedecc8317cac33358db045521809f887859c73bf

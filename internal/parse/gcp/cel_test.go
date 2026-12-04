@@ -638,6 +638,14 @@ func TestUnmodelledForms(t *testing.T) {
 		{`google.groups.contains('adm') && assertion.sub == 'a'`, `{sub="a"}`, []doubt{{"groups", "google.groups", `"google.groups.contains('adm')" constrains google.groups, which maps to the claim groups and which Google documents as the set of groups the identity belongs to; a list-valued claim is outside what this parser models, so groups is read as unconstrained`}}},
 		{`attribute.missing == 'x'`, `{}`, []doubt{{"", "attribute.missing", `"attribute.missing == 'x'" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
 		{`assertion.sub == 'a' || attribute.missing == 'x' && assertion.sub == 'b'`, `{sub="a"} | {sub="b"}`, []doubt{{"", "attribute.missing", `"attribute.missing == 'x'" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
+		// The same reference in every other form that names a claim: the
+		// clause constrains no claim the parser can state, so the whole grant
+		// is doubted, never a claim guessed for it.
+		{`attribute.missing`, `{}`, []doubt{{"", "attribute.missing", `"attribute.missing" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
+		{`attribute.missing in ['x']`, `{}`, []doubt{{"", "attribute.missing", `"attribute.missing in ['x']" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
+		{`'x' in attribute.missing`, `{}`, []doubt{{"", "attribute.missing", `"'x' in attribute.missing" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
+		{`has(attribute.missing)`, `{}`, []doubt{{"", "attribute.missing", `"has(attribute.missing)" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
+		{`attribute.missing.startsWith('x')`, `{}`, []doubt{{"", "attribute.missing", `"attribute.missing.startsWith('x')" constrains attribute.missing, which the attribute mapping does not map, so which claim the clause constrains is not stated and nothing it says about the credential is modelled`}}},
 	}
 	res := oidcResolver(githubMapping)
 	for _, c := range cases {
@@ -688,6 +696,48 @@ func TestMappingResolution(t *testing.T) {
 		if got := mappedBy(expression); got != want {
 			t.Errorf("mappedBy(%q) = %+v, want %+v", expression, got, want)
 		}
+	}
+}
+
+// TestSameExpression: two texts are one expression when they parse to the
+// same tree, whatever the spacing, the comments and the quoting of a
+// literal; a different operand, operator, literal or call, a literal that
+// held a raw carriage return, or text that does not parse, is another.
+func TestSameExpression(t *testing.T) {
+	for b, same := range map[string]bool{
+		"assertion.arn.contains('assumed-role') ? assertion.arn : 'x'":                     true,
+		"assertion.arn.contains(\"assumed-role\")?assertion.arn:'x'":                       true,
+		"assertion.arn.contains(r'assumed-role') // a comment\n ? assertion.arn : '''x'''": true,
+		"assertion.arn.contains('assumed-role') ? assertion.arn : 'y'":                     false,
+		"assertion.arn.contains('assumed-role') ? assertion.arn : assertion.x":             false,
+		"assertion.arn.startsWith('assumed-role') ? assertion.arn : 'x'":                   false,
+		"contains(assertion.arn, 'assumed-role') ? assertion.arn : 'x'":                    false,
+		"contains('assumed-role') ? assertion.arn : 'x'":                                   false,
+		"assertion.arn.contains('assumed-role') || assertion.arn":                          false,
+		"assertion.arn.contains('''assumed\r-role''') ? assertion.arn : 'x'":               false,
+		"assertion.arn.contains('assumed\n-role') ? assertion.arn : 'x'":                   false,
+		"assertion.arn.contains('assumed-role') ?":                                         false,
+	} {
+		if got := sameExpression("assertion.arn.contains('assumed-role') ? assertion.arn : 'x'", b); got != same {
+			t.Errorf("%q: %v, want %v", b, got, same)
+		}
+	}
+	if sameExpression("(", "(") {
+		t.Error("text that does not parse is one expression with itself")
+	}
+	// Alike in text and in children, and another node: a bytes literal
+	// beside a string, and a raw carriage return, which cel-go and cel-cpp
+	// read as the line feed an escape writes, beside that escape.
+	for a, b := range map[string]string{
+		"assertion.arn.contains(b'assumed-role')":      "assertion.arn.contains('assumed-role')",
+		"assertion.arn.contains('''assumed\r-role''')": "assertion.arn.contains('assumed\\n-role')",
+	} {
+		if sameExpression(a, b) || sameExpression(b, a) {
+			t.Errorf("%q and %q are one expression", a, b)
+		}
+	}
+	if !sameExpression("contains(assertion.arn, 'x')", "contains( assertion.arn,\"x\" )") {
+		t.Error("a call with no receiver is not one expression with itself")
 	}
 }
 

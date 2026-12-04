@@ -1,26 +1,32 @@
 package report
 
 import (
-	"crypto/sha256"
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
+	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
+	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
 // A collector's bundle in, findings out: every role of one AWS account
 // answered with the owners the reader declared, in the shape a scan's
 // findings are kept in. Each answer is the one AdmitsFor renders for the
-// role's trust policy, with one owner more placed as the reader's: the
-// account the bundle was read from, recognised, which the answer keeps
-// apart from what was declared. Beside it, a role AWS made for one of its
-// services says so (managed.go), which reads the trust of a role on AWS's
-// path and nothing else, and never touches the answer; and the owners the
-// bundle's AWS Organization names, which only the reader can say are
-// theirs, are asked about, with what a yes would move.
+// role's trust policy, with owners more placed as the reader's, each
+// recognised, which the answer keeps apart from what was declared: the
+// account the bundle was read from, and a SAML provider that account's IAM
+// Identity Center roles trust. Beside it, a role AWS
+// made for one of its services says so (managed.go), which reads the trust
+// of a role on AWS's path and nothing else, and never touches the answer;
+// and the owners the bundle's AWS Organization names, which only the
+// reader can say are theirs, are asked about, with what a yes would move.
 
 // BundleFormat is the one bundle this reads, as cloudarq-collect writes it;
 // FindingsFormat is what it writes.
@@ -52,6 +58,13 @@ type Bundle struct {
 	Refused      []BundleRefusal
 	Limits       []string
 	digest       [sha256.Size]byte
+	// identityCenter is the providers recognised as the ones the account's
+	// IAM Identity Center roles trust, read once with the roles, since every
+	// role's answer recognises them.
+	identityCenter []ring.Declaration
+	// members are the memberships the bundle holds (heldMembers), which
+	// every role's answer is placed with.
+	members []ring.Declaration
 }
 
 // BundleRole is one role: its ARN, its name, its path, its trust policy's
@@ -144,6 +157,11 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return Bundle{}, fmt.Errorf("this file is not a CloudArq bundle (%v); give the engine the file cloudarq-collect aws writes", err)
 	}
+	// A member that differs from one read here only by case is refused
+	// before anything read is weighed, since what is read may be its.
+	if err := folded(raw); err != nil {
+		return Bundle{}, err
+	}
 	switch {
 	case c.Format == nil:
 		return Bundle{}, fmt.Errorf("this file is not a CloudArq bundle: it names no format; give the engine the file cloudarq-collect aws writes")
@@ -186,6 +204,7 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	if len(b.Roles) > MaxBundleRoles {
 		return Bundle{}, fmt.Errorf("this bundle holds %d roles, more than the %d IAM holds in one account", len(b.Roles), MaxBundleRoles)
 	}
+	b.identityCenter = identityCenterProviders(b.Roles, "arn:"+c.Partition+":iam::"+c.Account+":saml-provider/")
 	// A refusal's message is the one text of the bundle read through the
 	// strip: a bundle written before the collector took the person out of
 	// what AWS refused still names them, and the engine reads every bundle.
@@ -199,7 +218,91 @@ func ReadBundle(raw []byte) (Bundle, error) {
 		return Bundle{}, err
 	}
 	b.Organization = org
+	b.members = heldMembers(b, raw)
 	return b, nil
+}
+
+// heldMembers are the memberships a bundle holds: the account it was read
+// from and the account that manages its Organization are each in that
+// Organization, which the answer DescribeOrganization gave says, its id
+// and both accounts read whole, as ReadBundle holds them together. A bundle
+// that read no Organization, was refused it, or reads its account in none
+// holds none; and so does one that writes its account, its Organization or
+// a member of it twice, since which of the two the collector meant is not
+// known. Each is held only as a fact: an account in an Organization is the
+// reader's where they declare the Organization (ring.HeldMember).
+func heldMembers(b Bundle, raw []byte) []ring.Declaration {
+	o := b.Organization
+	if o.Status != orgMember || !organizationWrittenOnce(raw) {
+		return nil
+	}
+	var out []ring.Declaration
+	for _, account := range []string{b.Account, o.ManagementAccount} {
+		if m, ok := ring.HeldMember(account, o.ID); ok && !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// organizationWrittenOnce reports whether a bundle writes its account, its
+// Organization, and each member of the Organization once: JSON reads a
+// name the bundle writes twice, in any letter case, as the last of them.
+// Two names are taken as one wherever some case folding may make them one
+// (casefold.Wide), which can only withhold a membership.
+func organizationWrittenOnce(raw []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	var seen []string
+	for d.More() {
+		t, err := d.Token()
+		name, _ := t.(string)
+		wide := casefold.Wide(name)
+		read := wide == "account" || wide == "organization"
+		switch {
+		case err != nil || read && slices.Contains(seen, wide):
+			return false
+		case read:
+			seen = append(seen, wide)
+		}
+		if wide == "organization" {
+			if !organizationMembersOnce(d) {
+				return false
+			}
+			continue
+		}
+		var skipped json.RawMessage
+		if d.Decode(&skipped) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// organizationMembersOnce reads an Organization's object from d, reporting
+// whether it writes each member once, names compared as
+// organizationWrittenOnce compares them. The members are as many as the
+// bundle writes, read or not, so each is looked up among those before it
+// rather than compared with every one.
+func organizationMembersOnce(d *json.Decoder) bool {
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		t, err := d.Token()
+		name, _ := t.(string)
+		wide := casefold.Wide(name)
+		var skipped json.RawMessage
+		if err != nil || seen[wide] || d.Decode(&skipped) != nil {
+			return false
+		}
+		seen[wide] = true
+	}
+	t, err := d.Token()
+	return err == nil && t == json.Delim('}')
 }
 
 // organization reads what the bundle says of its account's Organization
@@ -321,7 +424,8 @@ func awsAccount(s string) bool {
 
 // Findings reads a bundle and renders its findings as JSON: every role
 // answered with the owners declared, one a line as AdmitsFor takes them,
-// and the account the bundle was read from recognised; the bundle's AWS
+// and the account the bundle was read from, and any provider its IAM
+// Identity Center roles trust, recognised; the bundle's AWS
 // Organization, the owners it names that the findings ask about, and for
 // each role what a yes would move; and engine, this engine's name and
 // version, recorded beside them. A bundle this does not read renders as the
@@ -455,14 +559,139 @@ func (a *Answer) locate(management string) {
 
 // recognised are the owners the findings recognise as the reader's
 // without a declaration: the account the scan read, which the collector
-// read with the reader's own credentials, and nothing else. The management
+// read with the reader's own credentials, and the SAML providers that
+// account's IAM Identity Center roles trust (identityCenterProviders), and
+// nothing else. The management
 // account of its Organization and the Organization itself are not: a
 // reseller or a managed service provider may run the one, and the other
 // may hold other companies' accounts, so either, counted as the reader's
 // unasked, would hide exactly the outsider the findings exist to show. The
-// findings ask about those instead.
+// findings ask about those instead. Beside the owners recognised are the
+// memberships the bundle holds (heldMembers), which recognise nobody and
+// are given to the classifier with them: once the reader declares the
+// Organization, the accounts the bundle holds in it are theirs through it.
 func (b Bundle) recognised() []ring.Declaration {
-	return ring.ReadDeclarations("aws:" + b.Account).Owners
+	return slices.Concat(ring.ReadDeclarations("aws:"+b.Account).Owners, b.identityCenter, b.members)
+}
+
+// identityCenterPath begins the path of every role IAM Identity Center
+// makes in an account for a permission set assigned to it, which its guide
+// writes as role/aws-reserved/sso.amazonaws.com/[<aws-region>/]AWSReservedSSO_…
+// in the role's ARN
+// (https://docs.aws.amazon.com/singlesignon/latest/userguide/referencingpermissionsets.html).
+// IAM keeps the path for AWS: CreateRole at /aws-reserved/, at
+// /aws-reserved/sso.amazonaws.com/ and at a Region below it is refused with
+// "The path '…' is reserved for AWS use" (IAM's answer to a test account,
+// 2 November 2026).
+const identityCenterPath = "/aws-reserved/sso.amazonaws.com/"
+
+// identityCenterProviders are the SAML providers the account's IAM
+// Identity Center roles trust, each recognised as the reader's, in a
+// declaration's form and its order: every provider of the account that the
+// trust of a role on Identity Center's path admits through, when that trust
+// admits nobody but providers of the account. Nobody but AWS makes a role
+// there, so the role is Identity Center's, and a provider is the same one
+// whichever role names it: a role on any other path naming it lands with
+// it.
+//
+// The limits, plainly. A bundle is a file, and a path in one is a claim,
+// so the claim is held to the trust the role carries, as managedBy holds a
+// service's: a role on that path whose trust admits anyone but a provider
+// of the account recognises nothing, and neither does one whose path is
+// not known. The scan reads nothing of a SAML provider but the ARN a trust
+// names, so what is recognised is that ARN, and that those roles trust it,
+// and no more: who signs in through the provider is not read, and an admin
+// of the account can put another sign-in service behind that ARN, which
+// the trust would still name. Nor does a provider's name say whose it is:
+// IAM makes a provider named as Identity Center names its own, over any
+// identity provider's metadata, for anyone who may make one (IAM's answer
+// to a test account, 2 November 2026). A trust policy carries no path, so
+// an answer to a pasted policy never recognises a provider.
+func identityCenterProviders(roles []BundleRole, prefix string) []ring.Declaration {
+	var out []ring.Declaration
+	for _, role := range roles {
+		if !onIdentityCenterPath(role.Path) {
+			continue
+		}
+		for _, provider := range admittingProviders(role.Document, prefix) {
+			// Recognised as a declaration of it reads, and only by a name
+			// IAM could have given it, so a provider no declaration could
+			// name, or no provider IAM made, is not recognised.
+			d := ring.ReadDeclarations("saml:" + provider)
+			if isSAMLProviderName(strings.TrimPrefix(provider, prefix)) && len(d.Owners) == 1 && len(d.Refused) == 0 && d.Owners[0].Value == provider {
+				out = append(out, d.Owners[0])
+			}
+		}
+	}
+	eval.Sort(out, func(a, b ring.Declaration) int { return strings.Compare(a.Value, b.Value) })
+	return slices.CompactFunc(out, func(a, b ring.Declaration) bool { return a.Value == b.Value })
+}
+
+// isSAMLProviderName reports whether IAM could give a SAML provider the
+// name: 1 to 128 characters, each matching [\w._-], the length and pattern
+// of SAMLProviderNameType in botocore's model of IAM
+// (botocore/data/iam/2010-05-08/service-2.json), which CreateSAMLProvider
+// takes its name as. \w is read as ASCII letters, digits and "_", the
+// narrower of its readings, so a name only a wider one admits is not
+// recognised.
+func isSAMLProviderName(name string) bool {
+	if len(name) < 1 || len(name) > 128 {
+		return false
+	}
+	for _, c := range []byte(name) {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '_', c == '.', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// onIdentityCenterPath reports whether a role's path is Identity Center's,
+// exactly, or that and one Region.
+func onIdentityCenterPath(path *string) bool {
+	if path == nil {
+		return false
+	}
+	region, ok := strings.CutPrefix(*path, identityCenterPath)
+	if !ok {
+		return false
+	}
+	if region == "" {
+		return true
+	}
+	region, ok = strings.CutSuffix(region, "/")
+	return ok && region != "" && !strings.Contains(region, "/")
+}
+
+// admittingProviders is the providers of the account, by the ARN prefix
+// they share, that a trust policy admits through, when every grant of it
+// that may admit is one's: none otherwise. A grant that admits nobody, as
+// one on an action that is no sign-in of its principal does, is neither
+// one that admits nor one that keeps the others from counting, and nor is
+// a Deny; an effect the parser could not read may be an Allow, so its grant
+// must be a provider's too. A policy the engine does not read admits
+// through none.
+func admittingProviders(document []byte, prefix string) []string {
+	r, err := readPolicy(document)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, g := range r.grants {
+		if g.Admits.IsEmpty() {
+			continue
+		}
+		switch {
+		case g.Effect == trust.Deny:
+		case !aws.IsSAMLIssuer(g.Issuer) || !strings.HasPrefix(string(g.Issuer), prefix):
+			return nil
+		case g.Effect == trust.Allow:
+			out = append(out, string(g.Issuer))
+		}
+	}
+	return out
 }
 
 // Suggestion is an owner the findings ask the reader about, because the
@@ -564,7 +793,8 @@ func (p *placing) moves(asked []Suggestion) []Move {
 // pinnedTo reports whether owner names an owner a population of the
 // grants is pinned to, by the rule the classifier names one by.
 func (p *placing) pinnedTo(owner ring.Declaration) bool {
-	for _, g := range p.placed {
+	for i := range p.placed {
+		g := &p.placed[i]
 		for _, pop := range g.placement.Populations {
 			if slices.ContainsFunc(pop.Owners, func(o ring.Owner) bool { return owner.Names(o, g.facts) }) {
 				return true
@@ -622,7 +852,11 @@ func (e *encoder) moves(moves []Move) {
 func recognitionsOf(recognised []ring.Declaration) []Recognition {
 	out := []Recognition{}
 	for _, d := range recognised {
-		out = append(out, Recognition{Declaration: d.String(), Sentence: recognisedWords})
+		if d.IsHeldMember() {
+			// a membership the bundle holds recognises no owner by itself
+			continue
+		}
+		out = append(out, Recognition{Declaration: d.String(), Sentence: recognisedBy(d.Scope)})
 	}
 	return out
 }

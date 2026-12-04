@@ -1,0 +1,18 @@
+The project's list of service accounts was read whole and holds none, so no service account of it is a door here.
+
+"project"  "//cloudresourcemanager.googleapis.com/projects/acme-prod"
+
+read from a google cloud bundle as a project's bindings · 2683 bytes · 88 lines · 0 members
+sha256 9b54184c88b7819eb3c10a038eb0ca874ede5c4a94ed93bf10c259df52c02033
+
+Who can hold a role on this project, and on everything in it, through workload identity federation is not known: a member counted outside federation, of the kind group:, can stand for a service account, and who can act as one through workload identity federation is not followed; a member of the kind principal:// names no workload identity pool as the engine reads one, and who gets in through it is not known; 3 members the bundle writes (removed), of which neither the kind nor the value was kept, so what they stood for is not known.
+
+  Anyone                unknown    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact      No grant is placed at a whole platform.
+  A named outsider      exact      No grant is placed with a named outsider.
+  Your pipelines        exact      No grant is confined to owners declared as yours.
+  Your people           exact      No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can hold a role on this project, and on everything in it, through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, a role on this project, and on everything in it, is held by 1 group: member and 1 user: member; the rings place none of them.

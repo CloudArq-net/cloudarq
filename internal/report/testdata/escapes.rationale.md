@@ -3,7 +3,7 @@
 **Why this fixture exists.** Every document under `testdata/` is well behaved. Measured over
 the 31 documents the package's `corpus` loads — 24 policies and 7 grant corpora — the sids,
 sentences, claim names, rendered values and witnesses of every grant carry **0** control
-characters between them. The stripping rules in `words.go` and `text.go` would therefore be
+characters between them. The naming rules in `words.go` and `text.go` would therefore be
 asserted over text that never had one in it — a vacuous pass, and the gate would examine
 nothing. This document is the input that makes them examine something.
 
@@ -12,9 +12,9 @@ control character are the four places user configuration reaches the rendering.
 
 | Where | Bytes | Why that place |
 |---|---|---|
-| `Sid` of statement 0 | `\u001b[2K` and `\u0007` | The Sid is printed in the grant's head, in the evidence line and in the document's statement list. `ESC [ 2K` erases the line the terminal is on: a grant that admits everyone could scroll past leaving nothing on the screen. The BEL is the second control byte the fixture's own guard counts, so a strip that handled only ESC would still fail. |
+| `Sid` of statement 0 | `\u001b[2K` and `\u0007` | The Sid is printed in the grant's head, in the evidence line and in the document's statement list. `ESC [ 2K` erases the line the terminal is on: a grant that admits everyone could scroll past leaving nothing on the screen. The BEL is the second control byte the fixture's own guard counts, so naming that handled only ESC would still fail. |
 | `sub` value | `\u001b[31m` | A claim value is the string the sentence quotes, and the sentence is the answer. |
-| condition key `runner\u001b[1menvironment` | `\u001b[1m` | A claim *name* is a table heading and a column width. An escape here moves a column as well as painting it, which is how a stripped value and an unstripped name would still line up wrongly. |
+| condition key `runner\u001b[1menvironment` | `\u001b[1m` | A claim *name* is a table heading and a column width. An escape here moves a column as well as painting it, which is how a named value and an unnamed name would still line up wrongly. |
 | operator `String\u001b[7mLike` | `\u001b[7m` | An operator name reaches the answer through the note that says the construct was not modelled, so the notes are covered too. `ESC [ 7m` reverses the foreground and background, the sequence that most directly makes one line look like another. |
 
 Every escape is written `\u001b`, which is valid JSON and is how a policy carrying one
@@ -24,7 +24,7 @@ system. A fixture written with a raw `0x1b` byte would be a fixture no generator
 **What is deliberately *not* here.** No escape in `Version`, `Effect`, `Action` or
 `Principal`: those are values the engine matches against a fixed vocabulary, so a document
 carrying an escape in one of them is refused or answered `Unknown` before the rendering is
-reached, and asserting stripping on them would assert the wrong layer.
+reached, and asserting naming on them would assert the wrong layer.
 
 **What reaches the witness caption.** The witness caption is the one sentence in `words.go`
 that interpolates a claim name. The shape that reaches it is an unevaluated claim *inside* a

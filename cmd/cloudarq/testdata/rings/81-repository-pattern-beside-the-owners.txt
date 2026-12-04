@@ -1,0 +1,61 @@
+read as an aws trust policy · version 2012-10-17 · 1132 bytes · 36 lines · 2 statements
+sha256 203f4e41c0551584012c72165a64ca92fe347ee03880d0bc313a19f8c6a9cb68
+
+A named outsider can assume this role.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grants 1, 2  github:@123456 and github:@654321 can assume this role; github:@654321 is not declared as yours.
+  Your pipelines        exact               No grant is confined to owners declared as yours.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+owners declared  github:@123456
+
+grant 1 of 2 · statement[0] "OwnerIDsBesideARepositoryPattern" · Allow · https://token.actions.githubusercontent.com · outsider · unknown
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com, whose repository matches octo-org/* and whose repository_owner_id is one of 123456, 654321.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                 IN WORDS · AS WRITTEN
+aud                  "sts.amazonaws.com"    exactly this audience · line 13 StringEquals
+repository           like:"octo-org/*"      any value beginning octo-org/ · line 17 StringLike
+repository_owner_id  ("123456" | "654321")  any of these 2 alternatives · line 14 StringEquals
+any other claim      any                    unconstrained · no condition names it
+
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[0].Condition
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "repository": "octo-org/",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] "OwnerIDsBesideARepositoryPattern" · offset 50 · 596 bytes · lines 4-20 · issuer at line 8 Principal.Federated · sha256 c77b3d171f079d843d30e23da2761e3ab3c235881f35c63817c1a194cc74b463
+
+grant 2 of 2 · statement[1] "OwnerIDsReadWhole" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose repository_owner_id is one of 123456, 654321.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                 IN WORDS · AS WRITTEN
+aud                  "sts.amazonaws.com"    exactly this audience · line 30 StringEquals
+repository_owner_id  ("123456" | "654321")  any of these 2 alternatives · line 31 StringEquals
+any other claim      any                    unconstrained · no condition names it
+
+notes
+  1  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+     anomaly · no-identity-provider-control · Condition · statement[1].Condition
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[1] "OwnerIDsReadWhole" · offset 652 · 473 bytes · lines 21-34 · issuer at line 25 Principal.Federated · sha256 6e4fb58418cbbfcdb29a5ef2728b6709d950c732583b313e440e262e73a3e269

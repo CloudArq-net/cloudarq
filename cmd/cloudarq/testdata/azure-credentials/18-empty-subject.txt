@@ -1,0 +1,38 @@
+read as entra federated identity credentials · 283 bytes · 10 lines · 1 credential
+sha256 2c0d242164d596cd057b625c9f9417e63478250b608bd1a815d2d5a56f14d717
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-empty-subject" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("no subject constraint")    not evaluated · note 1 · line 5 subject
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show
+     caveat · sub · subject
+  2  subject is the empty string; Graph documents subject as nullable and no documented issuer mints a token whose sub is empty, so it is read as no subject
+     anomaly · empty-subject · sub · subject · subject
+  3  same as note 1
+     anomaly · no-subject-constraint · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-infra-empty-subject" · offset 0 · 282 bytes · lines 1-10 · issuer at line 4 issuer · sha256 23a6f05f41526f0fd12431c99707f7f6c0121cc4b692ea82559aedcd98bc40e8

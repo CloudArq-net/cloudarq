@@ -196,6 +196,10 @@ func TestTheAnswerOnlyGrew(t *testing.T) {
 // the answers are.
 const explanationsBeforeRings = "1d45a960dc839c5331ea6e0b4abe4238e02d746955307908ba47400b0bff11f0"
 
+// policiesBeforeRings is how many cases testdata/policies held when the
+// explanations from before the rings were recorded: cases 01 to 24.
+const policiesBeforeRings = 24
+
 var beforeRingsTokens = []string{
 	`{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main","repository_owner_id":"123456"}`,
 	`{"iss":"https://gitlab.com","aud":"sts.amazonaws.com","sub":"project_path:acme/infra:ref_type:branch:ref:main"}`,
@@ -240,6 +244,16 @@ func TestTheExplanationOnlyGrew(t *testing.T) {
 	policies, err := filepath.Glob(filepath.Join(testdata, "policies", "*.json"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The record holds the policies the corpus had before the rings, the
+	// first policiesBeforeRings; a case added since has no explanation from
+	// before them to equal.
+	policies = slices.DeleteFunc(policies, func(path string) bool {
+		n, err := strconv.Atoi(strings.SplitN(filepath.Base(path), "-", 2)[0])
+		return err != nil || n > policiesBeforeRings
+	})
+	if len(policies) != policiesBeforeRings {
+		t.Fatalf("%d policies from before the rings, want %d", len(policies), policiesBeforeRings)
 	}
 	documents = append(documents, policies...)
 	lines := bytes.SplitAfter(before, []byte("\n"))

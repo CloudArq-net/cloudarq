@@ -1,0 +1,33 @@
+read as entra federated identity credentials · 431 bytes · 14 lines · 1 credential
+sha256 c5f733cb61cd848a56243bf10c8f022dfee1da4a510f0657626b557c46948707
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme and github:@123456 can sign in as this workload identity through these credentials and are not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-acme-org" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_owner_id is 123456 and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                        IN WORDS · AS WRITTEN
+aud                  "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+repository_owner_id  "123456"                      exactly this value · line 10 claimsMatchingExpression.value
+sub                  like:"repo:acme/*"            any subject beginning repo:acme/ · line 10 claimsMatchingExpression.value
+any other claim      any                           unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-acme-org" · offset 0 · 430 bytes · lines 1-14 · issuer at line 4 issuer · sha256 202029c017ca7085485a5e04512b5e517f3767e2cd430ea7c6a4136937b2c8a9

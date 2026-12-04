@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 532 bytes · 21 lines · 1 statement
 sha256 34441d8fb671b4b4aad5059a33181f76cf204ad446c1fa7b45ad756c23d4bc3e
 
-Anyone could assume this role.
+Not ruled out: anyone.
 
   Anyone                unknown  grant 1  Anyone could assume this role: cognito-identity.amazonaws.com gives tokens to guests and to whoever signs in.
   Anyone on a platform  exact             No grant is placed at a whole platform.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
@@ -45,6 +46,10 @@ const (
 	// accepts. Past what this parser reads, aud is Unknown and caveated;
 	// under that, the list is a fact.
 	AudienceCount = "audience-count"
+	// DefaultMapping marks a member on attribute.aws_role of an AWS provider
+	// under Google's default mapping, read by that mapping's definition: a
+	// fact, not a doubt, the ARNs it selects stated in the sentence.
+	DefaultMapping = "default-mapping"
 	// DefaultAudience marks a provider with no allowedAudiences, whose
 	// audience is the provider's own resource name: a fact when the name
 	// lets the two forms be derived, a doubt when it does not.
@@ -56,6 +61,10 @@ const (
 	// ProviderDeleted marks a soft-deleted provider, restorable for about
 	// thirty days; the set is kept and declared an upper bound.
 	ProviderDeleted = "provider-deleted"
+	// ProjectNumber marks a provider whose name spells its project by the ID
+	// of the project its reader was given, placed by that project's number:
+	// a fact, not a doubt.
+	ProjectNumber = "project-number"
 	// SubjectLength marks a value written for the claim google.subject maps
 	// to, by a binding or by the condition, longer than Google's limit on
 	// the subject: no credential maps to it, so the set stated is an upper
@@ -87,20 +96,64 @@ const accountClaim trust.ClaimKey = "aws:principalaccount"
 var awsClaims = map[string]trust.ClaimKey{"account": accountClaim}
 
 // awsRoleExpression is the expression Google's default mapping for AWS
-// providers gives attribute.aws_role, as the reference page prints it
-// once its string pieces are joined.
+// providers gives attribute.aws_role, as Google's overview of Workload
+// Identity Federation prints it on one line
+// (https://docs.cloud.google.com/iam/docs/workload-identity-federation,
+// last updated 2026-10-07, read 2026-10-09):
+//
+//	attribute.aws_role=assertion.arn.contains('assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn
+//
+// and says what it does: "This mapping sets google.subject to the caller's
+// ARN and sets attribute.aws_role to the assumed role ARN (without the
+// session name) if a role is assumed, or to the caller's ARN otherwise."
 const awsRoleExpression = "assertion.arn.contains('assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"
 
-// defaultAWSMapping is Google's own: "For AWS providers, if no attribute
-// mapping is defined, the following default mapping applies:
-// {"google.subject":"assertion.arn", "attribute.aws_role": ...}". It
-// applies when the mapping member is absent or an empty object, which
-// proto3 JSON cannot tell apart; a custom mapping replaces it entirely.
+// defaultAWSMapping is Google's own, on the provider's reference page
+// (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers,
+// last updated 2026-09-15, read 2026-10-09), character for character:
+//
+//	For AWS providers, if no attribute mapping is defined, the following default mapping applies:
+//	{
+//	  "google.subject":"assertion.arn",
+//	  "attribute.aws_role":
+//	    "assertion.arn.contains('assumed-role')"
+//	    " ? assertion.arn.extract('{account_arn}assumed-role/')"
+//	    "   + 'assumed-role/'"
+//	    "   + assertion.arn.extract('assumed-role/{role_name}/')"
+//	    " : assertion.arn",
+//	}
+//
+// It applies when the mapping member is absent or an empty object, which
+// proto3 JSON cannot tell apart; a custom mapping replaces it entirely,
+// and one that maps exactly what it maps is read as it (googlesDefault).
 func defaultAWSMapping() map[string]mapped {
 	return map[string]mapped{
 		"google.subject":     {claim: "arn", expression: "assertion.arn"},
-		"attribute.aws_role": {expression: awsRoleExpression, why: "Google's default mapping for AWS providers maps by the expression " + quote(awsRoleExpression) + "; this parser does not evaluate mapping expressions"},
+		"attribute.aws_role": {expression: awsRoleExpression, why: "Google's default mapping for AWS providers maps by the expression " + quote(awsRoleExpression) + "; this parser does not evaluate mapping expressions", defaultRole: "the provider maps nothing of its own, so Google's default mapping for AWS providers applies"},
 	}
+}
+
+// googlesDefault reports whether an AWS provider's attribute mapping maps
+// exactly what Google's default mapping for AWS providers does: two
+// members, google.subject and attribute.aws_role, each a string within
+// Google's length limit that parses to the default's expression, so that
+// only the spacing, the comments and the quoting of a literal may differ.
+// A member written twice leaves the other unwritten, and a value that is
+// not a string has no text, which is no expression. Any other mapping, one
+// more attribute or google.subject mapped from another claim among them,
+// is a custom mapping, read as one.
+func googlesDefault(v *value) bool {
+	written := map[string]string{}
+	for _, m := range v.members {
+		written[m.name] = m.value.text
+	}
+	return len(v.members) == 2 && isDefault(written["google.subject"], "assertion.arn") && isDefault(written["attribute.aws_role"], awsRoleExpression)
+}
+
+// isDefault reports whether a mapping value is the default's expression,
+// documented, within Google's limit on a mapping's length.
+func isDefault(text, documented string) bool {
+	return utf8.RuneCountInString(text) <= mappingLimit && sameExpression(text, documented)
 }
 
 // Provider is one workload identity pool provider as the document states
@@ -134,6 +187,10 @@ type Provider struct {
 	admits   eval.AdmittedSet
 	resolver resolver // how a condition or a binding names a claim under this provider
 	raw      []byte
+	// projectNumber is the number of the project the name spells by ID,
+	// given by the caller (ParseProviderOfProject), "" when the name is read
+	// as written.
+	projectNumber string
 }
 
 // OIDC is the oidc member: the issuer as written, and the audiences read
@@ -169,7 +226,7 @@ type Page struct {
 // once. Everything else is read, and what cannot be understood is Unknown
 // with the reason attached.
 func ParsePage(raw []byte) (Page, error) {
-	page, err := parsePage(raw)
+	page, err := parsePage(raw, Project{})
 	if err != nil {
 		return Page{}, fmt.Errorf("workload identity pool provider: %w", err)
 	}
@@ -180,9 +237,15 @@ func ParsePage(raw []byte) (Page, error) {
 // lists. A page that carries a nextPageToken is refused, so that a pool
 // read from its first page alone never passes as the whole pool.
 func ParseProviders(raw []byte) ([]Provider, error) {
-	page, err := ParsePage(raw)
+	return providersOf(raw, Project{})
+}
+
+// providersOf is ParseProviders for providers of the project given, the
+// zero Project for none.
+func providersOf(raw []byte, project Project) ([]Provider, error) {
+	page, err := parsePage(raw, project)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("workload identity pool provider: %w", err)
 	}
 	if page.NextPageToken != "" {
 		return nil, errors.New("workload identity pool provider: the page carries a nextPageToken, so the pool has providers this document does not hold; read every page with ParsePage")
@@ -193,7 +256,47 @@ func ParseProviders(raw []byte) ([]Provider, error) {
 // ParseProvider reads a document that holds exactly one provider: the
 // object itself, or a list of one.
 func ParseProvider(raw []byte) (Provider, error) {
-	providers, err := ParseProviders(raw)
+	return providerOf(raw, Project{})
+}
+
+// Project is a Google Cloud project as a source the caller trusts names
+// it, Resource Manager's projects.get say: its ID and its number.
+type Project struct {
+	ID     string
+	Number int64
+}
+
+// ParseProviderOfProject is ParseProvider for a provider of the project
+// given, whose ID and number the caller read from a source it trusts.
+// Google names a provider by its project's number: on the provider's
+// reference page
+// (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers,
+// read 2026-10-09), a provider with no allowedAudiences takes "the full
+// canonical resource name of the WorkloadIdentityPoolProvider, with or
+// without the HTTPS prefix", as in
+// "//iam.googleapis.com/projects/<project-number>/locations/<location>/workloadIdentityPools/<pool-id>/providers/<provider-id>"
+// and "https://iam.googleapis.com/projects/<project-number>/…"; and of the
+// principals a binding names, "use your project number, not your project
+// ID" (https://docs.cloud.google.com/iam/docs/workload-identity-federation,
+// read 2026-10-09). A name that spells the project by the ID given is read
+// as that name with the number in place of the ID, so the default audience
+// is derived, and a member that names the pool by the number is read as
+// naming this provider's pool, and one that names it by another number as
+// naming another pool. The fact is stated on the provider, and Name keeps
+// the name as written. Every other name, one by number, one of another
+// project, one of another shape, or none, is read as ParseProvider reads
+// it, and so is every name when the project given has no ID or a number
+// below one: the number is used only where the caller vouches that it is
+// the number of the project the name spells, and never guessed from a
+// name.
+func ParseProviderOfProject(raw []byte, project Project) (Provider, error) {
+	return providerOf(raw, project)
+}
+
+// providerOf is ParseProvider for a provider of the project given, the
+// zero Project for none.
+func providerOf(raw []byte, project Project) (Provider, error) {
+	providers, err := providersOf(raw, project)
 	if err != nil {
 		return Provider{}, err
 	}
@@ -203,17 +306,17 @@ func ParseProvider(raw []byte) (Provider, error) {
 	return providers[0], nil
 }
 
-func parsePage(raw []byte) (Page, error) {
+func parsePage(raw []byte, project Project) (Page, error) {
 	root, err := readDocument(raw)
 	if err != nil {
 		return Page{}, err
 	}
 	switch root.kind {
 	case kindList:
-		providers, err := listedProviders(root.items, "")
+		providers, err := listedProviders(root.items, "", project)
 		return Page{Providers: providers}, err
 	case kindObject:
-		return pageOf(root)
+		return pageOf(root, project)
 	}
 	return Page{}, fmt.Errorf("the document is %s, not an object or a list", root.kind)
 }
@@ -232,7 +335,7 @@ var (
 		"attributeCondition": "attributeCondition", "attribute_condition": "attributeCondition",
 		"oidc": "oidc", "aws": "aws", "saml": "saml", "x509": "x509",
 	}
-	oidcSpellings = spellings{"issuerUri": "issuerUri", "issuer_uri": "issuerUri", "allowedAudiences": "allowedAudiences", "allowed_audiences": "allowedAudiences"}
+	oidcSpellings = spellings{"issuerUri": "issuerUri", "issuer_uri": "issuerUri", "allowedAudiences": "allowedAudiences", "allowed_audiences": "allowedAudiences", "jwksJson": "jwksJson", "jwks_json": "jwksJson", "discoveryUri": "discoveryUri", "discovery_uri": "discoveryUri"}
 	awsSpellings  = spellings{"accountId": "accountId", "account_id": "accountId"}
 	pageSpellings = spellings{"workloadIdentityPoolProviders": "workloadIdentityPoolProviders", "workload_identity_pool_providers": "workloadIdentityPoolProviders", "nextPageToken": "nextPageToken", "next_page_token": "nextPageToken"}
 )
@@ -263,7 +366,7 @@ func isProvider(v *value) bool {
 // trace, and a provider that vanishes from the report is silence. An
 // object with no member at all is the page the list method returns for a
 // pool with no providers.
-func pageOf(root *value) (Page, error) {
+func pageOf(root *value, project Project) (Page, error) {
 	var lists, tokens []*value
 	for _, m := range root.members {
 		if near, ok := resembles(m.name, pageSpellings); ok {
@@ -286,7 +389,10 @@ func pageOf(root *value) (Page, error) {
 	case len(tokens) == 1 && isProvider(root):
 		return Page{}, errors.New("the document carries both a nextPageToken and provider members, so it is neither one provider nor a page")
 	case isProvider(root):
-		return Page{Providers: []Provider{parseProvider(root)}}, nil
+		if err := foreign(root); err != nil {
+			return Page{}, err
+		}
+		return Page{Providers: []Provider{parseProvider(root, project)}}, nil
 	case len(lists) == 0 && len(tokens) == 0 && len(root.members) > 0:
 		return Page{}, errors.New("the document is not a provider: " + noMarks + ", and no workloadIdentityPoolProviders list")
 	}
@@ -301,7 +407,7 @@ func pageOf(root *value) (Page, error) {
 		if lists[0].kind != kindList {
 			return Page{}, fmt.Errorf("the member \"workloadIdentityPoolProviders\" is %s, not a list", lists[0].kind)
 		}
-		providers, err := listedProviders(lists[0].items, "workloadIdentityPoolProviders")
+		providers, err := listedProviders(lists[0].items, "workloadIdentityPoolProviders", project)
 		if err != nil {
 			return Page{}, err
 		}
@@ -310,17 +416,19 @@ func pageOf(root *value) (Page, error) {
 	return page, nil
 }
 
-func listedProviders(items []*value, where string) ([]Provider, error) {
+func listedProviders(items []*value, where string, project Project) ([]Provider, error) {
 	providers := make([]Provider, 0, len(items))
 	for i, item := range items {
 		at := where + "[" + strconv.Itoa(i) + "]"
 		switch {
 		case item.kind != kindObject:
 			return nil, fmt.Errorf("%s is %s, not a provider", at, item.kind)
+		case foreign(item) != nil:
+			return nil, fmt.Errorf("%s: %w", at, foreign(item))
 		case !isProvider(item):
 			return nil, fmt.Errorf("%s is not a provider: %s", at, noMarks)
 		}
-		providers = append(providers, parseProvider(item))
+		providers = append(providers, parseProvider(item, project))
 	}
 	return providers, nil
 }
@@ -333,6 +441,7 @@ func listedProviders(items []*value, where string) ([]Provider, error) {
 type reading struct {
 	anomalies []trust.Anomaly
 	caveats   []eval.Caveat
+	undecided bool // a doubt was stated through undecide
 }
 
 // note records a fact that changes nothing about admission.
@@ -342,6 +451,19 @@ func (r *reading) note(a trust.Anomaly) { r.anomalies = append(r.anomalies, a) }
 func (r *reading) doubt(a trust.Anomaly) {
 	r.note(a)
 	r.caveats = append(r.caveats, eval.Caveat{Claim: a.Claim, Reason: a.Message, Source: a.Source})
+}
+
+// undecide records a doubt about whether a member's binding applies at
+// all, rather than about what it admits where it does: whether the member
+// names this provider's pool, whether it is a workload identity pool's
+// principal or a member Google accepts, whether the binding holds for any
+// request. The grant Bind gives on such a reading may let nobody in. Bind
+// states every doubt of the kind through here, and Undecided reports the
+// mark it leaves, so that a doubt of the kind cannot be stated without
+// being reported.
+func (r *reading) undecide(a trust.Anomaly) {
+	r.doubt(a)
+	r.undecided = true
 }
 
 // written is one member as the document wrote it: the spelling it used
@@ -364,6 +486,49 @@ type resembling struct {
 type filed struct {
 	members  map[string][]written
 	miscased map[string][]resembling
+}
+
+// foreign is why an object is read as no provider of Google's: it holds
+// Statement, an AWS policy's member, or the issuer, subject and audiences
+// of an Entra federated credential and no oidc, each in any ASCII case.
+// Read as a provider it would be one that constrains nothing, beside
+// constraints it writes in the other's words.
+func foreign(v *value) error {
+	held := func(name string) bool {
+		return slices.ContainsFunc(v.members, func(m member) bool { return equalFoldASCII(m.name, name) })
+	}
+	for _, m := range v.members {
+		if equalFoldASCII(m.name, "Statement") {
+			return fmt.Errorf("the object holds %s, a member of an AWS policy, so it is not read as a provider", quote(m.name))
+		}
+	}
+	if held("issuer") && held("subject") && held("audiences") && !held("oidc") {
+		return errors.New("the object holds issuer, subject and audiences, the members of an Entra federated credential, and no oidc, so it is not read as a provider")
+	}
+	return nil
+}
+
+// unknown states each member of an object that Google documents nowhere on
+// the pages read: what it narrows is not known, so the set is an upper
+// bound. known are the members documented, spelt as Google spells them; one
+// that differs from them in ASCII case alone is said by its own reading.
+func (r *reading) unknown(v *value, in string, known spellings) {
+	for _, m := range v.members {
+		if isKnown(m.name, known) {
+			continue
+		}
+		r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: printable(m.name), Message: "the provider writes the member " + quote(in+m.name) + ", which this parser does not know, so what it says of who is admitted is not read", Source: in + printable(m.name)})
+	}
+}
+
+// isKnown is whether a member's name is a documented spelling, or one that
+// differs from it in ASCII case alone.
+func isKnown(name string, known spellings) bool {
+	if _, ok := known[name]; ok {
+		return true
+	}
+	_, ok := resembles(name, known)
+	return ok
 }
 
 // file sorts an object's members. Whether a proto3 JSON parser folds case
@@ -544,19 +709,34 @@ func (r *reading) text(f filed, name, where string, b bearing) (string, presence
 	return v.text, present
 }
 
-// parseProvider reads one provider. It is total: every member is either
-// read, or not read for a stated reason, and a member that bears on
-// admission and could not be read leaves what it bears on Unknown.
+// parseProvider reads one provider of the project given, the zero Project
+// for none. It is total: every member is either read, or not read for a
+// stated reason, and a member that bears on admission and could not be
+// read leaves what it bears on Unknown.
 //
 // The reader's values slice the caller's buffer, which a collector reuses
 // for its next page; a Provider outlives the parse, so it keeps a copy of
 // its own bytes, and of nothing around them.
-func parseProvider(v *value) Provider {
+func parseProvider(v *value, project Project) Provider {
 	r := &reading{}
 	f := file(v, providerSpellings)
 	p := Provider{raw: slices.Clone(v.raw)}
+	r.unknown(v, "", providerSpellings)
+	for _, m := range v.members {
+		switch {
+		case m.value.kind != kindObject:
+		case m.name == "oidc":
+			r.unknown(m.value, "oidc.", oidcSpellings)
+		case m.name == "aws":
+			r.unknown(m.value, "aws.", awsSpellings)
+		}
+	}
 	var named presence
 	p.Name, named = r.text(f, "name", "", labels)
+	placed := p.Name
+	if n, ok := r.placed(p.Name, project); ok {
+		placed, p.projectNumber = n.providerName(), n.project
+	}
 	p.DisplayName, _ = r.text(f, "displayName", "", labels)
 	p.Description, _ = r.text(f, "description", "", labels)
 	p.ExpireTime, _ = r.text(f, "expireTime", "", labels)
@@ -587,7 +767,7 @@ func parseProvider(v *value) Provider {
 	}
 	switch p.Type {
 	case "oidc":
-		p.OIDC, p.issuer, identity["aud"] = r.oidc(f, p.Name, named)
+		p.OIDC, p.issuer, identity["aud"] = r.oidc(f, placed, named)
 	case "aws":
 		p.AWS, identity[accountClaim] = r.aws(f)
 		p.issuer = awsIssuer
@@ -704,7 +884,39 @@ func (r *reading) oidc(f filed, name string, named presence) (*OIDC, trust.Issue
 	o.IssuerURI, issuer = r.issuerOf(inner)
 	var aud eval.StringSet
 	o.AllowedAudiences, aud = r.audience(inner, name, named)
+	if !r.keysAreTheIssuers(v, inner) {
+		issuer = ""
+	}
 	return o, issuer, aud
+}
+
+// keysAreTheIssuers is whether nothing in an oidc object says that the
+// provider verifies tokens against other keys than the ones its issuer
+// publishes. Google says of jwksJson that its keys are used in place of
+// the jwksUri of the issuer's discovery document, "If not set, the
+// `jwksUri` from the discovery document (fetched from the .well-known path
+// of the `issuerUri`) will be used"
+// (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers,
+// read 2026-11-25), and of discoveryUri that it overrides the default
+// "ISSUER_URI/.well-known/openid-configuration"
+// (https://docs.cloud.google.com/iam/docs/manage-workload-identity-pools-providers,
+// read 2026-11-25). Whoever holds keys named so can mint a token of any
+// claims, the issuer's included, so the issuer the document writes says
+// nothing of who is admitted and is not read as one. A member of oidc that
+// Google documents nowhere may name keys too.
+func (r *reading) keysAreTheIssuers(v *value, inner filed) bool {
+	own := true
+	for _, name := range []string{"jwksJson", "discoveryUri"} {
+		switch _, how := r.text(inner, name, "oidc.", wholeGrant); how {
+		case absent:
+		case present:
+			own = false
+			r.doubt(trust.Anomaly{Kind: trust.Unmodelled, Construct: name, Message: "the provider sets oidc." + name + ", so it verifies tokens against keys that are not the ones its issuer publishes; whoever holds them can mint a token with any claims, and who holds them is not known, so its issuer is not read", Source: "oidc." + name})
+		default:
+			own = false
+		}
+	}
+	return own && !slices.ContainsFunc(v.members, func(m member) bool { return !isKnown(m.name, oidcSpellings) })
 }
 
 // issuerOf reads the issuer as written and normalises it to the registry
@@ -910,6 +1122,11 @@ func (r *reading) mapping(f filed, aws bool, res *resolver) map[string]string {
 	if len(entries) == 0 {
 		entries = nil
 	}
+	if aws && googlesDefault(v) {
+		role := resolved["attribute.aws_role"]
+		role.defaultRole = "the provider's attribute mapping is Google's default mapping for AWS providers, as Google prints it"
+		resolved["attribute.aws_role"] = role
+	}
 	res.mapping = resolved
 	return entries
 }
@@ -1008,6 +1225,28 @@ func parsePoolName(name string) (resourceName, bool) {
 		return resourceName{}, false
 	}
 	return resourceName{project: parts[1], location: parts[3], pool: parts[5]}, true
+}
+
+// placed is the provider's name as Google spells it, the project by
+// number, where the name spells the project by the ID of the project given
+// and that project's number is given, and whether it is; the fact is
+// stated. Anywhere else the name is read as written: a name not read is
+// "", which is no name of the form, and the project a name of the form
+// spells is never "", so the zero Project places nothing.
+func (r *reading) placed(name string, project Project) (resourceName, bool) {
+	n, ok := parseProviderName(name)
+	if !ok || n.numbered() || n.project != project.ID || project.Number < 1 {
+		return resourceName{}, false
+	}
+	n.project = strconv.FormatInt(project.Number, 10)
+	r.note(trust.Anomaly{Kind: ProjectNumber, Construct: "name", Message: "the name spells the project by its ID, " + quote(project.ID) + "; Google names a project by its number in a provider's full resource name and in the pool a member names, and the number given for that project, " + n.project + ", places the provider as " + quote(n.providerName()), Source: "name"})
+	return n, true
+}
+
+// providerName is the provider's full resource name, as a provider's name
+// writes it.
+func (n resourceName) providerName() string {
+	return n.poolName() + "/providers/" + n.provider
 }
 
 // numbered reports whether the project is spelt by number, as the API

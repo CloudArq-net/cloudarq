@@ -5,10 +5,12 @@ how the packages divide the work, and the rules the tests hold them to.
 
 ## What it computes
 
-A trust policy is read into **grants**. A grant says that tokens from one issuer, whose claims
-satisfy some constraints, may assume the target. The constraints are held as an
-**admitted set**: a union of terms, each term a conjunction of one set of values per claim.
-Each per-claim set is built from five kinds of node:
+A trust policy is read into **grants**, and so are a federated identity credential, a workload
+identity pool provider, and a member of an allow policy's binding met with a provider of its
+pool. A grant says that tokens from one issuer, whose claims satisfy some constraints, may
+assume the target, sign in as it, obtain a federated token through it or act as it.
+The constraints are held as an **admitted set**: a union of terms, each term a conjunction of
+one set of values per claim. Each per-claim set is built from five kinds of node:
 
 | Node | Meaning |
 |---|---|
@@ -38,7 +40,45 @@ and the grant takes the outermost. The place is exact or unknown apart from whet
 exact: a place is exact when it follows from facts the census verified and from constraints
 read exactly, and no constraint left unread could move it nearer. A condition on a key of
 AWS's request context that the engine does not evaluate, `aws:SourceAccount` say, leaves a
-platform place unknown, since such a key can name the account a request comes from.
+platform place unknown, since such a key can name the account a request comes from. On a Google
+Cloud door, a grant that rests on a role whose permissions were not read, on a role that lets
+the member attach the account to a resource and act as it no other way, on a condition hidden
+behind the role's name, on a condition the engine does not evaluate, or on a member that names
+the provider's pool only on a reading Google's pages do not settle is placed, but never as exact,
+since the binding may not let the member in at all.
+
+What an answer is about is a **door**: an AWS role, an Entra application, agentIdentityBlueprint
+or user-assigned managed identity, an application another organisation registered, from its
+service principal in an Entra tenant, a Google Cloud workload identity pool's providers, and, from a
+project's bundle, a service account, or a resource whose own allow policy binds a pool's principal or anyone: the
+project, a folder, the organisation, or a resource Cloud Asset's search found; a container whose
+own policy Google refused is such a door too, answered as not known, since the policy may bind
+one. An agentIdentityBlueprint is an application, and is answered as one; its door also says
+what its credentials open beside it, every agentIdentity it created and each one's agentUser
+account, and an application whose being one was not read says that it may be. Another
+organisation's application is got in through the credentials on its application object, in the
+tenant it is registered in, which no read of yours reaches: that tenant is placed as a named
+outsider where Graph names it and says the principal is an application's, and anyone otherwise,
+and what the application was granted in your tenant, its application permissions and its
+delegated scopes, is said beside its answer, moving no one in or out of its rings. A Google Cloud
+door is answered in at most 512 grants, and a project's doors in at most
+32 MB of answers in all; a door past either is not answered, and its answer says which bound and
+why. A **fix** that
+shuts a population out is proven only where the engine answered the door again with the change
+made and every check held: for a trust policy, an edit to its bytes; for an Entra door whose
+credentials were all read whole, deleting a credential; for a Google Cloud door whose policies and
+pools were all read whole, and none of whose members outside federation can stand for a service
+account, whose own callers the engine does not follow, removing a member from its binding, every
+other member bound again from its own bytes. What the engine proves is what the door admits from
+the change on, so a proven fix to an Entra or a Google Cloud door ends on what the change leaves
+working. On an Entra credential and a Google Cloud service account, a token or session issued
+before the change keeps working until it expires, which the engine models nowhere, and the fix
+ends on "Tokens and sessions issued before the change keep working until they expire." On a
+Google Cloud resource, IAM checks the allow policy at
+each request, so the fix ends on when a federated token issued before the change is no longer let
+in: once the change has propagated, which Google says takes "typically 2 minutes, potentially 7
+minutes or longer"; a token minted with the role before then keeps working until it expires. Any
+other fix is named in words, or says why none can be.
 
 ## The packages
 
@@ -46,17 +86,18 @@ platform place unknown, since such a key can name the account a request comes fr
 |---|---|
 | `internal/eval` | The lattice: per-claim sets, admitted sets, `Meet`, `Join`, containment and witnesses. |
 | `internal/trust` | The provider-neutral grant: issuer, effect, admitted set, and the caveats and anomalies a reader recorded. Its conformance suite writes each trust relationship in every cloud's syntax, and the AWS, Azure and Google readers must each parse it to the grant the case expects. |
-| `internal/parse/aws` | AWS role trust policies into grants. The only reader the command uses. |
-| `internal/parse/azure` | Microsoft Entra federated identity credentials, classic and flexible, from Microsoft Graph or Azure Resource Manager. |
-| `internal/parse/gcp` | Google Cloud workload identity pool providers, their CEL attribute conditions, and the IAM policy members that bind them. |
+| `internal/parse/aws` | AWS role trust policies into grants. The reader the command uses unless told otherwise. |
+| `internal/parse/azure` | Microsoft Entra federated identity credentials, classic and flexible, from Microsoft Graph or Azure Resource Manager. The command reads them with `--dialect azure` and in an Entra tenant's bundle. |
+| `internal/parse/gcp` | Google Cloud workload identity pool providers, their CEL attribute conditions, and the IAM policy members that bind them. The command reads providers with `--dialect gcp`, which answers who can obtain a federated token through them and not what that token reaches, since no allow policy is read with them; and a project's bundle, whose service accounts, and whose resources that bind a pool's principal, it answers from their allow policies and the providers of their members' pools. A role Google renamed `_withcond_` is read as a binding whose condition was not read, holding unconditionally; a provider named by its project's ID is placed by the project's number where the bundle read it; and a member on `attribute.aws_role` under Google's default mapping for AWS providers is read as the ARNs that mapping gives its value, by Google's definition of `extract`. |
 | `internal/parse/terraform` | The JSON of `terraform show -json`, for a plan or a state, into the grants the cloud readers produce. |
 | `internal/parse/casefold` | Case folding generated from Unicode 17.0.0's `CaseFolding.txt`. |
 | `internal/registry` | What the engine knows about each issuer, read from the census module `github.com/CloudArq-net/issuers`. |
 | `internal/ring` | The placement of each grant in a ring. |
 | `internal/join` | Links between grants on two different targets that admit a common identity, read by any of the parsers. The command does not use it. |
-| `internal/evidence` | The provenance record a grant carries: the call or the read that produced it, with the response verbatim and a status in which a denied call is a value. The readers build one for each document they are handed. Nothing in this repository calls a cloud API; where a comment says collector, it means a program that does. |
-| `internal/report` | The answer, as JSON and as text. Every sentence of an answer is composed here. |
+| `internal/evidence` | The provenance record a grant carries: the call or the read that produced it, with the response verbatim and a status in which a denied call is a value. The readers build one for each document they are handed. Nothing in the engine calls a cloud API; the collector does. |
+| `internal/report` | The answer, as JSON and as text, and the findings of a collector's bundle. Every sentence of an answer is composed here. |
 | `cmd/cloudarq` | The command. |
+| `internal/collect` | The collector, `cloudarq-collect`, a Go module of its own, which the engine's module does not import: it reads an AWS account, an Entra tenant or a Google Cloud project, read-only, and writes one bundle, which `cloudarq admits --bundle` answers for an AWS account, an Entra tenant and a Google Cloud project. Of an Entra tenant it also keeps the service principal of each application another organisation registered, with the application permissions and delegated permission grants it holds there, counting every other principal by its kind, and each subscription's Azure Lighthouse delegations, each principal of a managing tenant kept as a number within its definition, which the engine does not read; no grant made for one user names that user. Signed in as an application, it reads an Entra tenant with an Azure role of ten read actions and a set of Microsoft Graph application permissions, both in the README, and a test holds every call it makes of Resource Manager and Graph to them. |
 | `web/wasm` | The WebAssembly entry, built with TinyGo; `web/wasm/native` renders the same answers natively so the two builds can be compared byte for byte. |
 | `web/engine` | The JavaScript loader for the WebAssembly engine, its tests, the differential against the native build, and `build.sh`, which builds the module and runs them. |
 | `test/arch` | Tests of the code's structure: the pure packages' imports, the use of Unicode tables, the Go version CI installs, and the pins of the CI workflows. |
@@ -74,6 +115,11 @@ platform place unknown, since such a key can name the account a request comes fr
   directly or through another package (`make purity`). The walk stops at `encoding/json`,
   `fmt`, `crypto/sha256` and `time`: they reach `os`, and do IO only on a file or connection
   they are handed, which no pure package hands them.
+- **People inside policies are never printed.** The engine writes every member of a Google
+  Cloud allow policy it prints through the strip the collector writes it through, a file kept
+  twice, once in `internal/report` and once in `internal/collect/gcp`, which `test/arch` holds to
+  one text; a test plants people of every kind in a bundle written by hand and finds none in the
+  text, the findings or what `--explain` prints.
 - **Identical input gives identical bytes.** The determinism tests compare outputs across fresh
   processes, where Go's map iteration order differs (`make determinism`).
 - **Four packages have every statement covered.** `make cover` fails if a statement of `eval`,
@@ -136,6 +182,9 @@ part, and reads as many bytes as it returns from `answerAt()`:
 - `fixed(bundleLength, ownersLength, roleLength, start, end)` reads a bundle, the owners and one
   role's ARN, and answers with that role's trust policy with the principal written at bytes
   `[start, end)` removed, or why it is not given.
+
+The module reads AWS trust policies and AWS accounts' bundles alone: TinyGo builds it without the
+files that answer Microsoft Entra's credentials and Google Cloud's providers and projects.
 
 `web/engine/engine.ts` does those steps for a caller. `loadEngine` takes a compiled module and
 returns an object with `admits`, `explain`, `findings`, `remark` and `fixed`, each returning the

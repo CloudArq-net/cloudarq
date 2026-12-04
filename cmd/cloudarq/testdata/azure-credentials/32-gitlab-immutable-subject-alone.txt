@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 411 bytes · 14 lines · 1 credential
+sha256 97109ff1174536a89486b6f55b012d150ae144828230b4e54d256ad36d913391
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: nothing read shows GitLab.com requires an account.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "gitlab-web-by-project-id-subject" · Allow · https://gitlab.com · anyone · unknown
+This workload identity admits any token from gitlab.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("required claim missing")   not evaluated · note 1 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  the expression names no clause on project_id, namespace_id or user_id; Microsoft says a flexible federated identity credential for issuer "https://gitlab.com" must match one of them, so whether Entra accepts or evaluates this expression is not documented
+     caveat · sub · claimsMatchingExpression.value
+  2  same as note 1
+     anomaly · unmodelled-construct · sub · missing required claim · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://gitlab.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "gitlab-web-by-project-id-subject" · offset 0 · 410 bytes · lines 1-14 · issuer at line 4 issuer · sha256 10d8bcda9ea75fb09fab671ba9313196de6fd60345943aeba7c19bf5ea0576c5

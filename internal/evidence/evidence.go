@@ -9,9 +9,10 @@
 package evidence
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"time"
+
+	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
 )
 
 // Status is a first-class outcome, not an error channel.

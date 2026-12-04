@@ -10,6 +10,7 @@ import (
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
+	"github.com/CloudArq-net/cloudarq/internal/registry"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -187,7 +188,7 @@ func explain(policy, tokenText, owners []byte) Explanation {
 	e.Declarations, e.Bounds = declarationsOf(declared, placed), boundsOf(placed)
 	var grants []Grant
 	for i := range r.grants {
-		grant, err := r.grant(i)
+		grant, err := r.grant(i, placed[i].placement)
 		if err != nil {
 			return Explanation{V: Version, Error: "grant " + strconv.Itoa(i+1) + ": " + err.Error(), Grants: []Outcome{}}
 		}
@@ -248,13 +249,13 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 	matching := slices.Concat(admitting, mayAdmit, bounding, unread)
 	switch result {
 	case refusedResult:
-		heading = spans("Refused by " + grantsNamed(refusing))
+		heading = spans(Span{Text: "Refused by " + grantsNamed(refusing)})
 		if len(matching) > 0 {
 			heading = append(heading, Span{Text: ", though " + grantsNamed(matching) + " " + verbFor(len(matching), "admits", "admit") + " it"})
 		}
 		heading = append(heading, Span{Text: "."})
 	case admittedResult:
-		heading = spans("Admitted by " + grantsNamed(admitting) + ".")
+		heading = spans(Span{Text: "Admitted by " + grantsNamed(admitting) + "."})
 	case notProvenResult:
 		var parts []string
 		if len(admitting) > 0 {
@@ -272,9 +273,9 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 		if len(mayRefuse) > 0 {
 			parts = append(parts, grantsNamed(mayRefuse)+" may refuse it")
 		}
-		heading = spans("Not excluded, and not proven admitted: ", Span{Text: strings.Join(parts, ", and ") + ".", Mark: "unknown"})
+		heading = spans(Span{Text: "Not excluded, and not proven admitted: "}, Span{Text: strings.Join(parts, ", and ") + ".", Mark: "unknown"})
 	default:
-		heading = spans("Not admitted by any grant.")
+		heading = spans(Span{Text: "Not admitted by any grant."})
 	}
 	for i := range outcomes {
 		if i > 0 {
@@ -296,30 +297,30 @@ func rollCall(g Grant, o Outcome) []Span {
 	case trust.Deny:
 		switch {
 		case o.Admitted:
-			return spans(n + " refuses it")
+			return spans(Span{Text: n + " refuses it"})
 		case o.unsettled() || o.notApplied:
-			return spans(n+" ", Span{Text: "may refuse it", Mark: "unknown"})
+			return spans(Span{Text: n + " "}, Span{Text: "may refuse it", Mark: "unknown"})
 		}
-		return spans(n + " does not refuse it")
+		return spans(Span{Text: n + " does not refuse it"})
 	case trust.EffectUnknown:
 		if o.Admitted {
-			return spans(n+" matches it, ", Span{Text: "with an effect that could not be read", Mark: "unknown"})
+			return spans(Span{Text: n + " matches it, "}, Span{Text: "with an effect that could not be read", Mark: "unknown"})
 		}
-		return spans(n + " does not match it")
+		return spans(Span{Text: n + " does not match it"})
 	}
 	switch {
 	case o.Admitted && o.proven():
-		return spans(n + " admits it")
+		return spans(Span{Text: n + " admits it"})
 	case o.Admitted && o.Exact:
-		return spans(n+" ", Span{Text: "may admit it", Mark: "unknown"})
+		return spans(Span{Text: n + " "}, Span{Text: "may admit it", Mark: "unknown"})
 	case o.Admitted:
-		return spans(n+" admits it ", Span{Text: "as an upper bound", Mark: "unknown"})
+		return spans(Span{Text: n + " admits it "}, Span{Text: "as an upper bound", Mark: "unknown"})
 	case g.Empty:
-		return spans(n + " admits nobody")
+		return spans(Span{Text: n + " admits nobody"})
 	case o.Excludes != nil:
-		return spans(n+" rejects it on ", Span{Text: o.Excludes.Claim, Mark: "code"})
+		return spans(Span{Text: n + " rejects it on "}, Span{Text: o.Excludes.Claim, Mark: "code"})
 	}
-	return spans(n + " rejects it")
+	return spans(Span{Text: n + " rejects it"})
 }
 
 // grantsNamed names grants in a sentence: "grant 1", "grants 1 and 3".
@@ -343,7 +344,7 @@ func effectsUnread(numbers []int) string {
 // claims the grant does not name, in the token's order. Each condition key
 // is read from the claim AWS reads it from, and a claim so read is named by
 // the grant.
-func (r reading) outcome(g Grant, tok token) Outcome {
+func (r *reading) outcome(g Grant, tok token) Outcome {
 	grant := r.grants[g.Number-1]
 	o := Outcome{
 		Number: g.Number, Statement: g.Statement, Sid: g.Sid, Issuer: g.Issuer, Effect: g.Effect, Exact: g.Exact,
@@ -377,7 +378,7 @@ func (r reading) outcome(g Grant, tok token) Outcome {
 	}
 	at := r.lay.statements[g.Statement]
 	readClaims := map[string]bool{}
-	for _, k := range slices.Sorted(maps.Keys(term)) {
+	for _, k := range eval.Sorted(maps.Keys(term)) {
 		o.Named = append(o.Named, string(k))
 		o.Claims = append(o.Claims, claimRow(g, at, k, term[k], reads[k]))
 		for _, c := range reads[k].claims() {
@@ -461,7 +462,7 @@ func failures(term eval.Term, reads map[trust.ClaimKey]keyRead, deny bool) []tru
 		}
 		failed = append(failed, k)
 	}
-	slices.Sort(failed)
+	eval.SortOrdered(failed)
 	return failed
 }
 
@@ -566,6 +567,9 @@ func claimRow(g Grant, at statementLayout, k trust.ClaimKey, s eval.StringSet, r
 		row.Note = noteOn(g.Notes, string(k))
 	case v == meets:
 		row.Result = satisfies
+	case v == open && !r.unnamed && r.shape == "" && r.folds(s):
+		row.Result, row.Mark = notEvaluated, "unknown"
+		row.Why = plain(undocumentedFoldSpans(string(k), r))
 	case v == open:
 		row.Result, row.Mark = notEvaluated, "unknown"
 		row.Why = plain(unsettledSpans(string(k), r))
@@ -587,7 +591,7 @@ func unappliedClaims(g Grant, at statementLayout) []string {
 			named = append(named, n.Claim)
 		}
 	}
-	slices.Sort(named)
+	eval.SortOrdered(named)
 	return slices.Compact(named)
 }
 
@@ -619,13 +623,13 @@ func whySpans(row ClaimOutcome, number int) []Span {
 	case !strings.HasPrefix(string(issuer), "https://"):
 		return noTokenSpans(n, issuer)
 	default:
-		return spans("the token was issued by ", Span{Text: row.Value, Mark: "code"}, "; "+n+" admits tokens from "+host(issuer))
+		return spans(Span{Text: "the token was issued by "}, Span{Text: row.Value, Mark: "code"}, Span{Text: "; " + n + " admits tokens from " + host(issuer)})
 	}
 	if row.absent {
-		s := append(spans("the token carries no "), readFromSpans(row, false)...)
+		s := append(spans(Span{Text: "the token carries no "}), readFromSpans(row, false)...)
 		return append(append(s, Span{Text: "; " + n + " requires "}), row.Constraint.only(row.Claim)...)
 	}
-	s := append(spans("the token carries ", Span{Text: row.Value, Mark: "code"}), readFromSpans(row, true)...)
+	s := append(spans(Span{Text: "the token carries "}, Span{Text: row.Value, Mark: "code"}), readFromSpans(row, true)...)
 	s = append(append(s, Span{Text: "; " + n + " admits only "}), row.Constraint.only(row.Claim)...)
 	return append(s, mismatch(row.Constraint, row.Value)...)
 }
@@ -638,6 +642,8 @@ func (c Constraint) only(claim string) []Span {
 	switch c.Kind {
 	case kindExact:
 		return []Span{{Text: c.Value, Mark: "exact"}}
+	case kindAnycase:
+		return []Span{{Text: c.Value, Mark: "exact"}, {Text: anyLetterCase}}
 	case kindLike:
 		return []Span{{Text: "a " + n + " matching "}, {Text: c.Value, Mark: "exact"}}
 	case kindIntersection:
@@ -659,9 +665,12 @@ func (c Constraint) only(claim string) []Span {
 }
 
 func (c Constraint) patterns() []Span {
-	out := make([]Span, len(c.Members))
-	for i, m := range c.Members {
-		out[i] = Span{Text: m.Value, Mark: "exact"}
+	var out []Span
+	for _, m := range c.Members {
+		out = append(out, Span{Text: m.Value, Mark: "exact"})
+		if m.Kind == kindAnycase {
+			out[len(out)-1].Text += anyLetterCase
+		}
 	}
 	return out
 }
@@ -714,11 +723,11 @@ func mismatch(c Constraint, value string) []Span {
 	if len(has) > len(requires) {
 		has = has[:len(requires)]
 	}
-	s := spans("; after ", Span{Text: string(want[:n]), Mark: "code"}, " the pattern requires ", Span{Text: string(requires), Mark: "code"})
+	s := spans(Span{Text: "; after "}, Span{Text: string(want[:n]), Mark: "code"}, Span{Text: " the pattern requires "}, Span{Text: string(requires), Mark: "code"})
 	if len(has) == 0 {
 		return append(s, Span{Text: " and the token ends there"})
 	}
-	return append(s, spans(" and the token has ", Span{Text: string(has), Mark: "code"}, " there")...)
+	return append(s, spans(Span{Text: " and the token has "}, Span{Text: string(has), Mark: "code"}, Span{Text: " there"})...)
 }
 
 // beyondMark colours a claim the grant leaves unconstrained when the grant
@@ -779,24 +788,24 @@ func wording(g Grant, o Outcome) (heading, sentence []Span) {
 	case o.notApplied:
 		return notAppliedSpans(n), g.Spans
 	case g.Empty:
-		return spans(rejected(g.Effect) + ": " + n + " admits nobody."), g.Spans
+		return spans(Span{Text: rejected(g.Effect) + ": " + n + " admits nobody."}), g.Spans
 	case issuer != nil && issuer.Result == fails && !strings.HasPrefix(g.Issuer, "https://"):
 		sentence = append(whySpans(*issuer, g.Number), Span{Text: "."})
 		sentence[0].Text = capitalised(sentence[0].Text)
-		return spans(rejected(g.Effect) + ": " + n + "'s principal presents no token."), sentence
+		return spans(Span{Text: rejected(g.Effect) + ": " + n + "'s principal presents no token."}), sentence
 	case issuer != nil && issuer.Result == fails:
-		return spans(rejected(g.Effect) + ": not from " + n + "'s issuer."),
-			append(spans("Rejected on ", Span{Text: "iss", Mark: "code"}, ": "), append(whySpans(*issuer, g.Number), Span{Text: "."})...)
+		return spans(Span{Text: rejected(g.Effect) + ": not from " + n + "'s issuer."}),
+			append(spans(Span{Text: "Rejected on "}, Span{Text: "iss", Mark: "code"}, Span{Text: ": "}), append(whySpans(*issuer, g.Number), Span{Text: "."})...)
 	case len(failing) > 0:
-		heading = spans(rejected(g.Effect) + ": " + count(len(failing), "claim") + " short of " + n + ".")
+		heading = spans(Span{Text: rejected(g.Effect) + ": " + count(len(failing), "claim") + " short of " + n + "."})
 		for _, row := range failing {
-			sentence = append(sentence, spans("Rejected on ", Span{Text: row.Claim, Mark: "code"}, ": ")...)
+			sentence = append(sentence, spans(Span{Text: "Rejected on "}, Span{Text: row.Claim, Mark: "code"}, Span{Text: ": "})...)
 			sentence = append(sentence, whySpans(row, g.Number)...)
 			sentence = append(sentence, Span{Text: ". "})
 		}
 		return heading, append(sentence, rest(n, satisfied, unknown, unnamed, issuer)...)
 	case len(unknown) > 0 || !g.Exact:
-		heading = spans("Not excluded, and not proven "+past(g.Effect)+": ", Span{Text: bound(unknown), Mark: "unknown"})
+		heading = spans(Span{Text: "Not excluded, and not proven " + past(g.Effect) + ": "}, Span{Text: bound(unknown), Mark: "unknown"})
 		if sentence = rest(n, satisfied, nil, unnamed, issuer); len(sentence) > 0 {
 			sentence = append(sentence, Span{Text: " "})
 		}
@@ -816,18 +825,27 @@ func wording(g Grant, o Outcome) (heading, sentence []Span) {
 		last.Text = strings.TrimSuffix(last.Text, " ")
 		return heading, sentence
 	}
-	heading = spans(accepted(g.Effect) + " by " + n + ".")
+	heading = spans(Span{Text: accepted(g.Effect) + " by " + n + "."})
 	if len(o.Named) == 0 {
-		sentence = spans(n + " names no claim, so every token from its issuer is " + past(g.Effect) + ".")
+		sentence = spans(Span{Text: n + " names no claim, so every token from its issuer is " + past(g.Effect) + "."})
 	} else {
-		sentence = append(spans("Every claim "+n+" names is satisfied: "), claimList(satisfied)...)
+		sentence = append(spans(Span{Text: "Every claim " + n + " names is satisfied: "}), claimList(satisfied)...)
 		sentence = append(sentence, Span{Text: "."})
 	}
 	if g.Beyond {
-		sentence = append(sentence, spans(" No claim but ", Span{Text: "aud", Mark: "code"}, " is named, so ", Span{Text: "any identity the issuer signs for passes", Mark: "beyond"}, ".")...)
+		sentence = append(sentence, spans(Span{Text: " No claim but "}, Span{Text: "aud", Mark: "code"}, Span{Text: " is named, so "}, Span{Text: "any identity the issuer signs for passes", Mark: "beyond"}, Span{Text: "."})...)
 	}
 	if o.Witness {
 		sentence = append(sentence, Span{Text: " This is the witness from the admits view."})
+	}
+	if g.mintsNone {
+		// AWS compares the text and admits the token; the census shows no
+		// token the issuer mints carries it, which is why the grant is in no
+		// ring. The issuer is named as the census names it, as a ring's
+		// label names its platform.
+		issuer := trust.IssuerRef(g.Issuer)
+		_, names := registry.Facts(issuer)
+		sentence = append(sentence, Span{Text: " No token " + platformName(issuer, names) + " mints has this sub, so " + n + " is in no ring."})
 	}
 	return heading, sentence
 }
@@ -836,7 +854,7 @@ func wording(g Grant, o Outcome) (heading, sentence []Span) {
 // The reason is the engine's own sentence and may end in a "so" clause of
 // its own, so the consequence is a sentence, not a clause.
 func unevaluated(row ClaimOutcome, notes []Note) []Span {
-	return spans(Span{Text: row.Claim, Mark: "code"}, " was not evaluated: ", Span{Text: reasonFor(row, notes), Mark: "unknown", Note: row.Note}, ". Whether it excludes the token is not decided here. ")
+	return spans(Span{Text: row.Claim, Mark: "code"}, Span{Text: " was not evaluated: "}, Span{Text: reasonFor(row, notes), Mark: "unknown", Note: row.Note}, Span{Text: ". Whether it excludes the token is not decided here. "})
 }
 
 // reasonFor is why a claim was not evaluated: the caveat's sentence when
@@ -863,10 +881,10 @@ func rest(n string, satisfied, unknown, unnamed []ClaimOutcome, issuer *ClaimOut
 		parts = append(parts, append(claimList(unknown), Span{Text: " " + verbFor(len(unknown), "was", "were") + " not evaluated"}))
 	}
 	if issuer != nil && issuer.Result == satisfies {
-		parts = append(parts, spans(Span{Text: "iss", Mark: "code"}, " is "+n+"'s issuer"))
+		parts = append(parts, spans(Span{Text: "iss", Mark: "code"}, Span{Text: " is " + n + "'s issuer"}))
 	}
 	if len(unnamed) > 0 {
-		parts = append(parts, spans("the other "+count(len(unnamed), "claim")+" "+verbFor(len(unnamed), "is", "are")+" not named by it"))
+		parts = append(parts, spans(Span{Text: "the other " + count(len(unnamed), "claim") + " " + verbFor(len(unnamed), "is", "are") + " not named by it"}))
 	}
 	if len(parts) == 0 {
 		return nil

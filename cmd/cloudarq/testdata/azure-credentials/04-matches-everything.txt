@@ -1,0 +1,35 @@
+read as entra federated identity credentials · 467 bytes · 14 lines · 1 credential
+sha256 bcae8ba6f36ff0a265b8db13fa5ca74ff404067acda1e59fff0370afecee80d0
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  Repository 456789 can sign in as this workload identity through these credentials and cannot be declared.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-by-id" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose repository_id is 456789.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+repository_id    "456789"                      exactly this value · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  "claims['sub'] matches '*'" matches every value; Microsoft does not say whether Entra accepts a pattern that constrains nothing
+     anomaly · undocumented-acceptance · sub · * · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-infra-by-id" · offset 0 · 466 bytes · lines 1-14 · issuer at line 4 issuer · sha256 507135bcd531861f37ec2e6bb502404e50b240180de7f30291573718a5add3e6

@@ -1,0 +1,41 @@
+"deploy"  "deploy@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 4162 bytes · 133 lines · 1 member
+sha256 1d46ebaf6aa115766c866cf08478568b80790a3b6e6877a00d69ed0af6e483d0
+
+A named outsider can act as this service account through workload identity federation; who else can is not known, since a member counted outside federation, of the kind group:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact    grant 1  github:@123456 and repository acme/infra can act as this service account through workload identity federation; the repository cannot be declared.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, 1 group: member and 1 user: member may, by a role whose permissions were not read; the rings place none of them.
+
+grant 1 of 1 · member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+Through this provider, this member admits any token from token.actions.githubusercontent.com whose aud is one of //iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions, https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions, whose repository is acme/infra and whose repository_owner_id is 123456.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                                                                                                                                                                                                                               IN WORDS · AS WRITTEN
+aud                  ("//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions" | "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions")  any of these 2 alternatives · line 60 pools.items[0].providers.items[0].name, line 68 pools.items[0].providers.items[0].attributeCondition, line 95 serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+repository           "acme/infra"                                                                                                                                                                                                                         exactly this value · line 68 pools.items[0].providers.items[0].attributeCondition, line 95 serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+repository_owner_id  "123456"                                                                                                                                                                                                                             exactly this value · line 68 pools.items[0].providers.items[0].attributeCondition, line 95 serviceAccounts.items[0].policy.policy.bindings[0].members[0]
+any other claim      any                                                                                                                                                                                                                                  unconstrained · nothing in the provider narrows it
+
+notes
+  1  allowedAudiences is empty, so Google requires the token audience to be the provider's full resource name, with or without the https prefix: "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions" or "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions"
+     anomaly · default-audience · aud · allowedAudiences · oidc.allowedAudiences
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions",
+    "repository": "acme/infra",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra" · offset 2545 · 135 bytes · line 95 · bound to projects/acme-prod/roles/tokenMinter on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions · issuer at line 70 pools.items[0].providers.items[0].oidc.issuerUri · sha256 170d38ee7f6f219d3c4e44f53ffb395b3ad45287139cd831e2f38153c1c00484

@@ -8,24 +8,29 @@ Hand-written fixture, 2026-09-13.
 
 ## Expected
 
-`{aud="api://AzureADTokenExchange", repository_id="456789", sub="repo:acme/infra:ref:refs/heads/main"}`,
-inexact, with a `claim-folded` anomaly and a caveat on each of `sub` and
-`repository_id`, the anomaly's Construct being the lookup as written,
-`claims['SUB']` and `claims['REPOSITORY_ID']`.
+`{aud="api://AzureADTokenExchange", sub=?("required claim missing")}`,
+inexact, with a `claim-folded` anomaly and a caveat for each of the two
+names, on the documented claim it folds to (`sub` for `claims['SUB']`,
+`repository_id` for `claims['REPOSITORY_ID']`), and an
+`unmodelled-construct` anomaly and caveat on `sub` for each of the two
+required groups the expression does not name as documented.
 
 ## Why
 
 Microsoft's tables spell the claims `sub`, `job_workflow_ref`,
 `repository_id` and `repository_owner_id`, and say nothing about the case of
-`<claimName>`. Two things Entra could do: fold case, in which case
-`claims['SUB']` is `sub` and the folded reading is exact; or compare exactly,
-in which case the clause names a claim no GitHub token carries, Entra admits
-nothing, and the folded reading is wider. Folding is therefore never narrower
-than Entra. Keeping the case as written would produce a Term on `SUB` that
-rejects every real token; if Entra folds, that reading admits fewer tokens
-than Entra, which is the one direction the engine must never
-err in. The doubt is recorded as a caveat because which of the two Entra does
-cannot be known from the document.
+`<claimName>`. A clause counts as documented only when its name is spelled
+exactly as the issuer's list spells it. For any other name Entra may refuse
+the expression, apply the clause as written, read it as the claim it folds
+to, or drop that clause alone, so the folded claim is Unknown and the clause
+meets none of the issuer's rules. Counted that way, the expression names
+neither `sub` nor `repository_id` or `repository_owner_id`, which Microsoft
+says it must; whether Entra refuses such an expression, applies it as
+written or applies nothing of it is not documented, and applied as nothing it
+admits every token from the issuer, a repository other than `acme/infra`
+included. So nothing the expression says is held and `sub` is Unknown. A
+name that Unicode case folding makes a documented one, a long s for an s, is
+read the same way.
 
 ## Sources
 

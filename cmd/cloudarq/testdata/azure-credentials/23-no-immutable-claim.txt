@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 459 bytes · 14 lines · 1 credential
+sha256 3b29a03389924c719c87fb8f9636de417b15f6e21f720d11b32a82e3508040d4
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-any-branch-no-id" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("required claim missing")   not evaluated · note 1 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  the expression names no clause on repository_id or repository_owner_id; Microsoft says a flexible federated identity credential for issuer "https://token.actions.githubusercontent.com" must match one of them, so whether Entra accepts or evaluates this expression is not documented
+     caveat · sub · claimsMatchingExpression.value
+  2  same as note 1
+     anomaly · unmodelled-construct · sub · missing required claim · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-infra-any-branch-no-id" · offset 0 · 458 bytes · lines 1-14 · issuer at line 4 issuer · sha256 dec9662bfbc3f8d0e47ea5c860095ea3e9f9cd432079ed82137b6ba89090deac

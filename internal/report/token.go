@@ -199,6 +199,13 @@ func (r keyRead) claims() []string {
 	return []string{r.claim, r.instead.claim}
 }
 
+// folds reports that whether the token's value for the reading is among
+// what s admits rests on how AWS folds a letter outside ASCII with case
+// variants of its own, which no AWS page documents.
+func (r keyRead) folds(s eval.StringSet) bool {
+	return r.present && eval.Decide(s, r.value) == eval.Undecided
+}
+
 // verdict is whether a reading meets a constraint: it does, it does not,
 // or the token leaves the reading open and its readings disagree.
 type verdict int
@@ -212,9 +219,10 @@ const (
 // against is the reading's verdict on a constraint. An absent claim meets
 // only a constraint that admits everything, as the engine's Admits holds.
 // What AWS compares in a claim no token is known to carry, or in one that is
-// not a string, is not known, and the verdict is open.
+// not a string, is not known, and the verdict is open; so is it for a value
+// whose match ignoring case rests on a folding AWS does not document.
 func (r keyRead) against(s eval.StringSet) verdict {
-	if r.unnamed || r.shape != "" {
+	if r.unnamed || r.shape != "" || r.folds(s) {
 		return open
 	}
 	v := misses

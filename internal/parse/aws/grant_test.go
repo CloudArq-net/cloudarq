@@ -95,7 +95,7 @@ func TestDenyWithAnyUnknownDeniesNothing(t *testing.T) {
 	}
 	// Trace C: every construct that widens an Allow flips a Deny.
 	conditions := map[string]string{
-		"IgnoreCase":     `{"StringEqualsIgnoreCase": {"` + gh("sub") + `": "x"}}`,
+		"IgnoreCase":     `{"StringEqualsIgnoreCase": {"` + gh("aud") + `": "x"}}`,
 		"IfExists":       `{"StringEqualsIfExists": {"` + gh("sub") + `": "x"}}`,
 		"Null":           `{"Null": {"` + gh("sub") + `": "false"}}`,
 		"ForAllValues":   `{"ForAllValues:StringLike": {"` + gh("sub") + `": "x"}}`,
@@ -116,6 +116,12 @@ func TestDenyWithAnyUnknownDeniesNothing(t *testing.T) {
 		if a, ok := findAnomaly(g, trust.Unmodelled, "Deny"); !ok || a.Message != wantDenyNotApplied {
 			t.Errorf("Deny with %s: anomaly = %+v, %v", name, a, ok)
 		}
+	}
+	// StringEqualsIgnoreCase on sub widens nothing: the Deny denies the
+	// value in any ASCII letter casing.
+	g = oneGrant(t, statement(`"Effect": "Deny", "Principal": {"Federated": "`+githubProvider+`"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEqualsIgnoreCase": {"`+gh("sub")+`": "X"}}`))
+	if g.Admits.String() != `{sub=anycase:"x"}` || !g.Exact() {
+		t.Errorf("Deny with StringEqualsIgnoreCase on sub: %s exact %v", g.Admits, g.Exact())
 	}
 	// An unknown vocabulary is an Unknown like any other.
 	g = mustParse(t, statement(`"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/gitlab.com"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"gitlab.com:sub": "x"}}`)).Grants(role, nil)[0]

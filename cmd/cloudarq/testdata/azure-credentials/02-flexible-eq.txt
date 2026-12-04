@@ -1,0 +1,33 @@
+read as entra federated identity credentials · 548 bytes · 15 lines · 1 credential
+sha256 a487567bfd74f7f2fc89fc468d6888128098695bd5781aa516535291dd4de07d
+
+A named outsider can sign in as this workload identity through these credentials.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme and repository 456789 can sign in as this workload identity through these credentials; the repository cannot be declared.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-main-by-id" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange, whose repository_id is 456789 and whose sub is repo:acme/infra:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 6 audiences
+repository_id    "456789"                               exactly this value · line 11 claimsMatchingExpression.value
+sub              "repo:acme/infra:ref:refs/heads/main"  exactly this subject · line 11 claimsMatchingExpression.value
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "repo:acme/infra:ref:refs/heads/main",
+    "repository_id": "456789"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "github-infra-main-by-id" · offset 0 · 547 bytes · lines 1-15 · issuer at line 4 issuer · sha256 d4acf62eb7df8fd3f7d1eb1d8e206d90f29508d4517050e24a4e9d66644d2e66

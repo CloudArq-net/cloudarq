@@ -1,0 +1,33 @@
+read as google workload identity pool providers · 360 bytes · 10 lines · 1 provider
+sha256 f8fb2a77e767a76e8408dfacc3d59498a866dbf3746a147400f69bcf78bc9735
+
+Anyone could obtain a federated token through these providers.
+
+  Anyone                unknown  grant 1  Anyone could obtain a federated token through these providers: a provider's issuer was not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · anyone · unknown
+Who this provider admits is not known: "assertion.sub == 'repo:acme/infra:ref:refs/heads/main'" constrains assertion.sub, but the provider sets none of oidc, aws, saml or x509, which leaves the shape of its credential unstated, so nothing it says about the credential is modelled; none of oidc, aws, saml or x509 is set; Google says provider_config must be one of them, so which identity provider this provider trusts, and the shape of its credential, is not stated.
+The set shown is an upper bound, not the set: a credential not excluded here may still be refused by Google.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · nothing in the provider narrows it
+
+notes
+  1  "assertion.sub == 'repo:acme/infra:ref:refs/heads/main'" constrains assertion.sub, but the provider sets none of oidc, aws, saml or x509, which leaves the shape of its credential unstated, so nothing it says about the credential is modelled
+     caveat · attributeCondition
+  2  none of oidc, aws, saml or x509 is set; Google says provider_config must be one of them, so which identity provider this provider trusts, and the shape of its credential, is not stated
+     caveat · provider_config
+  3  same as note 2
+     anomaly · missing-issuer · provider_config · provider_config
+  4  same as note 1
+     anomaly · unmodelled-construct · assertion.sub · attributeCondition
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 0 · 359 bytes · lines 1-10 · sha256 79e0f0e58262f60b4dd0db4a7f24146f0936faee3cf9efec141a1eb2000e7240

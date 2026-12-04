@@ -1,0 +1,52 @@
+read as google workload identity pool providers · 1189 bytes · 34 lines · 2 providers
+sha256 9e662544a366be1a83285e303de96332c6f4f3f7295ae3661129f363cb7e0241
+
+Anyone could obtain a federated token through these providers.
+
+  Anyone                unknown  grant 2  Anyone could obtain a federated token through these providers: nothing read shows GitLab.com requires an account.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact    grant 1  github:acme can obtain a federated token through these providers and is not declared as yours.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 2 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This provider admits any token from token.actions.githubusercontent.com whose aud is https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github and whose sub is repo:acme/infra:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                                                                                             IN WORDS · AS WRITTEN
+aud              "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"  exactly this audience · line 10 attributeCondition, line 13 oidc.allowedAudiences
+sub              "repo:acme/infra:ref:refs/heads/main"                                                                              exactly this subject · line 10 attributeCondition
+any other claim  any                                                                                                                unconstrained · nothing in the provider narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github",
+    "sub": "repo:acme/infra:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 43 · 594 bytes · lines 3-17 · issuer at line 12 oidc.issuerUri · sha256 a53d2fefeec5af7c2132d37018d675b42832d9e04379eb6969c856c636a99640
+
+grant 2 of 2 · provider[1] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/gitlab" · Allow · https://gitlab.com · anyone · unknown
+This provider admits any token from gitlab.com whose aud is https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/gitlab and whose namespace_id is 9876.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                                                                                             IN WORDS · AS WRITTEN
+aud              "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/gitlab"  exactly this audience · line 25 attributeCondition, line 28 oidc.allowedAudiences
+namespace_id     "9876"                                                                                                             exactly this value · line 25 attributeCondition
+any other claim  any                                                                                                                unconstrained · nothing in the provider narrows it
+
+a token this grant admits
+  {
+    "iss": "https://gitlab.com",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/gitlab",
+    "namespace_id": "9876"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+provider[1] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/gitlab" · offset 643 · 539 bytes · lines 18-32 · issuer at line 27 oidc.issuerUri · sha256 e56c752cc397459747b785db9b4d0de257bfa34fbbf5a5c199d9dd3430bbbe68

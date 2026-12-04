@@ -1,0 +1,154 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "azure",
+  "tenant": "eeeeeeee-0000-4000-8000-000000000000",
+  "collected_at": "2026-10-09T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "applications": {
+    "status": "read",
+    "items": [
+      {
+        "id": "a1000000-0000-4000-8000-0000000000a1",
+        "appId": "b1000000-0000-4000-8000-0000000000a1",
+        "displayName": "deploy",
+        "signInAudience": "AzureADMyOrg",
+        "credentials": {
+          "status": "read",
+          "read_at": "graph/beta",
+          "items": [
+            {
+              "id": "c1000000-0000-4000-8000-000000000001",
+              "name": "github-main",
+              "issuer": "https://token.actions.githubusercontent.com",
+              "subject": "repo:acme/app:ref:refs/heads/main",
+              "description": null,
+              "audiences": [
+                "api://AzureADTokenExchange"
+              ],
+              "claimsMatchingExpression": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "agent_identity_blueprints": {
+    "status": "read",
+    "items": []
+  },
+  "agent_identities": {
+    "status": "read",
+    "items": []
+  },
+  "service_principals": {
+    "status": "read",
+    "counted": {
+      "this_tenant": 0,
+      "microsoft": 0,
+      "managed_identity": 0,
+      "legacy": 0,
+      "service_identity": 0,
+      "social_idp": 0
+    },
+    "vendors": []
+  },
+  "resource_principals": [],
+  "subscriptions": {
+    "status": "partial",
+    "items": [
+      {
+        "subscriptionId": "51000000-0000-4000-8000-0000000000b1",
+        "tenantId": "eeeeeeee-0000-4000-8000-000000000000",
+        "displayName": "production",
+        "state": "Enabled",
+        "identities": {
+          "status": "read",
+          "items": []
+        },
+        "managedByTenants": [],
+        "registration_definitions": {
+          "status": "read",
+          "items": [
+            {
+              "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/providers/Microsoft.ManagedServices/registrationDefinitions/operations",
+              "managedByTenantId": "fd000000-0000-4000-8000-0000000000d1",
+              "managedByTenantName": "Fabrikam Ltd",
+              "authorizations": [
+                {
+                  "roleDefinitionId": "7d000000-0000-4000-8000-0000000000d1",
+                  "delegatedRoleDefinitionIds": [],
+                  "principal": 1
+                },
+                {
+                  "roleDefinitionId": "7d000000-0000-4000-8000-0000000000d3",
+                  "delegatedRoleDefinitionIds": [
+                    "7d000000-0000-4000-8000-0000000000d1"
+                  ],
+                  "principal": 1
+                },
+                {
+                  "roleDefinitionId": "7d000000-0000-4000-8000-0000000000d2",
+                  "delegatedRoleDefinitionIds": [],
+                  "principal": 2
+                }
+              ],
+              "eligibleAuthorizations": [
+                {
+                  "roleDefinitionId": "7d000000-0000-4000-8000-0000000000d2",
+                  "principal": 1,
+                  "multiFactorAuthProvider": "Azure",
+                  "maximumActivationDuration": "PT8H",
+                  "approvers": 0
+                },
+                {
+                  "roleDefinitionId": "7d000000-0000-4000-8000-0000000000d2",
+                  "principal": 3,
+                  "multiFactorAuthProvider": "Azure",
+                  "maximumActivationDuration": "PT1H",
+                  "approvers": 2
+                }
+              ]
+            }
+          ]
+        },
+        "registration_assignments": {
+          "status": "read",
+          "items": [
+            {
+              "id": "/subscriptions/51000000-0000-4000-8000-0000000000b1/providers/Microsoft.ManagedServices/registrationAssignments/operations-at-subscription",
+              "scope": "/subscriptions/51000000-0000-4000-8000-0000000000b1",
+              "registrationDefinitionId": "/subscriptions/51000000-0000-4000-8000-0000000000b1/providers/Microsoft.ManagedServices/registrationDefinitions/operations"
+            }
+          ]
+        },
+        "resource_groups": {
+          "status": "read",
+          "read_whole": 1,
+          "not_asked": 0,
+          "items": []
+        },
+        "role_definitions": [
+          {
+            "id": "7d000000-0000-4000-8000-0000000000d1",
+            "status": "read",
+            "roleName": "Reader"
+          },
+          {
+            "id": "7d000000-0000-4000-8000-0000000000d2",
+            "status": "read",
+            "roleName": "Contributor"
+          },
+          {
+            "id": "7d000000-0000-4000-8000-0000000000d3",
+            "status": "read",
+            "roleName": "User Access Administrator"
+          }
+        ]
+      }
+    ]
+  },
+  "refused": [],
+  "limits": [
+    "GET management.azure.com/subscriptions lists only the subscriptions this sign-in has been granted access to, so a subscription of the tenant it holds no role on, and its managed identities, are not in this bundle"
+  ]
+}

@@ -16,14 +16,14 @@ owners declared  saml:arn:aws:iam::123456789012:saml-provider/CorpIdP
 owner unmatched  saml:arn:aws:iam::123456789012:saml-provider/CorpIdP · no grant that admits is pinned to it, so declaring it moves nothing
 
 grant 1 of 1 · statement[0] "CorpIdQ" · Allow · arn:aws:iam::123456789012:saml-provider/CorpIdQ · saml · unknown
-Who this statement admits is not known: the condition key "SAML:aud" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/CorpIdQ" is not modelled by this parser, so which identities it admits is not known.
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/CorpIdQ" is not modelled by this parser, so which identities it admits is not known.
 The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
 
 notes
-  1  the condition key "SAML:aud" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
      caveat · saml:aud · statement[0].Condition
   2  SAML federation through "arn:aws:iam::123456789012:saml-provider/CorpIdQ" is not modelled by this parser, so which identities it admits is not known
      caveat · statement[0].Principal

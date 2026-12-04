@@ -1,0 +1,40 @@
+read as entra federated identity credentials · 471 bytes · 14 lines · 1 credential
+sha256 26bbab6cdc61d09822a004fbe0ac5a0e375da6b354e6b4ae0ab448ea2ff31d79
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: nothing read shows GitLab.com requires an account.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "gitlab-web-any-branch-by-namespace" · Allow · https://gitlab.com · anyone · unknown
+This workload identity admits any token from gitlab.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("required claim missing")   not evaluated · note 2 · line 10 claimsMatchingExpression.value
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  Microsoft says an expression for issuer "https://gitlab.com" must match one of project_id, namespace_id or user_id, but does not list claims['namespace_id'] among the claims and operators it supports for that issuer, so whether Entra refuses the expression, applies "claims['namespace_id'] eq '72'" as written or drops that clause alone is not documented, and namespace_id is not read
+     caveat · namespace_id · claimsMatchingExpression.value
+  2  the expression names no clause on project_id and does not confine sub to subjects that begin with "project_id:"; Microsoft says a flexible federated identity credential for issuer "https://gitlab.com" must match project_id when the subject is mutable, and the one subject it calls immutable for that issuer begins with "project_id:", so whether Entra accepts or evaluates this expression is not documented
+     caveat · sub · claimsMatchingExpression.value
+  3  same as note 1
+     anomaly · unmodelled-construct · namespace_id · claims['namespace_id'] · claimsMatchingExpression.value
+  4  same as note 2
+     anomaly · unmodelled-construct · sub · missing required claim · claimsMatchingExpression.value
+
+a token this grant admits
+  {
+    "iss": "https://gitlab.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "gitlab-web-any-branch-by-namespace" · offset 0 · 470 bytes · lines 1-14 · issuer at line 4 issuer · sha256 04b84a717c17774b482e4d2b4f968f9c3f7ddf0dc827893fa1fa84e1db3f7dc0

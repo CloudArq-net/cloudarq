@@ -3,6 +3,9 @@
 aws:111122223333 · Is this account, which manages your AWS Organization, yours? A reseller or a managed service provider may run it.
 If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.
 
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.
+
 read as an aws trust policy · version 2012-10-17 · 136 bytes · 1 line · 1 statement
 sha256 fbefc21d0d45d60cb6a255159fc1dd4c83c940a9de1ed757bd157ce569478bf5
 

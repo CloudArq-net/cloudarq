@@ -1,0 +1,31 @@
+read as entra federated identity credentials · 533 bytes · 12 lines · 1 credential
+sha256 b7bb55c646d368a4178dd0324cf0c8e728d7a33d0dc82655ba68085bbadc617a
+
+Anyone could sign in as this workload identity through these credentials.
+
+  Anyone                unknown  grant 1  Anyone could sign in as this workload identity through these credentials: whether oidc.prod-aks.azure.com/TenantGUID/IssuerGUID requires an account was not surveyed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "ficResourceName" · Allow · https://oidc.prod-aks.azure.com/TenantGUID/IssuerGUID · anyone · unknown
+This workload identity admits any token from oidc.prod-aks.azure.com/TenantGUID/IssuerGUID whose aud is api://AzureADTokenExchange and whose sub is system:serviceaccount:ns:svcaccount.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                 IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"           exactly this audience · line 7 properties.audiences
+sub              "system:serviceaccount:ns:svcaccount"  exactly this subject · line 6 properties.subject
+any other claim  any                                    unconstrained · nothing in the credential narrows it
+
+a token this grant admits
+  {
+    "iss": "https://oidc.prod-aks.azure.com/TenantGUID/IssuerGUID",
+    "aud": "api://AzureADTokenExchange",
+    "sub": "system:serviceaccount:ns:svcaccount"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+credential[0] "ficResourceName" · offset 0 · 532 bytes · lines 1-12 · issuer at line 5 properties.issuer · sha256 df3095d1d02e9da1894b1c86f73321ff9e6918041366fc4bf7c8379d4bd2feac

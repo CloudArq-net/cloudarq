@@ -16,6 +16,49 @@ import (
 // gh prefixes a claim with the GitHub provider's condition key prefix.
 func gh(claim string) string { return githubHost + ":" + claim }
 
+// TestOfTheRequest: of a grant's statement, as Reading.Unread gives them, the keys this parser files as
+// facts of the request, as its note on each says, and no other: a
+// service's key written at the top level, beside a provider's token or an
+// AWS principal, except the keys that say who an AWS principal is; and
+// never a key under the issuer's own prefix, whatever its name holds. So
+// ${aws:username} written alone is the request's, and the same text under
+// the GitHub issuer's prefix is the token's claim; aws:SourceIp alone is
+// the request's, and under the prefix the token's.
+func TestOfTheRequest(t *testing.T) {
+	v := LowercaseVocabulary("https://token.actions.githubusercontent.com")
+	statement := func(principal, action, condition string) string {
+		return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":` + principal + `,"Action":"` + action + `","Condition":{"StringEquals":{` + condition + `}}}]}`
+	}
+	const (
+		github  = `{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"}`
+		account = `{"AWS":"arn:aws:iam::111122223333:root"}`
+		web     = "sts:AssumeRoleWithWebIdentity"
+	)
+	for _, c := range []struct {
+		name, doc string
+		want      []trust.ClaimKey
+	}{
+		{"a variable alone, and under the issuer's prefix", statement(github, web, `"${aws:username}":"a","`+gh("${aws:username}")+`":"b","`+gh("aud")+`":"sts.amazonaws.com"`), []trust.ClaimKey{"${aws:username}"}},
+		{"aws:SourceIp alone, and under the issuer's prefix", statement(github, web, `"aws:SourceIp":"a","`+gh("aws:SourceIp")+`":"b"`), []trust.ClaimKey{"aws:sourceip"}},
+		{"a key of no service's characters alone", statement(github, web, `"aws_x:y":"a",":x":"b","*:sub":"c"`), []trust.ClaimKey{"aws_x:y", ":x", "*:sub"}},
+		{"saml:sub and iam:ResourceTag beside a token", statement(github, web, `"saml:sub":"a","iam:ResourceTag/env":"b"`), []trust.ClaimKey{"saml:sub", "iam:resourcetag/env"}},
+		{"an account's principal keys and the request's", statement(account, "sts:AssumeRole", `"aws:PrincipalAccount":"111122223333","sts:ExternalId":"x","aws:SourceAccount":"1","aws:PrincipalOrgPaths":"o-a1b2c3d4e5/*","${aws:username}":"u"`),
+			[]trust.ClaimKey{"aws:sourceaccount", "aws:principalorgpaths", "${aws:username}"}},
+	} {
+		d := mustParse(t, c.doc)
+		grants, written := d.GrantsWritten(role, v)
+		if len(grants) != 1 {
+			t.Fatalf("%s: %d grants, want 1", c.name, len(grants))
+		}
+		_, got, _ := d.Read(role, v).Unread(0, written[0], grants[0].Issuer)
+		slices.Sort(got)
+		want := slices.Sorted(slices.Values(c.want))
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: of the request %q, want %q", c.name, got, want)
+		}
+	}
+}
+
 // Case 3: condition keys are case-insensitive, values are not. The key is
 // matched however it is spelled; the value is kept exactly as written.
 func TestKeysAreCaseInsensitiveValuesAreNot(t *testing.T) {
@@ -593,7 +636,6 @@ func TestNegatedAndIgnoreCaseOperatorsAreUnknown(t *testing.T) {
 		"StringNotEquals":           "StringNotEquals on sub admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained",
 		"StringNotLike":             "StringNotLike on sub admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained",
 		"StringNotEqualsIgnoreCase": "StringNotEqualsIgnoreCase on sub admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained",
-		"StringEqualsIgnoreCase":    "StringEqualsIgnoreCase on sub matches the value in any casing, which this parser cannot express, so the claim is not constrained",
 	}
 	for op, want := range messages {
 		g := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com"}, "`+op+`": {"`+gh("sub")+`": "`+mainBranch+`"}}`))
@@ -602,6 +644,220 @@ func TestNegatedAndIgnoreCaseOperatorsAreUnknown(t *testing.T) {
 		}
 		if a, ok := findAnomaly(g, trust.Unmodelled, op); !ok || a.Claim != "sub" || a.Message != want {
 			t.Errorf("%s: anomaly = %+v, %v", op, a, ok)
+		}
+	}
+	// StringEqualsIgnoreCase is read on sub alone; on any other key the
+	// claim is not constrained.
+	g := oneGrant(t, github(`{"StringEqualsIgnoreCase": {"`+gh("aud")+`": "STS.amazonaws.com"}, "StringEquals": {"`+gh("sub")+`": "`+mainBranch+`"}}`))
+	if g.Admits.String() != `{aud=?("StringEqualsIgnoreCase"), sub="`+mainBranch+`"}` || g.Exact() || !hasCaveatOn(g, "aud") {
+		t.Errorf("StringEqualsIgnoreCase on aud: Admits = %s, exact %v", g.Admits, g.Exact())
+	}
+	want := "StringEqualsIgnoreCase on aud matches the value in any casing, which this parser cannot express, so the claim is not constrained"
+	if a, ok := findAnomaly(g, trust.Unmodelled, "StringEqualsIgnoreCase"); !ok || a.Claim != "aud" || a.Message != want {
+		t.Errorf("StringEqualsIgnoreCase on aud: anomaly = %+v, %v", a, ok)
+	}
+}
+
+// TestAListedValueMeetsAMatchIgnoringCaseInUnknown: the Kelvin sign folds to
+// k in the folding tables and AWS documents no folding, so whether it is
+// among the values a match ignoring case of k takes is not known, and the
+// claim the two conditions share is Unknown with an anomaly saying why.
+func TestAListedValueMeetsAMatchIgnoringCaseInUnknown(t *testing.T) {
+	g := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com", "`+gh("sub")+`": "repo:acme/\u212a"}, "StringEqualsIgnoreCase": {"`+gh("sub")+`": "repo:acme/k"}}`))
+	if g.Exact() || !hasCaveatOn(g, "sub") {
+		t.Fatalf("Admits = %s, exact %v; want sub Unknown with a caveat", g.Admits, g.Exact())
+	}
+	want := `the conditions on sub meet where whether "repo:acme/\u212a" is among `
+	a, ok := findAnomaly(g, trust.Unmodelled, "StringEqualsIgnoreCase")
+	if !ok || a.Claim != "sub" || a.Source != "statement[0].Condition" || !strings.HasPrefix(a.Message, want) {
+		t.Errorf("anomaly = %+v, %v; want one on sub beginning %q", a, ok, want)
+	}
+}
+
+// TestAConditionTooLargeToReadInTimeIsUnknown: a StringLike of 150 patterns
+// meets a StringEqualsIgnoreCase of 200 values on sub in 30,000 pairs, none
+// of which this parser decides, and each is a member of the claim's set and
+// of the answer, whose time and memory grow with them. A trust policy is
+// input on a runner that reads it, so the meets of one document make no
+// more than 30,000 pairs together: a condition whose meet would make more
+// is not read, with a note saying it is too large to read in time, and the
+// claim keeps what the conditions before it say, an upper bound. One value
+// more is such a condition; at 30,000 pairs the conditions read as before.
+func TestAConditionTooLargeToReadInTimeIsUnknown(t *testing.T) {
+	patternsWritten, patterns := writtenList("*a%d", 150)
+	like := joinedOf(patterns, eval.Glob)
+	underWritten, under := writtenList("b%d", 200)
+	read := oneGrant(t, likeBesideAnyCase(githubProvider, patternsWritten, underWritten))
+	if want := `{aud="sts.amazonaws.com", sub=` + like.Meet(joinedOf(under, eval.IgnoringCase)).String() + `}`; read.Admits.String() != want || !read.Exact() {
+		t.Errorf("150 patterns and 200 values: exact %v; want the meet of the two lists, exact", read.Exact())
+	}
+	if _, ok := findAnomaly(read, trust.Unmodelled, "StringEqualsIgnoreCase"); ok {
+		t.Errorf("150 patterns and 200 values: an anomaly on StringEqualsIgnoreCase, want none")
+	}
+	pastWritten, past := writtenList("b%d", 201)
+	raw := likeBesideAnyCase(githubProvider, patternsWritten, pastWritten)
+	g := oneGrant(t, raw)
+	if want := `{aud="sts.amazonaws.com", sub=` + like.String() + `}`; g.Admits.String() != want || g.Exact() || !hasCaveatOn(g, "sub") {
+		t.Errorf("150 patterns and 201 values: exact %v, caveat on sub %v; want the patterns alone, an upper bound, with a caveat on sub", g.Exact(), hasCaveatOn(g, "sub"))
+	}
+	if a, ok := findAnomaly(g, trust.Unmodelled, "StringEqualsIgnoreCase"); !ok || a.Claim != "sub" || a.Message != tooLargeOnSub || a.Source != "statement[0].Condition" {
+		t.Errorf("150 patterns and 201 values: anomaly = %+v, %v; want %q on sub", a, ok, tooLargeOnSub)
+	}
+	d := mustParse(t, raw)
+	reading := d.Read(role, vocabulary)
+	grants, written := reading.Grants, reading.Written
+	unread, _, found := reading.Unread(0, written[0], grants[0].Issuer)
+	if !found || len(unread) != 1 || unread[0].Operator != "StringEqualsIgnoreCase" || !slices.Equal(unread[0].Values, past) {
+		t.Errorf("150 patterns and 201 values: unread %d conditions, found %v; want the StringEqualsIgnoreCase alone", len(unread), found)
+	}
+	again := oneGrant(t, raw)
+	if again.Admits.String() != g.Admits.String() || !slices.Equal(again.Anomalies, g.Anomalies) {
+		t.Errorf("150 patterns and 201 values read twice read differently")
+	}
+}
+
+// TestADocumentsMeetsShareOneBudget: a statement is read once for every
+// principal it names, so twenty GitHub providers beside a StringLike of 100
+// patterns and a StringEqualsIgnoreCase of 100 values on sub are twenty
+// meets of 10,000 pairs, which the 30,000 of the document's budget does
+// not cover. The budget is spent in the order the document is written: the
+// first three providers' conditions are read, and each later provider's
+// StringEqualsIgnoreCase is not, with the same note, and is listed as
+// unread, its sub the patterns alone. Read twice, the document reads alike.
+func TestADocumentsMeetsShareOneBudget(t *testing.T) {
+	patternsWritten, patterns := writtenList("*a%d", 100)
+	valuesWritten, values := writtenList("b%d", 100)
+	like := joinedOf(patterns, eval.Glob)
+	met := like.Meet(joinedOf(values, eval.IgnoringCase))
+	providers := make([]string, 20)
+	for i := range providers {
+		providers[i] = fmt.Sprintf("arn:aws:iam::%012d:oidc-provider/%s", 111122220000+i, githubHost)
+	}
+	quoted := make([]string, len(providers))
+	for i, p := range providers {
+		quoted[i] = strconv.Quote(p)
+	}
+	raw := likeBesideAnyCase("["+strings.Join(quoted, ", ")+"]", patternsWritten, valuesWritten)
+	d := mustParse(t, raw)
+	read := d.Read(role, vocabulary)
+	grants, written := read.Grants, read.Written
+	if len(grants) != len(providers) {
+		t.Fatalf("%d grants, want one for each of the %d providers", len(grants), len(providers))
+	}
+	for i, g := range grants {
+		at := slices.Index(providers, written[i].Text)
+		unread, _, found := read.Unread(0, written[i], g.Issuer)
+		_, noted := findAnomaly(g, trust.Unmodelled, "StringEqualsIgnoreCase")
+		switch {
+		case at < 0:
+			t.Errorf("grant %d is written %q, no provider of the document", i, written[i].Text)
+		case at < 3:
+			if want := `{aud="sts.amazonaws.com", sub=` + met.String() + `}`; g.Admits.String() != want || !g.Exact() || noted || !found || len(unread) != 0 {
+				t.Errorf("provider %d of 20: exact %v, noted %v, %d unread; want the meet of the two lists, exact and read", at+1, g.Exact(), noted, len(unread))
+			}
+		default:
+			a, _ := findAnomaly(g, trust.Unmodelled, "StringEqualsIgnoreCase")
+			if want := `{aud="sts.amazonaws.com", sub=` + like.String() + `}`; g.Admits.String() != want || g.Exact() || a.Message != tooLargeOnSub || !found || len(unread) != 1 || !slices.Equal(unread[0].Values, values) {
+				t.Errorf("provider %d of 20: exact %v, note %q, %d unread; want the patterns alone with the note and the StringEqualsIgnoreCase unread", at+1, g.Exact(), a.Message, len(unread))
+			}
+		}
+	}
+	again, _ := d.GrantsWritten(role, vocabulary)
+	for i := range grants {
+		if again[i].Admits.String() != grants[i].Admits.String() || !slices.Equal(again[i].Anomalies, grants[i].Anomalies) {
+			t.Errorf("grant %d read twice reads differently", i)
+		}
+	}
+}
+
+// tooLargeOnSub is the note on a StringEqualsIgnoreCase on sub too large to
+// read in time.
+const tooLargeOnSub = "StringEqualsIgnoreCase on sub is too large to read in time beside the other conditions on sub, so sub is read without it"
+
+// writtenList is n values made by format from 0 up, as a JSON list and as
+// the values.
+func writtenList(format string, n int) (string, []string) {
+	values := make([]string, n)
+	quoted := make([]string, n)
+	for i := range n {
+		values[i] = fmt.Sprintf(format, i)
+		quoted[i] = strconv.Quote(values[i])
+	}
+	return "[" + strings.Join(quoted, ", ") + "]", values
+}
+
+// joinedOf is the union of each value read by read.
+func joinedOf(values []string, read func(string) eval.StringSet) eval.StringSet {
+	set := eval.None()
+	for _, v := range values {
+		set = set.Join(read(v))
+	}
+	return set
+}
+
+// likeBesideAnyCase is an Allow for federated, a provider or a JSON list
+// of them, with aud and a StringLike of patterns then a
+// StringEqualsIgnoreCase of values on sub.
+func likeBesideAnyCase(federated, patterns, values string) string {
+	if !strings.HasPrefix(federated, "[") {
+		federated = strconv.Quote(federated)
+	}
+	return statement(`"Effect": "Allow", "Principal": {"Federated": ` + federated + `}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"` + gh("aud") + `": "sts.amazonaws.com"}, "StringLike": {"` + gh("sub") + `": ` + patterns + `}, "StringEqualsIgnoreCase": {"` + gh("sub") + `": ` + values + `}}`)
+}
+
+// TestStringEqualsIgnoreCaseAdmitsTheValueInAnyASCIICasing: on sub, the
+// operator admits the value in every ASCII letter casing and nothing else,
+// one set however the policy cases it; several values are any of them. A
+// value holding a letter outside ASCII with case variants of its own stays
+// Unknown, since AWS documents no folding for it.
+func TestStringEqualsIgnoreCaseAdmitsTheValueInAnyASCIICasing(t *testing.T) {
+	for _, written := range []string{mainBranch, "REPO:Acme/INFRA:ref:refs/heads/Main"} {
+		g := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com"}, "StringEqualsIgnoreCase": {"`+gh("sub")+`": "`+written+`"}}`))
+		if want := `{aud="sts.amazonaws.com", sub=anycase:"repo:acme/infra:ref:refs/heads/main"}`; g.Admits.String() != want || !g.Exact() || hasCaveatOn(g, "sub") {
+			t.Errorf("%s: Admits = %s, exact %v; want %s, exact", written, g.Admits, g.Exact(), want)
+		}
+		for sub, want := range map[string]bool{
+			mainBranch:                             true,
+			"repo:ACME/Infra:REF:refs/heads/MAIN":  true,
+			"repo:acme/infra:ref:refs/heads/mainx": false,
+			"repo:acme/infra:ref:refs/heads/mai":   false,
+			"repo:acme/other:ref:refs/heads/main":  false,
+		} {
+			if got := g.Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": sub}); got != want {
+				t.Errorf("%s: admits sub %q = %v, want %v", written, sub, got, want)
+			}
+		}
+	}
+	several := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com"}, "StringEqualsIgnoreCase": {"`+gh("sub")+`": ["`+mainBranch+`", "repo:acme/web:ref:refs/heads/main"]}}`))
+	if !several.Exact() || !several.Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": "repo:Acme/Web:ref:refs/heads/main"}) || several.Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": "repo:acme/api:ref:refs/heads/main"}) {
+		t.Errorf("several values: Admits = %s, exact %v", several.Admits, several.Exact())
+	}
+	beyond := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com"}, "StringEqualsIgnoreCase": {"`+gh("sub")+`": "repo:acme/caf\u00e9:ref:refs/heads/main"}}`))
+	if beyond.Admits.String() != `{aud="sts.amazonaws.com", sub=?("StringEqualsIgnoreCase")}` || beyond.Exact() || !hasCaveatOn(beyond, "sub") {
+		t.Errorf("a letter outside ASCII: Admits = %s, exact %v", beyond.Admits, beyond.Exact())
+	}
+	want := `the value "repo:acme/caf\u00e9:ref:refs/heads/main" on sub holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which values StringEqualsIgnoreCase matches is not known and the claim is not constrained`
+	if a, ok := findAnomaly(beyond, trust.Unmodelled, "StringEqualsIgnoreCase"); !ok || a.Claim != "sub" || a.Message != want {
+		t.Errorf("a letter outside ASCII: anomaly = %+v, %v", a, ok)
+	}
+}
+
+// TestARequestLetterOutsideASCIIMayFoldOntoTheValue: how AWS folds a letter
+// outside ASCII is not documented, so a request value holding one with case
+// variants of its own is admitted when that letter, read as any run of
+// characters, spells the value. The read is wider than AWS's may be, never
+// narrower.
+func TestARequestLetterOutsideASCIIMayFoldOntoTheValue(t *testing.T) {
+	g := oneGrant(t, github(`{"StringEquals": {"`+gh("aud")+`": "sts.amazonaws.com"}, "StringEqualsIgnoreCase": {"`+gh("sub")+`": "`+mainBranch+`"}}`))
+	for sub, want := range map[string]bool{
+		"repo:acme/infra:ref:ref\u017f/heads/main":   true,
+		"repo:acme/infra:ref:\u017f":                 true,
+		"repo:acme/infra:ref:ref\u017f/heads/mainx":  false,
+		"repo:other/infra:ref:ref\u017f/heads/main":  false,
+		"repo:acme/infra:ref:refs/heads/main\u00e9x": false,
+	} {
+		if got := g.Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": sub}); got != want {
+			t.Errorf("admits sub %q = %v, want %v", sub, got, want)
 		}
 	}
 }
@@ -1467,6 +1723,31 @@ func TestCertainDuplicateBesideAPossibleOne(t *testing.T) {
 	want = `the keys "token.actions.githubusercontent.com:sub" and "token.actions.githubu\u017fercontent.com:sub" each appear more than once under StringEquals; "token.actions.githubusercontent.com:sub" and "token.actions.githubu\u017fercontent.com:sub" are one key if AWS folds letters outside ASCII, which no page documents; a JSON decoder keeps one and the deployed policy may carry either, so the claim is not constrained`
 	if a, ok := findAnomaly(two, DuplicateKey, "StringEquals"); !ok || a.Message != want {
 		t.Errorf("two certain groups: anomaly = %+v, %v; want %q", a, ok, want)
+	}
+}
+
+// TestSAMLAudIsReadFromTheAssertionsRecipientField: SAML:aud is not a fact
+// about the request, as an AWS service's keys are: AWS fills it from the
+// SAML assertion, and from the assertion's Recipient field rather than its
+// Audience. The claim stays Unknown, as this parser reads no SAML
+// assertion; only the sentence says where the value comes from.
+func TestSAMLAudIsReadFromTheAssertionsRecipientField(t *testing.T) {
+	const want = `the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained`
+	gs := policyGrants(t, "27-saml-aud-from-the-recipient-field")
+	if len(gs) != 1 {
+		t.Fatalf("%d grants, want 1", len(gs))
+	}
+	g := gs[0]
+	if g.Issuer != "arn:aws:iam::123456789012:saml-provider/AcmeSSO" || !g.Admits.IsTop() || g.Exact() || !hasCaveatOn(g, "saml:aud") {
+		t.Errorf("SAML:aud on a SAML provider: issuer %s, %s exact %v; want every identity, declared, with a caveat on saml:aud", g.Issuer, g.Admits, g.Exact())
+	}
+	if a, ok := findAnomaly(g, trust.Unmodelled, "SAML:aud"); !ok || a.Claim != "saml:aud" || a.Message != want {
+		t.Errorf("anomaly on SAML:aud = %+v, %v;\nwant the sentence %s", a, ok, want)
+	}
+	// The key is the same whoever the principal is, and so is its sentence.
+	role := oneGrant(t, statement(`"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::123456789012:role/ci"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"saml:aud": "https://signin.aws.amazon.com/saml"}}`))
+	if a, ok := findAnomaly(role, trust.Unmodelled, "saml:aud"); !ok || a.Message != strings.Replace(want, `"SAML:aud"`, `"saml:aud"`, 1) {
+		t.Errorf("anomaly on saml:aud on a role = %+v, %v", a, ok)
 	}
 }
 

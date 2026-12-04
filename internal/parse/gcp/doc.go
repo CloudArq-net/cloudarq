@@ -23,7 +23,15 @@
 // to google.subject or attribute.NAME is attributed to a token claim only
 // when the mapping maps it by a bare assertion.CLAIM; any other mapping
 // expression leaves the clause, and the binding, unattributable, and the
-// grant is read as the whole pool with the reason stated. google.groups,
+// grant is read as the whole pool with the reason stated. One expression
+// is read, and only for a binding: a member on attribute.aws_role of an
+// AWS provider under Google's default mapping, which applies when the
+// provider maps nothing of its own, or which it writes exactly, selects
+// the ARNs that mapping gives the member's value, read backwards by
+// Google's definition of extract: every session of an assumed role, for an
+// assumed role's ARN, and that ARN alone, for an ARN that holds no
+// assumed-role; any other value leaves the ARN Unknown, and a condition on
+// attribute.aws_role is unattributable as before. google.groups,
 // which Google describes as a set of groups, is Unknown on the claim it
 // maps to under every form, since the lattice holds one value per claim.
 // A reserved word after a dot names a field, as cel-go and cel-cpp read
@@ -93,8 +101,10 @@
 // principalSet in any case is one of the other kinds of principal Google
 // documents, not a binding on a pool. A pool named by project ID on one
 // side and by number on the other cannot be placed from the two documents
-// alone and is read as the same pool, with the doubt stated; a member
-// whose pool differs in a value segment under every reading names another
+// alone and is read as the same pool, with the doubt stated, unless the
+// caller gives the project's ID and number from a source it trusts
+// (ParseProviderOfProject), which places a provider named by that ID as
+// Google names it, by number; a member whose pool differs in a value segment under every reading names another
 // pool and is no binding on the provider. A member that names the pool
 // but selects from it by a form Google documents for no workload identity
 // pool, or for the GKE pool alone, a subject under principalSet://, a star
@@ -110,17 +120,27 @@
 // condition admits, declared an upper bound: existing tokens still grant
 // access, one update re-enables it, and a reversible flag is not a proof
 // of emptiness. The default audience is derived only from a name of the
-// shape the API returns, with the project by number; any other name
-// leaves aud Unknown rather than an Exact on a string Google may not use.
+// shape the API returns, with the project by number, or from a name that
+// spells the project by the ID of the project the caller gave, with that
+// project's number in its place; any other name leaves aud Unknown rather
+// than an Exact on a string Google may not use, and no number is guessed.
 // An IAM condition on a binding is not evaluated and the binding is read
-// as unconditional, with the doubt stated; the role is not modelled, and
-// the bound grant is on whatever target the caller names. A policy inside
-// a search result holds only the bindings that matched the query, which is
-// Google's statement, and a page of results that carries a nextPageToken
-// is refused, so that a later page never reads as absent; a page of
-// providers that carries one is refused by ParseProviders for the same
-// reason, and ParsePage hands the token back for the collector to follow,
-// because a binding on the whole pool depends on every provider in it.
+// as unconditional, with the doubt stated; so is a binding whose role is
+// written with _withcond_, the name Google gives the role of a binding that
+// has a condition when the policy is read at version 1, which leaves the
+// condition out (HidesCondition). The role is not modelled otherwise, and
+// the bound grant is on whatever target the caller names. Each doubt about
+// whether a binding applies at all, rather than about what it admits where
+// it does, the pool a member names, its fixed text, a selector whose
+// acceptance is not stated, and the condition, is one Undecided reports, so
+// that a reader placing the grant never places it as certain. A policy
+// inside a search result holds only the bindings that matched the query,
+// which is Google's statement, and a page of results that carries a
+// nextPageToken is refused, so that a later page never reads as absent; a
+// page of providers that carries one is refused by ParseProviders for the
+// same reason, and ParsePage hands the token back for the collector to
+// follow, because a binding on the whole pool depends on every provider in
+// it.
 //
 // An anomaly's Source is the member it is about, spelt as Google
 // documents it and dotted from the provider: name, state, disabled,

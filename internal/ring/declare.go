@@ -1,11 +1,11 @@
 package ring
 
 import (
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -25,7 +25,10 @@ const (
 // (internal/report, Bundle.recognised). Any other owner nobody declared
 // stays a named outsider, the management account of that account's AWS
 // Organization and the Organization itself among them, which a reseller
-// or another company may hold.
+// or another company may hold. An organisation declared is the user's
+// with every account in it, and so names the accounts a membership holds
+// in it (HeldMember): the two a scan's bundle reads, whole, in the answer
+// DescribeOrganization gave.
 type Declaration struct {
 	Namespace Namespace
 	// Scope is ScopeOwner for github, ScopeAccount or ScopeOrganisation for
@@ -37,7 +40,34 @@ type Declaration struct {
 	// Value is an AWS account or organisation id, a SAML provider's ARN, or
 	// a per-tenant issuer's normalised URL.
 	Value string
+	// Organisation is set on a membership alone (HeldMember): the id of the
+	// organisation that holds the account Value. No line declares one.
+	Organisation string
 }
+
+// HeldMember is the fact that account is in organisation, which a caller
+// holds that read both ids whole in one answer AWS gave, as a scan's
+// bundle reads the account it was read from and the account that manages
+// its Organization in the answer DescribeOrganization gave. It declares
+// nothing: it names no owner (Names), and the account it holds is the
+// user's only where the organisation is declared, as an account declared
+// is, and only while no other membership holds that account in another
+// organisation. ok is false unless account reads as an AWS account id and
+// organisation as an organisation id, each whole, as a declaration reads
+// one.
+func HeldMember(account, organisation string) (d Declaration, ok bool) {
+	a, accountRead := awsDeclaration(account)
+	o, organisationRead := awsDeclaration(organisation)
+	if accountRead != NoReason || organisationRead != NoReason || a.Scope != ScopeAccount || o.Scope != ScopeOrganisation {
+		return Declaration{}, false
+	}
+	a.Organisation = o.Value
+	return a, true
+}
+
+// IsHeldMember reports whether d is a membership HeldMember made rather
+// than an owner declared.
+func (d Declaration) IsHeldMember() bool { return d.Organisation != "" }
 
 // Declarations is a declaration as read: the owners, normalised, sorted by
 // their text and deduplicated so that one set has one form, and every line
@@ -169,7 +199,7 @@ func ReadDeclarations(text string) Declarations {
 	for text := range byText {
 		texts = append(texts, text)
 	}
-	slices.Sort(texts)
+	eval.SortOrdered(texts)
 	for _, text := range texts {
 		out.Owners = append(out.Owners, byText[text])
 	}
@@ -288,9 +318,59 @@ func issuerDeclaration(value string) (Declaration, Reason) {
 // Names reports whether the declaration names o as the user's, by the
 // case rule of the issuer o was pinned under, which f holds. It is the rule
 // the classifier declares owners by, and the one a reader asking which
-// declarations moved nothing must ask.
+// declarations moved nothing must ask. A repository pinned by its name is
+// the user's where the owner its name leads with is declared by name, the
+// owner part read by the census's form of a repository's name and compared
+// as a pin of that owner would be; no form, no owner part, and nothing is
+// named. A repository's name carries no id, so an owner declared by its id
+// alone names none.
 func (d Declaration) Names(o Owner, f Facts) bool {
-	return d.covers(o, f.Tenancy != nil && f.Tenancy.NamesIgnoreCase)
+	if d.IsHeldMember() {
+		return false
+	}
+	ignoreCase := f.Tenancy != nil && f.Tenancy.NamesIgnoreCase
+	if o.Scope != ScopeRepository || o.Kind != KindName {
+		return d.covers(o, ignoreCase)
+	}
+	return f.Tenancy != nil && d.holds(o, f.Tenancy, ignoreCase)
+}
+
+// holds reports whether the declaration names the owner part of o, a
+// repository pinned by its name, read by t's form of a repository's name.
+func (d Declaration) holds(o Owner, t *Tenancy, ignoreCase bool) bool {
+	owner, read := t.repositoryOwner(o.Value)
+	o.Scope, o.Value = ScopeOwner, owner
+	return read && d.covers(o, ignoreCase)
+}
+
+// says is what the declaration writes of its owner in the way n names one:
+// a GitHub owner's name or its id, or an AWS id, and "" where it writes
+// nothing of that kind or names an owner of another scope.
+func (d Declaration) says(n naming) string {
+	switch {
+	case d.Scope != n.scope:
+		return ""
+	case d.Namespace == NamespaceGitHub && n.kind == KindName:
+		return d.Name
+	case d.Namespace == NamespaceGitHub:
+		return d.ID
+	}
+	return d.Value
+}
+
+// MayBeOneOwnerWith reports whether d and e, two declarations, may name one
+// owner: of one namespace and scope, a GitHub owner of which they say
+// nothing that tells two apart, as a name beside an id, or names that
+// differ in ASCII letter case alone, which the census may not say are two.
+// Two names, or two ids, that differ name two owners at any one time; an
+// AWS id, a SAML provider's ARN and an issuer's URL name themselves.
+func (d Declaration) MayBeOneOwnerWith(e Declaration) bool {
+	if d.Namespace != e.Namespace || d.Scope != e.Scope || d.Namespace != NamespaceGitHub {
+		return d == e
+	}
+	names := d.Name == "" || e.Name == "" || equalFoldASCII(d.Name, e.Name)
+	ids := d.ID == "" || e.ID == "" || d.ID == e.ID
+	return names && ids
 }
 
 // SpelledLike reports whether d is the declaration of o written in another
@@ -305,9 +385,12 @@ func (d Declaration) SpelledLike(o Owner) bool {
 // and kind. A GitHub name matches a name pin, compared exactly unless the
 // census records that names are unique regardless of case; a GitHub id
 // matches an id pin; a per-tenant issuer's URL matches its tenant's issuer;
-// an AWS id and a SAML provider's ARN match themselves.
+// an AWS id and a SAML provider's ARN match themselves, and an AWS
+// organisation's id matches as well an account held to be in it.
 func (d Declaration) covers(o Owner, ignoreCase bool) bool {
 	switch {
+	case d.Namespace == NamespaceAWS && d.Scope == ScopeOrganisation && o.Namespace == NamespaceAWS && o.Scope == ScopeAccount:
+		return o.Organisation != "" && o.Organisation == d.Value
 	case o.Namespace == "" || d.Namespace != o.Namespace || d.Scope != o.Scope:
 		return false
 	case d.Namespace == NamespaceGitHub && o.Kind == KindName:

@@ -14,16 +14,17 @@ package report
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
@@ -39,6 +40,13 @@ import (
 // changes. New fields, and new values of an existing field, are added under
 // the same v; a consumer ignores fields it does not know, and reads a value
 // it does not know as Unknown, never as clean.
+//
+// An answer read in Microsoft Entra's dialect is of version 2
+// (azureVersion, in a file the WebAssembly engine is built without): its
+// statements, its sids and a proven fix mean something else there, so a
+// reader of version 1 declines it, as Remark does. So is one read in Google
+// Cloud's (gcpVersion), whose statements are providers and whose bounds
+// name what a federated token reaches.
 //
 // A consumer can tell a value it does not know only from the ones it does,
 // so every field whose values are a closed set lists them beside it, after
@@ -107,6 +115,11 @@ type Answer struct {
 	// Bounds is what can narrow the rings and was not read: a ring printed
 	// as exact is exact for the document read, and no more.
 	Bounds *Bounds `json:"bounds,omitempty"`
+	// Remarks are said of the recyclable owners of a platform the rings'
+	// populations are pinned to, one sentence for each owner, once, in the
+	// order of the rows and then of their owners: a name may pass to
+	// another owner, and of an id nothing read says it stays with one.
+	Remarks []string `json:"remarks,omitempty"`
 	// beyondABound records that Error is one of the engine's bounds rather
 	// than a reading of the bytes. It is not part of the schema: the JSON
 	// carries the sentence and nothing more, and the terminal rendering is
@@ -114,14 +127,52 @@ type Answer struct {
 	beyondABound bool
 }
 
+// AzureAnswer is the answer for one workload identity's Microsoft Entra
+// federated identity credentials: an Answer, each of whose members that
+// names a statement, a Sid or where a claim is written says beside it what
+// it means here, and the dialect it was read in, written after every member
+// of the Answer. An answer that carries no dialect read an AWS trust policy,
+// so every such answer keeps its bytes.
+//
+// The dialect is a member of its own type rather than a field of Answer
+// because the WebAssembly engine, which answers AWS's dialect alone, reads
+// an answer back by reflection over Answer (Remark): a field there is
+// carried, named and tagged, by a module whose size is held to a budget,
+// and an Answer that grew moves the code of every copy of one it makes.
+type AzureAnswer struct {
+	Answer
+	// Dialect is the dialect the document was read in. Values: azure.
+	Dialect string `json:"dialect"`
+}
+
+// azureDialect is what Dialect says of a document read as one workload
+// identity's federated identity credentials.
+const azureDialect = "azure"
+
+// gcpDialect is what a GCPAnswer's Dialect says of a document read as
+// Google Cloud workload identity pool providers. It is here, beside
+// azureDialect, because the terminal rendering names the parts of a
+// document by its dialect, and that rendering is built into the
+// WebAssembly engine, which the file that answers Google Cloud is not.
+const gcpDialect = "gcp"
+
 // Document is the pasted document as the engine read it.
 type Document struct {
-	Bytes      int         `json:"bytes"`
-	Lines      int         `json:"lines"`
-	SHA256     string      `json:"sha256"`
-	Version    string      `json:"version"`
+	Bytes  int    `json:"bytes"`
+	Lines  int    `json:"lines"`
+	SHA256 string `json:"sha256"`
+	// Version is the policy's Version as written; an Azure or a Google
+	// Cloud answer's is empty, since neither a credential nor a provider
+	// carries one.
+	Version string `json:"version"`
+	// Statements locate the policy's statements, or, in an Azure answer,
+	// the credentials, and in a Google Cloud answer the providers, in the
+	// order the parser read them.
 	Statements []Statement `json:"statements"`
-	Anomalies  []Note      `json:"anomalies"`
+	// Anomalies are the document's own; an Azure or a Google Cloud
+	// answer's are none, since each parser states every fact about a
+	// credential or a provider on its grant.
+	Anomalies []Note `json:"anomalies"`
 	// membersOutsideTheGrammar reports that a top-level member the IAM
 	// policy grammar does not define was read as a statement. The parser
 	// says so of each such member in that statement's own note, which is
@@ -132,7 +183,14 @@ type Document struct {
 
 // Statement locates one statement in the document: its bytes, so that a
 // caller can quote them from the source, and its lines, so that it can mark
-// them in the document.
+// them in the document. In an Azure answer it locates one federated
+// identity credential: the object Graph returns, or the resource Resource
+// Manager returns with the credential under its properties; Index is its
+// place among the document's credentials and Sid its name, "" when the
+// name was not read. In a Google Cloud answer it locates one workload
+// identity pool provider: Index is its place among the document's
+// providers and Sid its name, the provider's full resource name as
+// written, "" when the name was not read.
 type Statement struct {
 	Index     int    `json:"index"`
 	Sid       string `json:"sid"`
@@ -145,12 +203,19 @@ type Statement struct {
 
 // Grant is one grant as the answer states it.
 type Grant struct {
-	Number    int    `json:"number"` // 1-based, in the engine's order
+	Number int `json:"number"` // 1-based, in the engine's order
+	// Statement is the index of the statement the grant came from, and Sid
+	// that statement's Sid; in an Azure answer, the credential's index and
+	// its name, each credential stating one grant; and in a Google Cloud
+	// answer, the provider's, each provider stating one grant.
 	Statement int    `json:"statement"`
 	Sid       string `json:"sid"`
 	Issuer    string `json:"issuer"`
 	// IssuerWritten is where the Principal names the issuer, when a leaf of
-	// it does; otherwise the Principal member's own line.
+	// it does; otherwise the Principal member's own line. In an Azure answer
+	// it is the credential's issuer member, absent when none is written; in
+	// a Google Cloud answer, the provider's oidc.issuerUri, or its aws member
+	// for a provider of AWS, absent when neither is written.
 	IssuerWritten *Written `json:"issuerWritten,omitempty"`
 	Effect        string   `json:"effect"`
 	Exact         bool     `json:"exact"`
@@ -173,7 +238,9 @@ type Grant struct {
 	// every one, and null where the engine cannot tell which of the
 	// statement's principals the grant was read from, which says they are
 	// not known, never that there are none. A finding of the grant writes
-	// them again beside its condition.
+	// them again beside its condition. An Azure or a Google Cloud answer's
+	// is null, since no reading of a credential, a provider or a binding
+	// lists them.
 	Unread   []string `json:"unread"`
 	Sentence string   `json:"sentence"`
 	Spans    []Span   `json:"spans"`
@@ -198,6 +265,18 @@ type Grant struct {
 	// Populations are where each term lands on its own, in term order, with
 	// the owners that pin it.
 	Populations []Population `json:"populations,omitempty"`
+	// mintsNone is the placement's: no token the issuer mints satisfies
+	// the grant's set, though the set admits someone.
+	mintsNone bool
+	// placedExact is the placement's: the grant is placed, and exactly.
+	placedExact bool
+	// request is the parser's: the claims it files the statement's keys
+	// under that describe the request, which the sentence says as the
+	// request's, as the parser's note on each does. Nil for a door's part.
+	request []trust.ClaimKey
+	// paths is what the conditions on aws:PrincipalOrgPaths of the grant's
+	// statement say, read once for every grant of the statement.
+	paths *aws.PathReading
 }
 
 // Sentence is one sentence of the answer: the text, and its spans.
@@ -270,8 +349,9 @@ type Listing struct {
 //
 // Recognitions are the owners recognised as the reader's without a
 // declaration, whether a grant is pinned to them or not, as Normalised are
-// the owners declared. Only a scan's findings recognise one, the account
-// the scan read, so an answer to a pasted policy has none and writes none.
+// the owners declared. Only a scan's findings recognise one: the account
+// the scan read, and a provider that account's IAM Identity Center roles
+// trust, so an answer to a pasted policy has none and writes none.
 // An owner recognised is never unmatched, declared as well or not: it is
 // the reader's whatever the declaration says, and a role pinned to it
 // nowhere has nothing to say of it.
@@ -316,13 +396,21 @@ type Bounds struct {
 	Items    []Bound `json:"items"`
 }
 
-// Bound is one thing that can narrow the rings and was not read.
+// Bound is one thing that can narrow the rings and was not read: who gets
+// in, and never what they reach once in.
 type Bound struct {
 	// Bound is which: the organisation's resource control policies, the
 	// calling accounts' service control policies, the account's identity
-	// providers, or the settings of each audience the role accepts from the
-	// issuer Issuer names. Values: resource-control-policies,
-	// service-control-policies, identity-providers, audience-settings.
+	// providers, the settings of each audience the role accepts from the
+	// issuer Issuer names, or, in an Azure answer, the Conditional Access
+	// policies for workload identities, which can refuse an application's
+	// token requests; in a Google Cloud answer, whether a pool is disabled
+	// or deleted, which stops it exchanging tokens, and the deny policies
+	// and Principal Access Boundary policies that can keep a pool's
+	// principals from a service account. Values: resource-control-policies,
+	// service-control-policies, identity-providers, audience-settings,
+	// conditional-access, pool-state, provider-state, account-state, deny-policies,
+	// principal-access-boundary-policies.
 	Bound    string `json:"bound"`
 	Issuer   string `json:"issuer,omitempty"`
 	Sentence string `json:"sentence"`
@@ -391,6 +479,34 @@ type Owner struct {
 	Listed *Listed `json:"listed,omitempty"`
 }
 
+// remarksOf is what the answer remarks of the recyclable owners of a
+// platform the rows' populations are pinned to, each once, in the order of
+// the rows and then of their owners, which in a ring of the user's own are
+// the declared ones. An AWS account, a SAML provider and a per-tenant
+// issuer's tenant are not held on a platform, where "another owner" would
+// misstate what holds them, and take no remark.
+func remarksOf(rows []row) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range rows {
+		for _, o := range r.owners() {
+			if !o.Recyclable || !onAPlatform(o.Namespace) || seen[o.name] {
+				continue
+			}
+			seen[o.name] = true
+			out = append(out, recyclableWords(o.Owner))
+		}
+	}
+	return out
+}
+
+// onAPlatform reports whether owners in n are held on a platform, by a name
+// or an id the platform gives them: GitHub's, and those of a shared issuer
+// the declaration grammar has no namespace for.
+func onAPlatform(n ring.Namespace) bool {
+	return n != ring.NamespaceAWS && n != ring.NamespaceSAML && n != ring.NamespaceIssuer
+}
+
 // Claim is one row of a term: the claim, what the engine holds for it, the
 // same in words, and where the document writes it.
 type Claim struct {
@@ -407,7 +523,15 @@ type Claim struct {
 }
 
 // Written is a place in the document: a line, and the operator the key
-// sits under or the Principal member the leaf sits under.
+// sits under or the Principal member the leaf sits under. In an Azure
+// answer, Member is the credential's member that states the claim, as
+// issuer, subject, audiences or claimsMatchingExpression.value, each under
+// properties. in a Resource Manager resource, and Operator is never
+// written. In a Google Cloud answer, Member is the provider's member that
+// may state the claim, under the spelling it is written in:
+// attributeCondition for any claim, oidc.allowedAudiences and, where no
+// audience is listed, name for aud, and aws.accountId for an AWS account;
+// and Operator is never written.
 type Written struct {
 	Line     int    `json:"line"`
 	Operator string `json:"operator,omitempty"`
@@ -416,6 +540,10 @@ type Written struct {
 
 // Note is one caveat or anomaly, numbered so that the sentence and the
 // table can point at it. Every field the engine's types carry is here.
+// Message is prose, the engine's sentence: a character the words name
+// (withoutControls) is named in it where it stands, and a value it quotes
+// keeps its escapes. Construct and Source are values, the document's text
+// and the path to it, as written.
 type Note struct {
 	Number    int    `json:"number"`
 	Kind      string `json:"kind"` // caveat or anomaly
@@ -424,6 +552,9 @@ type Note struct {
 	Construct string `json:"construct,omitempty"`
 	Message   string `json:"message"`
 	Source    string `json:"source"`
+	// written is the message as the engine wrote it, before a character
+	// was named, which tells a character from its typed name.
+	written string
 }
 
 // Span is a run of a sentence: its text, the colour or the code face it
@@ -496,7 +627,7 @@ func answerPlaced(policy, owners []byte, recognised []ring.Declaration) (Answer,
 	p := &placing{read: r, declared: declared, recognised: recognised, placed: r.place(declared.Owners, recognised...)}
 	refusals := deniesOf(r.grants)
 	for i := range r.grants {
-		grant, err := r.grant(i)
+		grant, err := r.grant(i, p.placed[i].placement)
 		if err != nil {
 			return Answer{V: Version, Error: fmt.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, p
 		}
@@ -515,13 +646,14 @@ func answerPlaced(policy, owners []byte, recognised []ring.Declaration) (Answer,
 // declared and recognised, which the one classifier places alike. A policy
 // names few issuers, so each issuer's facts are read once a call rather
 // than once a grant.
-func (r reading) place(declared []ring.Declaration, recognised ...ring.Declaration) []placed {
+func (r *reading) place(declared []ring.Declaration, recognised ...ring.Declaration) []placed {
 	mine := ownership{declared: declared, recognised: recognised}
 	everyOwner := mine.all()
 	var lookedUp []placed
 	out := make([]placed, len(r.grants))
 	for i, g := range r.grants {
-		at := slices.IndexFunc(lookedUp, func(p placed) bool { return p.issuer == g.Issuer })
+		issuer := g.Issuer
+		at := slices.IndexFunc(lookedUp, func(p placed) bool { return p.issuer == issuer })
 		if at < 0 {
 			facts, names := registry.Facts(g.Issuer)
 			lookedUp = append(lookedUp, placed{issuer: g.Issuer, facts: facts, platform: platformName(g.Issuer, names), mine: mine})
@@ -531,7 +663,8 @@ func (r reading) place(declared []ring.Declaration, recognised ...ring.Declarati
 		s := r.doc.Statements[r.statements[i]]
 		p.facts.Issuerless = s.IssuerlessPopulation()
 		p.facts.PrincipalModelled = s.ModelsPrincipalOf(g)
-		p.number, p.placement = i+1, ring.Classify(g, p.facts, everyOwner)
+		p.facts.Paths = &r.paths[r.statements[i]]
+		p.number, p.placement, p.grant = i+1, ring.Classify(g, p.facts, everyOwner), &r.grants[i]
 		p.principal = principalOf(r.lay.statements[r.statements[i]].principalLeaves(r.written[i]))
 		out[i] = p
 	}
@@ -549,6 +682,10 @@ type placed struct {
 	placement ring.Placement
 	mine      ownership
 	principal string // as the statement writes it, which names a listed account's partition
+	// grant is the grant placed, which the classifier places again beside
+	// other owners to say what declaring them would settle; nil for a
+	// placement no grant of a document was classified for.
+	grant *trust.Grant
 }
 
 // ownership is the owners a grant is placed with as the reader's: those
@@ -570,13 +707,40 @@ func (m ownership) all() []ring.Declaration {
 // marks says of an owner the classifier placed as the reader's whether
 // they declared it and whether it is recognised as theirs, by the
 // classifier's own rule for naming an owner: one or both. An owner it did
-// not place as theirs is neither.
+// not place as theirs is neither. An account recognised is not declared by
+// an Organization declared that holds it: the reader declared the
+// Organization, not the account, which is theirs because the scan read it.
 func (m ownership) marks(o ring.Owner, f ring.Facts) (declared, recognised bool) {
 	if !o.Declared {
 		return false, false
 	}
 	names := func(d ring.Declaration) bool { return d.Names(o, f) }
-	return slices.ContainsFunc(m.declared, names), slices.ContainsFunc(m.recognised, names)
+	recognised = slices.ContainsFunc(m.recognised, names)
+	declared = slices.ContainsFunc(m.declared, func(d ring.Declaration) bool {
+		return names(d) && !(recognised && holdsIn(d, o))
+	})
+	return declared, recognised
+}
+
+// holdsIn reports whether d declares an AWS organisation, which names an
+// account o only as the organisation a membership holds it in.
+func holdsIn(d ring.Declaration, o ring.Owner) bool {
+	return d.Namespace == ring.NamespaceAWS && d.Scope == ring.ScopeOrganisation && o.Scope == ring.ScopeAccount
+}
+
+// landed is where a grant placed as p lands in the answer's vocabulary,
+// each owner marked as declared, recognised, both or neither, and as listed
+// by the vendor that publishes it. It names no rule a population meets: the
+// rules are of a trust policy's ways in (stated), and none is of a door's.
+func (p placed) landed() ([]string, string, []Population) {
+	places, state, populations := placementOf(p.placement)
+	for i, pop := range p.placement.Populations {
+		for j, o := range pop.Owners {
+			populations[i].Owners[j].Declared, populations[i].Owners[j].Recognised = p.mine.marks(o, p.facts)
+			populations[i].Owners[j].Listed = p.listed(o)
+		}
+	}
+	return places, state, populations
 }
 
 // stated is where grant g, placed as p, lands in the answer's vocabulary,
@@ -584,12 +748,8 @@ func (m ownership) marks(o ring.Owner, f ring.Facts) (declared, recognised bool)
 // population with the rule it meets, read with its owners so marked and
 // beside refusals, the Deny grants of its policy read exactly.
 func (p placed) stated(g trust.Grant, refusals []trust.Grant) ([]string, string, []Population) {
-	places, state, populations := placementOf(p.placement)
+	places, state, populations := p.landed()
 	for i, pop := range p.placement.Populations {
-		for j, o := range pop.Owners {
-			populations[i].Owners[j].Declared, populations[i].Owners[j].Recognised = p.mine.marks(o, p.facts)
-			populations[i].Owners[j].Listed = p.listed(o)
-		}
 		populations[i].Finding = findingOf(wayIn{grant: g, pop: pop, owners: populations[i].Owners, refusals: refusals})
 	}
 	return places, state, populations
@@ -624,9 +784,23 @@ type reading struct {
 	grants     []trust.Grant
 	written    []aws.Written // the principal each grant was read from
 	statements []int         // the statement index of each grant
+	// read is the document's one reading, which keeps the conditions each
+	// grant did not read: reading them again would spend the document's
+	// budget again.
+	read aws.Reading
+	// paths is, for each statement, what its conditions on
+	// aws:PrincipalOrgPaths say, read from its bytes once for every grant
+	// of it: a statement naming many principals is as many grants, and
+	// read again for each it would cost their number times its length.
+	paths []aws.PathReading
 }
 
-func readPolicy(policy []byte) (reading, error) {
+func readPolicy(policy []byte) (reading, error) { return readPolicyAfter(policy, nil) }
+
+// readPolicyAfter is readPolicy, for a policy written from the one prior
+// read, where prior is not nil: its value lists written as prior's are
+// read once, in prior (aws.Document.ReadAfter).
+func readPolicyAfter(policy []byte, prior *aws.Reading) (reading, error) {
 	if len(policy) > MaxDocumentBytes {
 		return reading{}, bounded{fmt.Errorf("the document is longer than %d bytes, the most the engine reads, and AWS accepts a role trust policy of at most 8192 characters", MaxDocumentBytes)}
 	}
@@ -641,14 +815,22 @@ func readPolicy(policy []byte) (reading, error) {
 	if err != nil {
 		return reading{}, err
 	}
-	grants, written := d.GrantsWritten(target, vocabulary)
-	r := reading{raw: policy, doc: d, lay: lay, grants: grants, written: written}
+	var read aws.Reading
+	if prior != nil {
+		read = d.ReadAfter(*prior, target, vocabulary)
+	} else {
+		read = d.Read(target, vocabulary)
+	}
+	r := reading{raw: policy, doc: d, lay: lay, grants: read.Grants, written: read.Written, read: read}
 	for i, g := range r.grants {
 		s, ok := statementOf(g, d)
 		if !ok {
 			return reading{}, fmt.Errorf("grant %d: its source is not one of the document's statements", i+1)
 		}
 		r.statements = append(r.statements, s)
+	}
+	for _, s := range d.Statements {
+		r.paths = append(r.paths, aws.OrganisationPaths(s.Raw))
 	}
 	return r, nil
 }
@@ -682,7 +864,7 @@ func statementOf(g trust.Grant, d aws.Document) (int, bool) {
 	return 0, false
 }
 
-func (r reading) document() *Document {
+func (r *reading) document() *Document {
 	doc := &Document{
 		Bytes:                    len(r.raw),
 		Lines:                    lines(r.raw),
@@ -715,7 +897,9 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (r reading) grant(i int) (Grant, error) {
+// grant is the answer's grant i, which its placement tells whether a token
+// the issuer mints satisfies it.
+func (r *reading) grant(i int, placement ring.Placement) (Grant, error) {
 	g := r.grants[i]
 	s := r.statements[i]
 	at := r.lay.statements[s]
@@ -730,10 +914,13 @@ func (r reading) grant(i int) (Grant, error) {
 		Top:       g.Admits.IsTop(),
 		Admits:    g.Admits.String(),
 		Terms:     [][]Claim{},
-		Notes:     notesOf(g),
+		Notes:     notesOf(g, s, at),
+		mintsNone: placement.MintsNone,
+		paths:     &r.paths[s],
 	}
-	if unread, found := r.doc.Unread(s, r.written[i], g.Issuer, vocabulary); found {
-		out.Unread = unreadOf(unread)
+	out.placedExact = placement.Outcome == ring.Placed && placement.State == ring.StateExact
+	if unread, request, found := r.read.Unread(s, r.written[i], g.Issuer); found {
+		out.Unread, out.request = unreadOf(unread), request
 	}
 	out.Beyond = g.Effect == trust.Allow && out.Exact && !out.Empty && g.WithoutAudience().IsTop()
 	if at.principalLine != 0 {
@@ -753,6 +940,11 @@ func (r reading) grant(i int) (Grant, error) {
 	out.Spans = stripped(sentenceOf(g, out))
 	out.Sentence = plain(out.Spans)
 	out.Caption = captionOf(g, out)
+	if out.mintsNone {
+		// No token the issuer mints is one the grant admits, so none is
+		// offered as one: the text AWS would compare is no token's.
+		return out, nil
+	}
 	witness, unset := witnessOf(g, out.Terms)
 	if out.Witness = witness; out.Witness != "" {
 		out.WitnessHeading = witnessHeading(g.Effect)
@@ -766,7 +958,7 @@ func (r reading) grant(i int) (Grant, error) {
 // read from.
 func rowsOf(term eval.Term, at statementLayout, notes []Note, issuer trust.IssuerRef) ([]Claim, error) {
 	rows := []Claim{}
-	for _, k := range slices.Sorted(maps.Keys(term)) {
+	for _, k := range eval.Sorted(maps.Keys(term)) {
 		c, err := constraintOf(term[k])
 		if err != nil {
 			return nil, err
@@ -814,12 +1006,23 @@ func markOf(c Constraint) string {
 	return "exact"
 }
 
-// notesOf numbers the caveats, in the engine's canonical order, then the
-// anomalies in the engine's order.
-func notesOf(g trust.Grant) []Note {
+// notesOf numbers the notes a trust policy's grant carries (ownNotes), then
+// the anomaly untestedControls reads in the statement g came from:
+// statement, laid out at at.
+func notesOf(g trust.Grant, statement int, at statementLayout) []Note {
+	notes := ownNotes(g)
+	if a, ok := untestedControls(g, statement, at); ok {
+		notes = append(notes, anomalyNote(len(notes)+1, a))
+	}
+	return notes
+}
+
+// ownNotes numbers the caveats g carries, in the engine's canonical order,
+// then its anomalies in the engine's order.
+func ownNotes(g trust.Grant) []Note {
 	notes := []Note{}
 	for _, c := range g.Admits.Caveats() {
-		notes = append(notes, Note{Number: len(notes) + 1, Kind: "caveat", Claim: string(c.Claim), Message: c.Reason, Source: c.Source})
+		notes = append(notes, Note{Number: len(notes) + 1, Kind: "caveat", Claim: string(c.Claim), Message: withoutControls(c.Reason), Source: c.Source, written: c.Reason})
 	}
 	for _, a := range g.Anomalies {
 		notes = append(notes, anomalyNote(len(notes)+1, a))
@@ -827,8 +1030,90 @@ func notesOf(g trust.Grant) []Note {
 	return notes
 }
 
+// noIdentityProviderControl is the anomaly of an Allow whose statement
+// tests none of the condition keys AWS requires a trust policy that trusts
+// the grant's issuer to test, which AWS calls its identity-provider
+// controls.
+const noIdentityProviderControl = "no-identity-provider-control"
+
+// untestedControls is the anomaly of an Allow whose statement tests none of
+// the keys the census records AWS's identity-provider controls requiring
+// for the grant's issuer: IAM refuses to create or update such a trust
+// policy, and does not check one that existed before, so the statement is
+// one IAM would not save today. A condition key that may be one of the
+// keys, by the parser's rules for which key a key names, tests it: a
+// letter outside ASCII or a policy variable in a key leaves the statement
+// unnoted, since nothing then says it tests none. A Deny admits nobody, so
+// what it tests is not noted.
+func untestedControls(g trust.Grant, statement int, at statementLayout) (trust.Anomaly, bool) {
+	keys, known := registry.AWSRequiredConditionKeys(g.Issuer)
+	if !known {
+		return trust.Anomaly{}, false
+	}
+	return controlsAnomaly(g, statement, at, keys)
+}
+
+// controlsAnomaly is untestedControls given keys, the keys the census lists
+// for the grant's issuer.
+func controlsAnomaly(g trust.Grant, statement int, at statementLayout, keys []string) (trust.Anomaly, bool) {
+	if g.Effect != trust.Allow {
+		return trust.Anomaly{}, false
+	}
+	for _, k := range at.keys {
+		for _, required := range keys {
+			if aws.MayName(trust.ClaimKey(k.key), g.Issuer, trust.ClaimKey(required)) {
+				return trust.Anomaly{}, false
+			}
+		}
+	}
+	return trust.Anomaly{
+		Kind:      noIdentityProviderControl,
+		Construct: "Condition",
+		Message:   controlsWords(g.Issuer, keys),
+		Source:    "statement[" + strconv.Itoa(statement) + "].Condition",
+	}, true
+}
+
+// pagesIssuer is the issuer AWS's two pages controlsWords names were read
+// stating the check for: GitHub Actions'. The census records the keys of
+// each issuer's check and not the page that states it, so the pages are
+// named for this issuer alone, and a census that records the check for
+// another issuer gets a note that names no page.
+const pagesIssuer trust.IssuerRef = "https://token.actions.githubusercontent.com"
+
+// controlsWords is the note on a statement trusting issuer that tests none
+// of keys, the keys the census records AWS's identity-provider controls
+// requiring for the issuer. For pagesIssuer it says what AWS's two pages
+// on the check state, in the engine's words: its page on creating a role
+// for an OIDC provider
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)
+// says IAM checks such a trust policy's condition when the policy is
+// created or updated and refuses one that fails, and its page on
+// identity-provider controls
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_oidc_secure-by-default.html)
+// names the keys the check requires one of and says IAM does not evaluate
+// trust policies that existed before. A policy that tests none of keys is
+// refused on both pages, which the census records as the reason it lists
+// every key a page names. For any other issuer it says what the census
+// records of the check, and names no page.
+func controlsWords(issuer trust.IssuerRef, keys []string) string {
+	untested, none := "tests none of "+strings.Join(keys[:len(keys)-1], ", ")+" or "+keys[len(keys)-1], "tests none of them"
+	switch len(keys) {
+	case 1:
+		untested, none = "does not test "+keys[0], "does not test it"
+	case 2:
+		untested, none = "tests neither "+keys[0]+" nor "+keys[1], "tests neither"
+	}
+	if issuer != pagesIssuer {
+		return "the statement " + untested + "; the census records that IAM refuses to create or update a trust policy that trusts this issuer and " + none + ", and that IAM does not check trust policies that already existed"
+	}
+	return "the statement " + untested + "; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and " + none + ", and the second says IAM does not check trust policies that already existed"
+}
+
+// anomalyNote is an anomaly as a note: its message named as prose is, and
+// its construct, the document's text, as written.
 func anomalyNote(number int, a trust.Anomaly) Note {
-	return Note{Number: number, Kind: "anomaly", Anomaly: a.Kind, Claim: string(a.Claim), Construct: a.Construct, Message: a.Message, Source: a.Source}
+	return Note{Number: number, Kind: "anomaly", Anomaly: a.Kind, Claim: string(a.Claim), Construct: a.Construct, Message: withoutControls(a.Message), Source: a.Source, written: a.Message}
 }
 
 // noteOn is the number of the first caveat on a claim, or 0.
@@ -968,7 +1253,7 @@ func tokenFor(issuer trust.IssuerRef, values map[trust.ClaimKey]string) (tok tok
 	}
 	type either struct{ key, claim, fallback, value string }
 	var eithers []either
-	for _, k := range slices.Sorted(maps.Keys(values)) {
+	for _, k := range eval.Sorted(maps.Keys(values)) {
 		read, documented := registry.AWSConditionKeyClaim(issuer, string(k))
 		claim := read.Claim
 		switch {
@@ -1028,7 +1313,7 @@ func payload(issuer trust.IssuerRef, claims map[trust.ClaimKey]string) string {
 			keys = append(keys, k)
 		}
 	}
-	for _, k := range slices.Sorted(maps.Keys(ordered)) {
+	for _, k := range eval.Sorted(maps.Keys(ordered)) {
 		if !slices.Contains(first, k) {
 			keys = append(keys, k)
 		}
@@ -1044,14 +1329,81 @@ func payload(issuer trust.IssuerRef, claims map[trust.ClaimKey]string) string {
 }
 
 // quote is a JSON string literal without HTML escaping, so that a payload
-// reads as the token would.
+// reads as the token would, but for a character a reader would not see or
+// that reorders the words around it (hiddenInText), or a C1 control
+// (escapedInLiteral), which is written as its escape, a pair of escapes
+// above U+FFFF: the literal is the same string, and a name cannot turn its
+// line around or pass for another.
 func quote(s string) string {
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		// A string always encodes; the fallback keeps the payload valid JSON.
-		return fmt.Sprintf("%+q", s)
+	literal := jsonLiteral(s)
+	if !strings.ContainsFunc(literal, escapedInLiteral) {
+		return literal
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	var escaped strings.Builder
+	for _, r := range literal {
+		if escapedInLiteral(r) {
+			writeEscape(&escaped, r)
+			continue
+		}
+		escaped.WriteRune(r)
+	}
+	return escaped.String()
+}
+
+// jsonLiteral is s as the JSON string literal an encoding/json Encoder
+// writes with SetEscapeHTML(false), written by hand: the Encoder was the
+// WebAssembly engine's one use of encoding/json's writing side, and written
+// here the module is 3,659 bytes smaller, 722 once compressed with brotli.
+// A quote, a backslash and a control character are escaped, the five that
+// have one by their short escape and the rest as \u00XX; U+2028 and U+2029
+// by their \u escapes; a byte that is not UTF-8 becomes U+FFFD, written as
+// the character; everything else is written as it is.
+// TestQuoteIsTheEncodersLiteral holds it to the Encoder for every rune and
+// every byte.
+func jsonLiteral(s string) string {
+	b := make([]byte, 0, len(s)+2)
+	b = append(b, '"')
+	start := 0
+	for i := 0; i < len(s); {
+		if c := s[i]; c < utf8.RuneSelf {
+			i++
+			if c >= 0x20 && c != '"' && c != '\\' {
+				continue
+			}
+			b = append(b, s[start:i-1]...)
+			switch c {
+			case '"', '\\':
+				b = append(b, '\\', c)
+			case '\b':
+				b = append(b, '\\', 'b')
+			case '\f':
+				b = append(b, '\\', 'f')
+			case '\n':
+				b = append(b, '\\', 'n')
+			case '\r':
+				b = append(b, '\\', 'r')
+			case '\t':
+				b = append(b, '\\', 't')
+			default:
+				b = append(b, '\\', 'u', '0', '0', hexDigits[c>>4], hexDigits[c&0xF])
+			}
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		switch {
+		case r == utf8.RuneError && size == 1:
+			b = append(b, s[start:i-size]...)
+			b = append(b, "\ufffd"...)
+		case r == '\u2028' || r == '\u2029':
+			b = append(b, s[start:i-size]...)
+			b = append(b, '\\', 'u', '2', '0', '2', hexDigits[r&0xF])
+		default:
+			continue
+		}
+		start = i
+	}
+	b = append(b, s[start:]...)
+	return string(append(b, '"'))
 }

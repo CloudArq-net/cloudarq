@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 556 bytes · 18 lines · 1 statement
 sha256 3f193879070685fba0cb2e52a030452839be3cbf68bfa0b19c3508cbbf4a874b
 
-Anyone on Bitbucket could assume this role.
+Not ruled out: anyone on Bitbucket.
 
   Anyone               exact             No grant is placed with people who have no account anywhere.
   Anyone on Bitbucket  unknown  grant 1  Anyone on Bitbucket could assume this role; who can join its tenant is not established.

@@ -12,7 +12,8 @@ import (
 // rings sets what the answer says of the rings: the five rows, in order,
 // each with the grants whose outermost place it is; the lines beside them
 // that hold a grant; the grants in no ring; the owners declared; what was
-// not read that could narrow them; and the headline. The grants are listed
+// not read that could narrow them; the remarks on the owners whose name or
+// id may pass to another; and the headline. The grants are listed
 // by number and never copied, so a row cannot say something of a grant
 // that the grant itself does not. grants are the ones placed, by number,
 // whose subject the headline may quote; nil quotes none.
@@ -76,6 +77,7 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 	}
 	a.Declarations = declarationsOf(declared, placed)
 	a.Bounds = boundsOf(placed)
+	a.Remarks = remarksOf(slices.Concat(rows, lines))
 }
 
 // row is one ring or line as the words read it: where it is, its state,
@@ -196,14 +198,18 @@ func (r row) answer() Row {
 // questions are the owners the row may ask about: on a named outsider's
 // row, each owner the declaration grammar has a form for that nobody has,
 // and on the line of SAML sign-ins, each provider, which is declarable and
-// declared by nobody.
+// declared by nobody. An owner's name declared with an id, which the
+// grant's reading of the owner's id held out, is not asked about: the name
+// declared alone is held to that id, and answering yes moves nothing.
 func (r row) questions() []named {
 	if r.place != ring.Outsider && r.place != ring.SAML {
 		return nil
 	}
 	var out []named
 	for _, o := range r.owners() {
-		if !o.Declared && o.Declaration() != "" {
+		if !o.Declared && o.Declaration() != "" && !slices.ContainsFunc(r.grants, func(p placed) bool {
+			return slices.ContainsFunc(p.mine.all(), func(d ring.Declaration) bool { return d.ID != "" && d.Names(o.Owner, p.facts) })
+		}) {
 			out = append(out, o)
 		}
 	}
@@ -237,7 +243,7 @@ func declarationsOf(d ring.Declarations, placed []placed) *Declarations {
 			continue
 		}
 		if matched, spelledLike := match(owner, placed); !matched {
-			out.Unmatched = append(out.Unmatched, UnmatchedOwner{Declaration: owner.String(), Sentence: withoutControls(unmatchedWords(spelledLike))})
+			out.Unmatched = append(out.Unmatched, UnmatchedOwner{Declaration: owner.String(), Sentence: withoutControls(unmatchedWords(owner, spelledLike, raisedBy(owner, placed)))})
 		}
 	}
 	for _, r := range d.Refused {
@@ -276,23 +282,152 @@ func OwnerRefused(owner string) string {
 }
 
 // match reports whether the declaration names an owner some grant that
-// admits is pinned to, by the classifier's own rule; and, when it names
-// none, the first pinned owner whose declaration it is in another letter
-// case, as the declaration a reader who wrote it most likely meant.
+// admits is pinned to, by the classifier's own rule, and the classifier
+// placed that owner with the user's: a repository whose name the
+// declaration leads, pinned beside an owner id that is not the one it
+// declares, is another owner's, and the declaration moves nothing. When it
+// names none, the first pinned owner whose declaration it is in another
+// letter case, as the declaration a reader who wrote it most likely meant,
+// or that the name it writes beside an id may name in another.
 func match(d ring.Declaration, placed []placed) (matched bool, spelledLike *ring.Owner) {
 	for _, p := range placed {
 		for _, pop := range p.placement.Populations {
 			for i, o := range pop.Owners {
 				switch {
-				case d.Names(o, p.facts):
+				case o.Declared && d.Names(o, p.facts):
 					return true, nil
-				case spelledLike == nil && d.SpelledLike(o):
+				case spelledLike == nil && (d.SpelledLike(o) || d.NamesInAnotherCase(o, p.facts)):
 					spelledLike = &pop.Owners[i]
 				}
 			}
 		}
 	}
 	return false, spelledLike
+}
+
+// raised is the doubts declaring one owner raises that no grant is pinned
+// to: the repositories whose owner it may be in another letter case, the
+// owners pinned by a name it may be, declared by its id alone, and those
+// pinned by an id it may be, declared by its name alone, the claims left
+// unread that may name it, and the AWS accounts or Organizations whose
+// members were not read that may hold it or be held by it, each with the
+// grants they are of, in the order the grants come.
+type raised struct {
+	repositories, names, ids, claims, members []raisedOn
+	// organizations is how many Organizations the members not read are
+	// of: the one declared, or each one pinned beside an account declared.
+	organizations int
+}
+
+// raisedOn is what a doubt rests on, a repository's name or the claims left
+// unread, and the grants it is of. unsettled is set where, of an owner
+// pinned in the form a declaration does not write, declaring that form
+// beside it would leave some grant's place not known.
+type raisedOn struct {
+	what      string
+	numbers   []int
+	unsettled bool
+}
+
+// on adds a grant to what a doubt rests on.
+func on(of []raisedOn, what string, number int) []raisedOn {
+	i := slices.IndexFunc(of, func(r raisedOn) bool { return r.what == what })
+	if i < 0 {
+		return append(of, raisedOn{what: what, numbers: []int{number}})
+	}
+	if !slices.Contains(of[i].numbers, number) {
+		of[i].numbers = append(of[i].numbers, number)
+	}
+	return of
+}
+
+// raisedBy is the doubts declaring d raises over the grants placed: where a
+// named outsider is not known, and would be known of d alone.
+func raisedBy(d ring.Declaration, placed []placed) raised {
+	var out raised
+	for _, p := range placed {
+		for _, pop := range p.placement.Populations {
+			if pop.Place != ring.Outsider || pop.State != ring.StateUnknown {
+				continue
+			}
+			for _, o := range pop.Owners {
+				switch {
+				case d.MayHoldRepository(o, p.facts):
+					out.repositories = on(out.repositories, o.Value, p.number)
+				case mayBeBy(pop, d, o) == ring.ByIDAlone:
+					as, other := d, d
+					as.Name, other.Name = o.Value, o.Value+"0"
+					out.names = unsettledOn(on(out.names, o.Value, p.number), o.Value, !p.settledBy(d, pop.Term, as, other))
+				case mayBeBy(pop, d, o) == ring.ByNameAlone:
+					as, other := d, d
+					as.ID, other.ID = o.Value, o.Value+"0"
+					out.ids = unsettledOn(on(out.ids, o.Value, p.number), o.Value, !p.settledBy(d, pop.Term, as, other))
+				}
+				if d.MembersUnread(o, slices.Concat(p.mine.declared, p.mine.recognised)) {
+					out.members = on(out.members, o.Declaration(), p.number)
+				}
+			}
+			for _, doubt := range pop.Doubts {
+				if doubt.Declaration == d && len(doubt.Unread) > 0 {
+					claims := make([]string, len(doubt.Unread))
+					for i, claim := range doubt.Unread {
+						claims[i] = string(claim)
+					}
+					out.claims = on(out.claims, prose(claims), p.number)
+				}
+			}
+		}
+	}
+	out.organizations = len(out.members)
+	if d.Scope == ring.ScopeOrganisation {
+		out.organizations = 1
+	}
+	return out
+}
+
+// unsettledOn marks what a doubt rests on as one that declaring the form
+// not written would leave unsettled, where it is.
+func unsettledOn(of []raisedOn, what string, unsettled bool) []raisedOn {
+	i := slices.IndexFunc(of, func(r raisedOn) bool { return r.what == what })
+	of[i].unsettled = of[i].unsettled || unsettled
+	return of
+}
+
+// settledBy reports whether declaring the owner d declares written whole
+// in its place, once as the owner pinned and once as another, leaves the
+// grant's alternative term at a place that is known either way, as the
+// classifier places the grant again beside it and every other owner: only
+// then would declaring it whole settle what d leaves not known. A
+// placement kept without its grant shows nothing settled.
+func (p placed) settledBy(d ring.Declaration, term int, as, other ring.Declaration) bool {
+	if p.grant == nil {
+		return false
+	}
+	for _, whole := range []ring.Declaration{as, other} {
+		declared := slices.Clone(p.mine.declared)
+		for i := range declared {
+			if declared[i] == d {
+				declared[i] = whole
+			}
+		}
+		again := ring.Classify(*p.grant, p.facts, ownership{declared: declared, recognised: p.mine.recognised}.all())
+		if slices.ContainsFunc(again.Populations, func(pop ring.Population) bool { return pop.Term == term && pop.State == ring.StateUnknown }) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayBeBy is the rule by which the classifier held d, declaring one form
+// of an owner alone, to be possibly o, pinned in the other, as the
+// population records it, and 0 where it did not.
+func mayBeBy(pop ring.Population, d ring.Declaration, o ring.Owner) ring.Form {
+	for _, m := range pop.MayBe {
+		if m.Declaration == d && m.Owner == o {
+			return m.By
+		}
+	}
+	return 0
 }
 
 // boundsOf is what was not read and can narrow the rings: the three every
@@ -412,15 +547,24 @@ func (r row) owners() []named {
 	return out
 }
 
+// samlProvider is a SAML provider a row's grants trust, by the name its
+// administrator gave it, and whether it is recognised, which a provider is
+// only as one the account's IAM Identity Center roles trust
+// (Bundle.recognised).
+type samlProvider struct {
+	name           string
+	identityCenter bool
+}
+
 // saml is whether a population here is the face of "*" on every SAML
-// provider in the role's account, and the names of the providers the
-// others trust.
-func (r row) saml() (face bool, providers []string) {
+// provider in the role's account, and the providers the others trust.
+func (r row) saml() (face bool, providers []samlProvider) {
 	for _, p := range r.populations() {
 		face = face || p.Basis == ring.AccountSAMLProviders
 		for _, o := range p.Owners {
-			if name := providerName(o.Value); !slices.Contains(providers, name) {
-				providers = append(providers, name)
+			_, recognised := p.grant.mine.marks(o, p.grant.facts)
+			if provider := (samlProvider{name: providerName(o.Value), identityCenter: recognised}); !slices.Contains(providers, provider) {
+				providers = append(providers, provider)
 			}
 		}
 	}

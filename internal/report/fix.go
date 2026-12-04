@@ -45,7 +45,12 @@ import (
 // said to the reader as advice (ExplainWays).
 
 // Fix is how the policy could shut one population out, and whether the
-// engine proved it.
+// engine proved it. In an Azure answer it is how the workload identity's
+// credentials could (azurefix.go): proven means the engine answered the
+// door again without the credential, every other credential read again
+// from its own bytes, and every check held; and a proven fix carries no
+// Edit, since the change is made in Entra, to the door, and not to bytes
+// the reader holds.
 type Fix struct {
 	// Status is proven when the engine read the policy again with the edit
 	// made and every check held; unproven when no edit can be proven yet,
@@ -64,9 +69,16 @@ type Fix struct {
 	// for a platform, no condition the engine can name would pin it; the
 	// principal the way in is through is not one the engine removes; or,
 	// where a role AWS manages is said beside its answer (Managing), its
-	// trust policy is not the account's to edit. Values: leaf, effect,
-	// bound, span, parse, owner, grants, placements, condition, principal,
-	// managed.
+	// trust policy is not the account's to edit. In an Azure answer each
+	// keeps its meaning, with the credential where the principal stands.
+	// A narrowing has four of its own: the population is not placed as
+	// yours; the claim is not one the engine narrows the issuer's tokens
+	// on; the value named is not let in now, is let in alone already, or
+	// the population would not be let in with it; and the narrowed grant
+	// would let in a token the original does not, or one whose claim is
+	// not the value named.
+	// Values: leaf, effect, bound, span, parse, owner, grants, placements,
+	// condition, principal, managed, place, claim, named, within.
 	Check    string `json:"check,omitempty"`
 	Sentence string `json:"sentence"`
 	Spans    []Span `json:"spans"`
@@ -78,6 +90,11 @@ type Fix struct {
 	// After is the headline the answer opens on once the edit is made, as
 	// the engine read the edited policy with the same owners.
 	After *Sentence `json:"after,omitempty"`
+	// Narrow is the narrowing the reader asked for of this population, by
+	// naming who should get in (fixnarrow.go): a condition added to the
+	// statement, proven as a removal is, or unproven with the check that
+	// refused it. It is never there unasked.
+	Narrow *Fix `json:"narrow,omitempty"`
 }
 
 // Edit is one principal removed from the policy, where it is written, and
@@ -100,6 +117,40 @@ type Edit struct {
 	GrantNumbers []int `json:"grantNumbers"`
 	// SHA256 is the digest of the policy with the edit made.
 	SHA256 string `json:"sha256"`
+	// Adds is what a narrowing writes, where Removes is empty.
+	Adds *Adds `json:"adds,omitempty"`
+}
+
+// Adds is what a narrowing adds to a statement, and where: the policy it
+// leaves is the original's bytes up to Offset, then Text, then the
+// original's bytes from Offset+Length on, so a reader can make it from
+// their own file and see that no other byte moves.
+type Adds struct {
+	// Conditions are the keys the edit writes, each with the one value it
+	// requires, in the order the edit writes them, and Operator the
+	// operator they are written under.
+	Conditions []AddedCondition `json:"conditions"`
+	Operator   string           `json:"operator"`
+	// Form is what the edit writes: a Condition where the statement writes
+	// none, a StringEquals block where its Condition writes none, the key in
+	// the StringEquals block, or the value in place of the list the block
+	// names the key with. Values: condition, operator, key, list. Where the
+	// edit writes more than one key, the form is where the first is
+	// written, and the others follow it in the same block.
+	Form   string `json:"form"`
+	Offset int    `json:"offset"`
+	Length int    `json:"length"`
+	Text   string `json:"text"`
+	// Line is the line of the original Offset is on.
+	Line int `json:"line"`
+}
+
+// AddedCondition is one key a narrowing writes, as the edit writes it, and
+// the one value it requires: the claim's, and where a narrowing names a
+// repository beside an environment or a ref, the repository's.
+type AddedCondition struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 // maxFixGrants bounds the grants the engine places again for one answer's
@@ -116,6 +167,26 @@ const (
 	fixWords    = "words"
 )
 
+// issuedBeforeWords ends a proven fix to an Entra credential or to a Google
+// Cloud service account's binding. The proof is of who the door lets in once
+// the change is made; a token or a session issued before it was issued under
+// what was there then, and there it keeps working until it expires, which
+// the engine models nowhere. Without the sentence, the headline after the
+// fix would read as true from the moment of the change. An edit to an AWS
+// trust policy does not end on it, and keeps the words its answers have
+// always carried; nor does a removal on a Google Cloud resource's door, where IAM checks
+// the allow policy at each request, so that a federated token issued
+// before the change is refused once it has propagated
+// (resourceChangeWords).
+const issuedBeforeWords = " Tokens and sessions issued before the change keep working until they expire."
+
+// provenSentence is the sentence of a proven fix to a door: what to change, then
+// issuedBeforeWords, as a span of its own, so that the text and the JSON
+// say it alike.
+func provenSentence(instruction []Span) *Sentence {
+	return sentence(slices.Concat(instruction, spans(Span{Text: issuedBeforeWords})))
+}
+
 // The checks, as Check writes them.
 const (
 	checkLeaf       = "leaf"
@@ -129,6 +200,10 @@ const (
 	checkCondition  = "condition"
 	checkPrincipal  = "principal"
 	checkManaged    = "managed"
+	checkPlace      = "place"
+	checkClaim      = "claim"
+	checkNamed      = "named"
+	checkWithin     = "within"
 )
 
 // fixes sets the fix of every population of the answer's grants: every
@@ -170,7 +245,7 @@ func (a *Answer) fixes(r reading, p *placing) {
 // candidate says whether the grant was read from an AWS principal string
 // other than "*", and candidates how many such grants there are up to and
 // including this one. The proof is made once a grant and kept in proof.
-func (r reading) pinnedFix(i int, pop ring.Population, candidate bool, candidates int, p *placing, proof **Fix) *Fix {
+func (r *reading) pinnedFix(i int, pop ring.Population, candidate bool, candidates int, p *placing, proof **Fix) *Fix {
 	var targets []ring.Owner
 	for _, o := range pop.Owners {
 		if o.Scope == ring.ScopeAccount {
@@ -203,7 +278,7 @@ func (r reading) pinnedFix(i int, pop ring.Population, candidate bool, candidate
 // prove makes the edit that removes the principal grant i was read from,
 // reads the edited policy again with the same owners, and offers the edit
 // only when every check holds. targets are the accounts the outsider is.
-func (r reading) prove(i int, targets []ring.Owner, p *placing) *Fix {
+func (r *reading) prove(i int, targets []ring.Owner, p *placing) *Fix {
 	w := r.written[i]
 	st := r.statements[i]
 	at := r.lay.statements[st]
@@ -230,7 +305,7 @@ const removedPolicy aws.Removed = -1
 // statement and so would leave it with none, the whole policy, replaced by
 // one that lets no one in (aws.LetNoOneIn). An edit is made only here, so
 // the policy a fix is proven on is the one AppendFixed makes.
-func (r reading) edit(i int) ([]byte, aws.Removed, error) {
+func (r *reading) edit(i int) ([]byte, aws.Removed, error) {
 	w := r.written[i]
 	edited, removed, err := aws.RemovePrincipal(r.raw, w.Start, w.End)
 	if err != nil || removed != aws.RemovedStatement || len(r.doc.Statements) > 1 {
@@ -243,13 +318,13 @@ func (r reading) edit(i int) ([]byte, aws.Removed, error) {
 // check reads edited, the policy with removed taken out to remove the
 // principal grant i was read from, again with the same owners, and offers
 // the edit only when every check holds.
-func (r reading) check(i int, targets []ring.Owner, p *placing, edited []byte, removed aws.Removed) *Fix {
+func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, removed aws.Removed) *Fix {
 	w := r.written[i]
 	again, err := readPolicy(edited)
 	if err != nil {
 		return unproven(checkParse, notReadWords(err.Error()))
 	}
-	if fault, ok := newAnomaly(r, again, true); ok {
+	if fault, ok := newAnomaly(*r, again, true); ok {
 		return unproven(checkParse, faultWords(fault))
 	}
 	placedAgain := again.place(p.declared.Owners, p.recognised...)
@@ -263,7 +338,7 @@ func (r reading) check(i int, targets []ring.Owner, p *placing, edited []byte, r
 	if len(still) > 0 {
 		return unproven(checkOwner, stillLetInWords(still, p.placed, gone))
 	}
-	twins, missing, extra := twinsOf(r, gone, again)
+	twins, missing, extra := twinsOf(*r, gone, again)
 	switch {
 	case extra:
 		return unproven(checkGrants, extraGrantWords())
@@ -298,13 +373,13 @@ func (r reading) check(i int, targets []ring.Owner, p *placing, edited []byte, r
 // there is nothing for it to refuse; every grant of it is a Deny, placed in
 // no ring, so that it lets in no population, the outsider's or any other,
 // and none moves; and every grant of the original goes with the principal.
-func (r reading) checkReplaced(i int, targets []ring.Owner, p *placing, replacement []byte) *Fix {
+func (r *reading) checkReplaced(i int, targets []ring.Owner, p *placing, replacement []byte) *Fix {
 	w := r.written[i]
 	again, err := readPolicy(replacement)
 	if err != nil {
 		return unproven(checkParse, replacedNotReadWords(err.Error()))
 	}
-	if fault, ok := newAnomaly(r, again, false); ok {
+	if fault, ok := newAnomaly(*r, again, false); ok {
 		return unproven(checkParse, replacedFaultWords(fault))
 	}
 	placedAgain := again.place(p.declared.Owners, p.recognised...)
@@ -329,7 +404,7 @@ func (r reading) checkReplaced(i int, targets []ring.Owner, p *placing, replacem
 		Sentence: instruction.Sentence,
 		Spans:    instruction.Spans,
 		Edit:     edit,
-		ShutsOut: sentence(spans(grantsWords(gone) + " taken out, and no grant left lets anyone in.")),
+		ShutsOut: sentence(spans(Span{Text: grantsWords(gone) + " taken out, and no grant left lets anyone in."})),
 		After:    after.Headline,
 	}
 }
@@ -338,7 +413,7 @@ func (r reading) checkReplaced(i int, targets []ring.Owner, p *placing, replacem
 // the principal grant i was read from, the statement that principal is
 // written in, the principal, the grants that go, and the digest of edited,
 // the policy it leaves.
-func (r reading) made(i int, removed aws.Removed, edited []byte, gone []int) *Edit {
+func (r *reading) made(i int, removed aws.Removed, edited []byte, gone []int) *Edit {
 	w := r.written[i]
 	st := r.statements[i]
 	at := r.lay.statements[st]
@@ -356,7 +431,7 @@ func (r reading) made(i int, removed aws.Removed, edited []byte, gone []int) *Ed
 
 // goneWith is the numbers of the grants read from the principal grant i
 // was read from: the grants removing that principal takes out.
-func (r reading) goneWith(i int) []int {
+func (r *reading) goneWith(i int) []int {
 	var gone []int
 	for k, w := range r.written {
 		if w.Start == r.written[i].Start && w.End == r.written[i].End {
@@ -529,16 +604,16 @@ func inWords(words []Span) *Fix {
 // engine can name would.
 func platformFix(g placed, pop ring.Population) *Fix {
 	if pop.Basis != ring.Unpinned && pop.Basis != ring.UnreadConstraint {
-		return unproven(checkCondition, spans(unconfined(pop.Basis, pop.Bounded, g.issuer)+", so no condition the engine can name would pin it."))
+		return unproven(checkCondition, spans(Span{Text: unconfined(pop.Basis, pop.Bounded, g.issuer) + ", so no condition the engine can name would pin it."}))
 	}
 	if g.issuer == aws.AWSPrincipalIssuer {
-		return inWords(spans("A condition on ", Span{Text: "aws:PrincipalAccount", Mark: "code"}, " naming your own account, or on ", Span{Text: "aws:PrincipalOrgID", Mark: "code"}, " naming your AWS Organization, would let in only that account or that Organization's accounts; the engine does not prove that change yet."))
+		return inWords(spans(Span{Text: "A condition on "}, Span{Text: "aws:PrincipalAccount", Mark: "code"}, Span{Text: " naming your own account, or on "}, Span{Text: "aws:PrincipalOrgID", Mark: "code"}, Span{Text: " naming your AWS Organization, would let in only that account or that Organization's accounts; the engine does not prove that change yet."}))
 	}
 	claims := tenantClaims(g)
 	if len(claims) == 0 {
-		return inWords(spans("A condition naming an owner of yours, on a claim of these tokens that names one, would let in only that owner's tokens; the engine does not prove that change yet."))
+		return inWords(spans(Span{Text: "A condition naming an owner of yours, on a claim of these tokens that names one, would let in only that owner's tokens; the engine does not prove that change yet."}))
 	}
-	s := spans("A condition naming an owner of yours, on ")
+	s := spans(Span{Text: "A condition naming an owner of yours, on "})
 	for k, c := range claims {
 		switch {
 		case k > 0 && k == len(claims)-1:
@@ -563,8 +638,9 @@ func tenantClaims(g placed) []string {
 		return nil
 	}
 	var out []string
+	issuer := g.issuer
 	documented := func(claim string) bool {
-		d, _ := registry.AWSDocumentsConditionKey(g.issuer, claim)
+		d, _ := registry.AWSDocumentsConditionKey(issuer, claim)
 		return d
 	}
 	if len(t.SubjectForms) > 0 && documented("sub") {
@@ -584,15 +660,15 @@ func tenantClaims(g placed) []string {
 // names it.
 func serviceFix(r reading, i int, g placed, pop ring.Population) *Fix {
 	if pop.Basis == ring.AnyService {
-		return inWords(spans("Naming the one AWS service this role is for, in place of ", Span{Text: `"*"`, Mark: "code"}, ", would shut every other service out; the engine does not prove that change yet."))
+		return inWords(spans(Span{Text: "Naming the one AWS service this role is for, in place of "}, Span{Text: `"*"`, Mark: "code"}, Span{Text: ", would shut every other service out; the engine does not prove that change yet."}))
 	}
 	service := Span{Text: strings.TrimPrefix(string(g.issuer), aws.ServiceIssuerPrefix), Mark: "code"}
 	for _, k := range r.lay.statements[r.statements[i]].keys {
 		if fold(k.key) == "aws:sourceaccount" {
-			return inWords(spans("The statement names ", Span{Text: "aws:SourceAccount", Mark: "code"}, ", which the engine does not read yet, so whether it keeps ", service, " acting for this account's own resources is not proven."))
+			return inWords(spans(Span{Text: "The statement names "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", which the engine does not read yet, so whether it keeps "}, service, Span{Text: " acting for this account's own resources is not proven."}))
 		}
 	}
-	return inWords(spans("Where ", service, " sends ", Span{Text: "aws:SourceAccount", Mark: "code"}, ", a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet."))
+	return inWords(spans(Span{Text: "Where "}, service, Span{Text: " sends "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet."}))
 }
 
 // statementWords is where the statement an edit is made in is: its number,
@@ -611,16 +687,36 @@ func statementWords(e Edit) []Span {
 
 // editWords is the edit in one sentence: where, and what to remove, the
 // principal quoted as its literal is written so that it can be found.
+// Where the document writes a character in it that the words would name
+// (escapedInLiteral) as the character itself, the quote writes its escape,
+// which is the same JSON string, and says so, and at which byte the
+// literal is: printed as it is, the character would be printed as other
+// characters, which no search of the document finds.
 func editWords(e Edit, literal string) []Span {
 	ref := statementWords(e)
-	leaf := Span{Text: literal, Mark: "code"}
+	leaf := []Span{{Text: literal, Mark: "code"}}
+	if strings.ContainsFunc(literal, escapedInLiteral) {
+		var quoted strings.Builder
+		var names []string
+		for _, r := range literal {
+			if !escapedInLiteral(r) {
+				quoted.WriteRune(r)
+				continue
+			}
+			writeEscape(&quoted, r)
+			if name := "U+" + codePoint(r); !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+		leaf = []Span{{Text: quoted.String(), Mark: "code"}, {Text: " (at byte offset " + strconv.Itoa(e.Leaf.Start) + ", where the document writes " + strings.Join(names, ", ") + " as the character itself, not its escape)"}}
+	}
 	switch e.Removes {
 	case "principal":
-		return slices.Concat([]Span{{Text: "In "}}, ref, spans(", remove ", leaf, " from ", Span{Text: e.Leaf.Member, Mark: "code"}, "."))
+		return slices.Concat([]Span{{Text: "In "}}, ref, spans(Span{Text: ", remove "}), leaf, spans(Span{Text: " from "}, Span{Text: e.Leaf.Member, Mark: "code"}, Span{Text: "."}))
 	case "member":
-		return slices.Concat([]Span{{Text: "In "}}, ref, spans(", remove ", Span{Text: e.Leaf.Member, Mark: "code"}, ", which names only ", leaf, "."))
+		return slices.Concat([]Span{{Text: "In "}}, ref, spans(Span{Text: ", remove "}, Span{Text: e.Leaf.Member, Mark: "code"}, Span{Text: ", which names only "}), leaf, spans(Span{Text: "."}))
 	}
-	return slices.Concat([]Span{{Text: "Remove "}}, ref, spans(": the only principal it names is ", leaf, "."))
+	return slices.Concat([]Span{{Text: "Remove "}}, ref, spans(Span{Text: ": the only principal it names is "}), leaf, spans(Span{Text: "."}))
 }
 
 // replacedWords is the replacement of a whole policy in words: where its
@@ -652,20 +748,20 @@ func editWords(e Edit, literal string) []Span {
 // up to 12 from sign-in.
 func replacedWords(e Edit, literal string, targets []ring.Owner) []Span {
 	return slices.Concat(
-		spans("Replace the whole trust policy with one that lets no one in: "),
+		spans(Span{Text: "Replace the whole trust policy with one that lets no one in: "}),
 		statementWords(e),
-		spans(", is its only statement, the only principal it names is ", Span{Text: literal, Mark: "code"}, ", and IAM refuses a trust policy with no statement. This stops "),
+		spans(Span{Text: ", is its only statement, the only principal it names is "}, Span{Text: literal, Mark: "code"}, Span{Text: ", and IAM refuses a trust policy with no statement. This stops "}),
 		ownersSpans(targets),
-		spans(" from getting in. If you still work with them, don't apply it."+
+		spans(plainSpan(" from getting in. If you still work with them, don't apply it."+
 			` Anyone already in keeps their access until their session ends, which can take hours. The role's "Revoke active sessions" ends those sessions now.`+
-			" Deleting the role instead also removes what its permissions allow."),
+			" Deleting the role instead also removes what its permissions allow.")),
 	)
 }
 
 // shutsOutWords is what a proven edit takes out: its grants, by number,
 // and that no grant left lets the outsider in by name.
 func shutsOutWords(gone []int, targets []ring.Owner) []Span {
-	return slices.Concat(spans(grantsWords(gone)+" taken out, and no grant left lets "), ownersSpans(targets), spans(" in by name."))
+	return slices.Concat(spans(Span{Text: grantsWords(gone) + " taken out, and no grant left lets "}), ownersSpans(targets), spans(Span{Text: " in by name."}))
 }
 
 // grantsWords names grants by number as the subject of "is" or "are".
@@ -722,48 +818,48 @@ func leafWords(owners []ring.Owner) []Span {
 func principalWords(w aws.Written) []Span {
 	underAWS, star := Span{Text: "Principal.AWS", Mark: "code"}, Span{Text: `"*"`, Mark: "code"}
 	if w == (aws.Written{}) {
-		return spans("no principal the engine reads lets this way in, and so far it removes only a principal written under ", underAWS, ", other than ", star, ".")
+		return spans(Span{Text: "no principal the engine reads lets this way in, and so far it removes only a principal written under "}, underAWS, Span{Text: ", other than "}, star, Span{Text: "."})
 	}
 	member := "Principal"
 	if w.Member != "" {
 		member += "." + w.Member
 	}
-	through := spans("this way in is through ", Span{Text: w.Text, Mark: "code"}, " at ", Span{Text: member, Mark: "code"})
+	through := spans(Span{Text: "this way in is through "}, Span{Text: w.Text, Mark: "code"}, Span{Text: " at "}, Span{Text: member, Mark: "code"})
 	if w.Member == "AWS" && w.Text != "*" {
-		return append(through, spans(", which the engine does not read as naming an AWS account, and so far it removes only a principal it reads as naming one.")...)
+		return append(through, spans(Span{Text: ", which the engine does not read as naming an AWS account, and so far it removes only a principal it reads as naming one."})...)
 	}
-	return append(through, spans(", and so far the engine removes only a principal written under ", underAWS, ", other than ", star, ".")...)
+	return append(through, spans(Span{Text: ", and so far the engine removes only a principal written under "}, underAWS, Span{Text: ", other than "}, star, Span{Text: "."})...)
 }
 
 // effectWords is why no edit is made to a statement not read as an Allow.
 func effectWords(statement int) []Span {
-	return spans("statement " + strconv.Itoa(statement+1) + " is not read as an Allow, and the engine removes a principal only from an Allow statement.")
+	return spans(Span{Text: "statement " + strconv.Itoa(statement+1) + " is not read as an Allow, and the engine removes a principal only from an Allow statement."})
 }
 
 // fixBoundWords is why no edit is tried past the engine's bound on reading
 // edited policies again.
 func fixBoundWords() []Span {
-	return spans("proving it would take the engine past the " + strconv.Itoa(MaxDocumentBytes) + " bytes it reads again for one answer's fixes.")
+	return spans(Span{Text: "proving it would take the engine past the " + strconv.Itoa(MaxDocumentBytes) + " bytes it reads again for one answer's fixes."})
 }
 
 // fixGrantsWords is why no edit is tried past the engine's bound on placing
 // the grants of edited policies again.
 func fixGrantsWords() []Span {
-	return spans("proving it would take the engine past the " + strconv.Itoa(maxFixGrants) + " grants it places again for one answer's fixes.")
+	return spans(Span{Text: "proving it would take the engine past the " + strconv.Itoa(maxFixGrants) + " grants it places again for one answer's fixes."})
 }
 
 // spanWords is why the principal's bytes could not be edited.
-func spanWords(why string) []Span { return spans(why + ".") }
+func spanWords(why string) []Span { return spans(Span{Text: why + "."}) }
 
 // notReadWords is why the edited policy is not read.
 func notReadWords(why string) []Span {
-	return spans("with the principal removed, the policy is not read: " + why + ".")
+	return spans(Span{Text: "with the principal removed, the policy is not read: " + why + "."})
 }
 
 // faultWords names a fault the edited policy has that the original does
 // not, in the parser's words.
 func faultWords(a trust.Anomaly) []Span {
-	return spans("with the principal removed, the policy reads with a fault it does not have now: " + a.Message + ".")
+	return spans(Span{Text: "with the principal removed, the policy reads with a fault it does not have now: " + a.Message + "."})
 }
 
 // stillLetInWords is why removing the principal does not shut the outsider
@@ -824,47 +920,47 @@ func stillLetInWords(still []ring.Owner, original []placed, gone []int) []Span {
 // replacedNotReadWords is why a replacement that is not read is not
 // offered.
 func replacedNotReadWords(why string) []Span {
-	return spans("the policy that would replace it is not read: " + why + ".")
+	return spans(Span{Text: "the policy that would replace it is not read: " + why + "."})
 }
 
 // replacedFaultWords names a fault the replacement has that the original
 // does not, beside those of its own Deny, in the parser's words.
 func replacedFaultWords(a trust.Anomaly) []Span {
-	return spans("the policy that would replace it reads with a fault this one does not have: " + a.Message + ".")
+	return spans(Span{Text: "the policy that would replace it reads with a fault this one does not have: " + a.Message + "."})
 }
 
 // replacedLetsInWords is why a replacement that lets someone in is not
 // offered.
 func replacedLetsInWords() []Span {
-	return spans("the policy that would replace it would still let someone in.")
+	return spans(Span{Text: "the policy that would replace it would still let someone in."})
 }
 
 // replacedGrantWords is why a replacement that makes a grant other than a
 // Deny is not offered.
 func replacedGrantWords() []Span {
-	return spans("the policy that would replace it would make a grant that is not a Deny.")
+	return spans(Span{Text: "the policy that would replace it would make a grant that is not a Deny."})
 }
 
 // replacedMissingWords is why a replacement that takes out a grant the
 // principal does not make is not offered.
 func replacedMissingWords(number int) []Span {
-	return spans("replacing the policy would take grant " + strconv.Itoa(number) + " out as well, which this principal does not make.")
+	return spans(Span{Text: "replacing the policy would take grant " + strconv.Itoa(number) + " out as well, which this principal does not make."})
 }
 
 // missingGrantWords is why an edit that takes out another grant too is not
 // offered.
 func missingGrantWords(number int) []Span {
-	return spans("removing it would take grant " + strconv.Itoa(number) + " out as well, which this principal does not make.")
+	return spans(Span{Text: "removing it would take grant " + strconv.Itoa(number) + " out as well, which this principal does not make."})
 }
 
 // extraGrantWords is why an edit that makes a grant the original does not
 // is not offered.
 func extraGrantWords() []Span {
-	return spans("with the principal removed, the policy would make a grant it does not make now.")
+	return spans(Span{Text: "with the principal removed, the policy would make a grant it does not make now."})
 }
 
 // movedWords is why an edit that would place a grant left by other facts
 // is not offered.
 func movedWords(number int) []Span {
-	return spans("with the principal removed, grant " + strconv.Itoa(number) + " would not be placed as it is now.")
+	return spans(Span{Text: "with the principal removed, grant " + strconv.Itoa(number) + " would not be placed as it is now."})
 }

@@ -56,6 +56,11 @@ const partnerRemoved = `{
   ]
 }`
 
+// issuedBefore is the sentence a proven fix to an Entra credential or to a
+// Google Cloud service account's binding ends on. An AWS trust policy's
+// ends on its own words.
+const issuedBefore = "Tokens and sessions issued before the change keep working until they expire."
+
 // fixOf is the fix of the first population of the answer's grants whose
 // way names the principal text, under Principal.AWS.
 func fixOf(t *testing.T, a Answer, text string) *Fix {

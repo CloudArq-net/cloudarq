@@ -539,6 +539,8 @@ func (s shape) describe() string {
 			return `""`
 		}
 		return s.text
+	case foldedValue:
+		return s.text + " in any letter case"
 	case globPattern:
 		return "matching " + s.text
 	case allOf:

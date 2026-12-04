@@ -3,10 +3,12 @@ package report
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -289,8 +291,8 @@ func TestNoRatingWordReachesTheTerminal(t *testing.T) {
 // the answer shows up as residue — which is the drift a second copy of the
 // words in words.go would begin with.
 var ownWords = []string{
-	"This command reads no other dialect, so each member the IAM policy grammar does not define was read as a statement.",
-	"The document was not read as an AWS trust policy, and this command reads no other dialect.",
+	"This command reads the document as an AWS trust policy unless given --dialect, so each member the IAM policy grammar does not define was read as a statement.",
+	"The document was not read as an AWS trust policy, and this command reads it as one unless given --dialect.",
 	"decoded from the payload segment of a whole token",
 	"read as an aws trust policy",
 	"no condition names it",
@@ -367,7 +369,7 @@ func TestTheRenderingSaysNothingOfItsOwn(t *testing.T) {
 				printed[w] = printed[w] || strings.Contains(out, w)
 			}
 			residue := out
-			for _, s := range longestFirst(append(withoutTheirControls(carried), ownWords...)) {
+			for _, s := range longestFirst(append(withTheirControlsNamed(carried), ownWords...)) {
 				residue = strings.ReplaceAll(residue, s, " ")
 			}
 			if left := letters.FindAllString(residue, -1); len(left) > 0 {
@@ -392,20 +394,25 @@ func TestTheRenderingSaysNothingOfItsOwn(t *testing.T) {
 	t.Logf("%d renderings carry no word but the answer's and the %d declared here, every one of which is printed", examined, len(ownWords))
 }
 
-// withoutTheirControls is each string as the rendering is allowed to
-// print it: with the control characters gone, which is what R2 requires of
-// it. The rule is spelt out here rather than borrowed from the package, so
-// that a change to the package's stripping cannot make this test agree
-// with it by construction.
-func withoutTheirControls(all []string) []string {
-	out := make([]string, 0, 2*len(all))
+// withTheirControlsNamed is each string as the rendering is allowed to
+// print it: in the words, each control character named where it stands as
+// <U+XXXX>, which is what R2 requires of it, and, where the rendering
+// quotes it, as a Go string literal in ASCII, which writes each control as
+// its escape. The rule is spelt out here rather than borrowed from the
+// package, so that a change to the package's naming cannot make this test
+// agree with it by construction.
+func withTheirControlsNamed(all []string) []string {
+	out := make([]string, 0, 3*len(all))
 	for _, s := range all {
-		out = append(out, s, strings.Map(func(r rune) rune {
+		var named strings.Builder
+		for _, r := range s {
 			if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
-				return -1
+				named.WriteString(fmt.Sprintf("<U+%04X>", r))
+				continue
 			}
-			return r
-		}, s))
+			named.WriteRune(r)
+		}
+		out = append(out, s, named.String(), strconv.QuoteToASCII(s))
 	}
 	return out
 }
@@ -476,6 +483,7 @@ func (a Answer) strings() []string {
 			out = append(out, spanStrings(l.Spans)...)
 		}
 	}
+	out = append(out, a.Remarks...)
 	return append(append(out, boundStrings(a.Bounds)...), declarationStrings(a.Declarations)...)
 }
 
@@ -651,7 +659,7 @@ func TestAWholeTokenIsSaidToBeDecoded(t *testing.T) {
 // get both: a sentence moved into the command would be a second place the
 // answer's words live, and the WebAssembly engine would lose it silently.
 func TestTheRefusalIsTheReports(t *testing.T) {
-	const reads = "The document was not read as an AWS trust policy, and this command reads no other dialect."
+	const reads = "The document was not read as an AWS trust policy, and this command reads it as one unless given --dialect."
 	for _, raw := range [][]byte{[]byte(""), []byte("{ not a policy"), []byte("[1]")} {
 		answer := AnswerOf(raw)
 		out := answer.Text(Options{})
@@ -876,7 +884,7 @@ func TestNoSentenceOfTheAnswerNamesASurface(t *testing.T) {
 // borrowed the constant would agree with whatever it was changed to.
 const (
 	wantReadAs     = "read as an aws trust policy"
-	wantReadAnyway = "This command reads no other dialect, so each member the IAM policy grammar does not define was read as a statement."
+	wantReadAnyway = "This command reads the document as an AWS trust policy unless given --dialect, so each member the IAM policy grammar does not define was read as a statement."
 )
 
 // A document whose members the IAM grammar does not define is still

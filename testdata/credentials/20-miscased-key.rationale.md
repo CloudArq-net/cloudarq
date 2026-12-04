@@ -8,9 +8,10 @@ Hand-written fixture, 2026-09-13.
 
 ## Expected
 
-`{aud="api://AzureADTokenExchange", sub=?("no subject constraint")}`,
-inexact, with a caveat on `sub`, a `miscased-key` anomaly whose Construct is
-the member as written, `Subject`, and a `no-subject-constraint` anomaly.
+`{}`, every token of the issuer, inexact: with a caveat on the whole set and
+an `unknown-member` anomaly that name `Subject`, a `miscased-key` anomaly
+whose Construct is the member as written, and, with no subject read, a caveat
+on `sub` and a `no-subject-constraint` anomaly.
 
 ## Why
 
@@ -18,9 +19,10 @@ Graph's JSON representation spells every member exactly, and JSON member
 names are compared as strings, so `Subject` is not `subject`. Go's
 `encoding/json` would match the two case-insensitively and read the value as
 the subject, which is an acceptance Graph itself would not perform. The
-member is recorded and not read as the subject; with no subject and no
-expression the credential is the same shape as case 06, and is reported the
-same way.
+member is recorded and not read as the subject; it is then a member this
+parser does not know, and what one does to what a credential admits is not
+known, so nothing the other members say is given as what it admits. With no
+subject and no expression the credential also has the shape of case 06.
 
 ## Sources
 

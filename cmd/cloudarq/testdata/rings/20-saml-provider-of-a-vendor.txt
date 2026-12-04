@@ -14,14 +14,14 @@ People VendorSSO signs in can assume this role.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "VendorSSO" · Allow · arn:aws:iam::123456789012:saml-provider/VendorSSO · saml · unknown
-Who this statement admits is not known: the condition key "SAML:aud" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/VendorSSO" is not modelled by this parser, so which identities it admits is not known.
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/VendorSSO" is not modelled by this parser, so which identities it admits is not known.
 The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
 
 notes
-  1  the condition key "SAML:aud" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
      caveat · saml:aud · statement[0].Condition
   2  SAML federation through "arn:aws:iam::123456789012:saml-provider/VendorSSO" is not modelled by this parser, so which identities it admits is not known
      caveat · statement[0].Principal

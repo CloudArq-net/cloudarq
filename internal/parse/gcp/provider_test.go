@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
@@ -136,8 +135,8 @@ var golden = map[string]struct {
 	"37-binding-by-group":     {bindTo: "03-starts-with", bound: true, issuer: github, admits: `{` + audience + `, groups=?("group membership"), ` + anyBranch + `}`, facts: []fact{unmodelled("groups", "group", groupSentence, "bindings[0].members[0]")}},
 	"38-binding-whole-pool":   {bindTo: "03-starts-with", bound: true, issuer: github, admits: `{` + audience + `, ` + anyBranch + `}`},
 	"39-binding-other-pool":   {bindTo: "03-starts-with", bound: false},
-	"40-binding-expression-attribute": {bindTo: "19-aws", bound: true, issuer: awsIssuer, admits: `{arn=like:"arn:aws:sts::123456789012:assumed-role/*", aws:principalaccount="123456789012"}`, facts: []fact{
-		unmodelled("", awsRoleText, `the member selects attribute.aws_role "arn:aws:sts::123456789012:assumed-role/deploy", which Google's default mapping for AWS providers maps by the expression "`+awsRoleText+`"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, "bindings[0].members[0]"),
+	"40-binding-expression-attribute": {bindTo: "19-aws", bound: true, issuer: awsIssuer, admits: `{arn=(like:"arn:aws:sts::123456789012:assumed-role/*" & like:"arn:aws:sts::123456789012:assumed-role/deploy/*"), aws:principalaccount="123456789012"}`, facts: []fact{
+		{trust.Anomaly{Kind: DefaultMapping, Claim: "arn", Construct: "attribute.aws_role", Message: sessionsSaid("arn:aws:sts::123456789012:assumed-role/deploy", defaultApplies), Source: "bindings[0].members[0]"}, false},
 	}},
 	"46-binding-search-result":         {bindTo: "03-starts-with", bound: true, issuer: github, admits: `{` + audience + `, ` + anyBranch + `}`},
 	"47-binding-undocumented-selector": {bindTo: "03-starts-with", bound: true, issuer: github, admits: `{` + audience + `, ` + anyBranch + `}`, facts: []fact{undocumented("namespace", "namespace/default")}},
@@ -503,6 +502,24 @@ func TestNotAProviderDocument(t *testing.T) {
 	}
 }
 
+// TestAMalformedTokenRefusesTheDocument: a byte the decoder does
+// not read as a token, where the document or a member's value begins,
+// refuses the document in the decoder's own words, as the fault it is,
+// not as an end of input nor as something written after the document.
+func TestAMalformedTokenRefusesTheDocument(t *testing.T) {
+	for raw, want := range map[string]string{
+		`]`:                          "invalid character ']' looking for beginning of value",
+		`{"oidc": {"issuerUri": ]}}`: "invalid character ']' after object key:value pair",
+	} {
+		if v, err := readDocument([]byte(raw)); v != nil || err == nil || err.Error() != want {
+			t.Errorf("%s: read %+v, err %v; want no value and %q", raw, v, err, want)
+		}
+		if providers, err := ParseProviders([]byte(raw)); providers != nil || err == nil || !strings.HasSuffix(err.Error(), ": "+want) {
+			t.Errorf("%s: %d providers, err %v; want none and %q", raw, len(providers), err, want)
+		}
+	}
+}
+
 // TestProviderFieldsAreTheDocuments: the exported fields hold what the
 // document wrote, spelling of the member names aside.
 func TestProviderFieldsAreTheDocuments(t *testing.T) {
@@ -800,9 +817,9 @@ func TestMiscasedKeys(t *testing.T) {
 		}
 	}
 	// A name from another script that only Unicode folding would equate is
-	// another member, not a misspelling.
+	// another member, not a misspelling: one the parser does not know.
 	_, g := parseOne(t, []byte(`{"ｎame": "x", "oidc": {"issuerUri": "https://x", "allowedAudiences": ["x"]}}`))
-	if !g.Exact() || len(g.Anomalies) != 0 {
+	if g.Exact() || len(g.Anomalies) != 1 || g.Anomalies[0].Kind != trust.Unmodelled || !strings.Contains(g.Anomalies[0].Message, "which this parser does not know") {
 		t.Errorf("fullwidth: %v%s", g.Admits.Caveats(), renderAnomalies(g.Anomalies))
 	}
 }
@@ -855,6 +872,86 @@ func TestStateForms(t *testing.T) {
 // TestAudienceForms: Google's limit of ten is a fact, this parser's cap is
 // a widening, an empty audience is Unknown, and a name the default cannot
 // be derived from leaves aud Unknown.
+// providerByID is the provider of fixture 17 under a name that spells its
+// project by ID, as a request body or a Terraform rendering may.
+const providerByID = "projects/acme-prod/locations/global/workloadIdentityPools/github/providers/github"
+
+// acmeProd is the project the fixtures' names spell by number.
+var acmeProd = Project{ID: "acme-prod", Number: 123456789012}
+
+// placedSaid is the fact stated on a provider whose name spells the project
+// by the ID given, placed by the number given.
+const placedSaid = `the name spells the project by its ID, "acme-prod"; Google names a project by its number in a provider's full resource name and in the pool a member names, and the number given for that project, 123456789012, places the provider as "` + providerName + `"`
+
+// TestAProviderNamedByProjectIDIsPlacedByTheNumberGiven: a provider whose
+// name spells its project by the ID of the project given is read as the
+// name with the project's number in place of the ID, the name Google gives
+// it, so the default audience is derived, exact, as for a name the API
+// returns; the fact is stated, and the name the document wrote is kept.
+func TestAProviderNamedByProjectIDIsPlacedByTheNumberGiven(t *testing.T) {
+	raw := []byte(strings.Replace(string(fixture(t, "17-default-audience")), providerName, providerByID, 1))
+	p, err := ParseProviderOfProject(raw, acmeProd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := p.Grants(githubProvider)[0]
+	want := []trust.Anomaly{
+		{Kind: DefaultAudience, Claim: "aud", Construct: "allowedAudiences", Message: derivedAudience, Source: "oidc.allowedAudiences"},
+		{Kind: ProjectNumber, Construct: "name", Message: placedSaid, Source: "name"},
+	}
+	if g.Admits.String() != golden["17-default-audience"].admits || !g.Exact() || !slices.Equal(g.Anomalies, want) || p.Name != providerByID || string(g.Source) != strings.TrimSpace(string(raw)) {
+		t.Errorf("%s %v%s", g.Admits, g.Admits.Caveats(), renderAnomalies(g.Anomalies))
+	}
+}
+
+// TestAProviderNotPlacedByTheNumberGivenIsReadAsAlone: the number given is
+// used only where the name spells the project by the ID given, the number
+// at least one; a name by number, of another project, of another shape or
+// absent, and a project given without an ID or a number, read as
+// ParseProvider reads the document alone, fact for fact. The number is
+// never guessed from a name, and never put where a name names another
+// project.
+func TestAProviderNotPlacedByTheNumberGivenIsReadAsAlone(t *testing.T) {
+	withName := func(name string) []byte {
+		return []byte(strings.Replace(string(fixture(t, "17-default-audience")), providerName, name, 1))
+	}
+	for name, c := range map[string]struct {
+		raw     []byte
+		project Project
+	}{
+		"a name by the number":         {fixture(t, "17-default-audience"), acmeProd},
+		"a name by another number":     {withName("projects/999999999999/locations/global/workloadIdentityPools/github/providers/github"), acmeProd},
+		"a name by another project ID": {withName(providerByID), Project{ID: "acme-dev", Number: 123456789012}},
+		"no ID given":                  {withName(providerByID), Project{Number: 123456789012}},
+		"no number given":              {withName(providerByID), Project{ID: "acme-prod"}},
+		"a number below one":           {withName(providerByID), Project{ID: "acme-prod", Number: -123456789012}},
+		"the ID given as digits":       {withName("projects/123/locations/global/workloadIdentityPools/github/providers/github"), Project{ID: "123", Number: 123456789012}},
+		"a name of another shape":      {withName("projects/acme-prod/locations/global/workloadIdentityPools/github"), acmeProd},
+		"no name":                      {fixture(t, "18-default-audience-no-name"), acmeProd},
+		"no name and no ID given":      {fixture(t, "18-default-audience-no-name"), Project{Number: 123456789012}},
+	} {
+		alone, err := ParseProvider(c.raw)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		given, err := ParseProviderOfProject(c.raw, c.project)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, want := fingerprint(given.Grants(githubProvider)[0]), fingerprint(alone.Grants(githubProvider)[0]); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	// A document ParseProvider refuses is refused in its words.
+	for _, raw := range []string{"[]", "[" + string(fixture(t, "17-default-audience")) + "," + string(fixture(t, "17-default-audience")) + "]", `{"nextPageToken": "x", "workloadIdentityPoolProviders": []}`, "{"} {
+		_, alone := ParseProvider([]byte(raw))
+		_, given := ParseProviderOfProject([]byte(raw), acmeProd)
+		if alone == nil || given == nil || alone.Error() != given.Error() {
+			t.Errorf("%s: %v, alone %v", raw, given, alone)
+		}
+	}
+}
+
 func TestAudienceForms(t *testing.T) {
 	numbered := func(n int) []string {
 		out := make([]string, n)
@@ -1032,10 +1129,11 @@ func TestMappingForms(t *testing.T) {
 	}
 }
 
-// TestLargeDocumentsParseInBoundedTime: every list a document can inflate
-// is read up to a cap or in linear time, so a document built to be large
-// parses in well under a second.
-func TestLargeDocumentsParseInBoundedTime(t *testing.T) {
+// TestLargeDocumentsAdmitSomething: every list a document can inflate is
+// read up to a cap or whole, and a document built to be large never reads
+// as admitting nothing. What reading one costs is counted in
+// internal/report, TestReadingAProviderCostsAsItsLength.
+func TestLargeDocumentsAdmitSomething(t *testing.T) {
 	audiences := make([]string, 200000)
 	for i := range audiences {
 		audiences[i] = "aud" + strconv.Itoa(i)
@@ -1058,11 +1156,7 @@ func TestLargeDocumentsParseInBoundedTime(t *testing.T) {
 		[]byte(`{"oidc": {"issuerUri": "https://x"}, "x509": {"trustStore": ` + strings.Repeat("[", 900) + strings.Repeat("]", 900) + `}}`),
 	}
 	for i, raw := range docs {
-		start := time.Now()
 		_, g := parseOne(t, raw)
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("document %d took %v", i, took)
-		}
 		if g.Admits.IsEmpty() {
 			t.Errorf("document %d admits nothing", i)
 		}
@@ -1192,5 +1286,94 @@ func TestAWSIssuerIsTheAWSParsers(t *testing.T) {
 	}
 	if account(theirs[0]) != `"123456789012"` || account(ours) != `"123456789012"` {
 		t.Errorf("the account claim differs: AWS parser %q, this parser %q", account(theirs[0]), account(ours))
+	}
+}
+
+// An object that is another provider's document is not read as one of
+// Google's, and a member Google documents nowhere leaves the set an upper
+// bound, since what it narrows is not known.
+func TestAnObjectOfAnotherDialectIsRefusedAndAnUnknownMemberIsNotExact(t *testing.T) {
+	const github = `"name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions", "attributeMapping": {"google.subject": "assertion.sub"}`
+	const oidc = `"oidc": {"issuerUri": "https://token.actions.githubusercontent.com"}`
+	for raw, want := range map[string]string{
+		`{` + github + `, ` + oidc + `, "Statement": []}`:                                                   "Statement",
+		`{` + github + `, "statement": []}`:                                                                 "statement",
+		`{` + github + `, "issuer": "https://a.example", "subject": "x", "audiences": ["y"]}`:               "issuer, subject and audiences",
+		`{"attributeCondition": "true", "Issuer": "https://a.example", "subject": "x", "audiences": ["y"]}`: "issuer, subject and audiences",
+		`[{` + github + `, "issuer": "https://a.example", "subject": "x", "audiences": ["y"]}]`:             "issuer, subject and audiences",
+		`{"workloadIdentityPoolProviders": [{` + github + `, "Statement": []}]}`:                            "Statement",
+	} {
+		if p, err := ParseProviders([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %d providers, %v", raw, len(p), err)
+		}
+	}
+	for raw, exact := range map[string]bool{
+		`{` + github + `, ` + oidc + `}`:                                                                               true,
+		`{` + github + `, ` + oidc + `, "issuer": "x"}`:                                                                false,
+		`{` + github + `, ` + oidc + `, "allowedSources": []}`:                                                         false,
+		`{` + github + `, "oidc": {"issuerUri": "https://token.actions.githubusercontent.com", "jwksJson": "{}"}}`:     false,
+		`{` + github + `, "oidc": {"issuerUri": "https://token.actions.githubusercontent.com", "requiredClaims": {}}}`: false,
+	} {
+		p, err := ParseProvider([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Grants(trust.TargetRef{})[0].Exact(); got != exact {
+			t.Errorf("%s: exact %v", raw, got)
+		}
+	}
+}
+
+// A provider's tokens are verified against the keys its issuer publishes
+// only where nothing on the provider says otherwise. Google's reference
+// says of oidc.jwksJson "If not set, the `jwksUri` from the discovery
+// document (fetched from the .well-known path of the `issuerUri`) will be
+// used"
+// (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers),
+// and its page on other identity providers says of an uploaded file "The
+// JWKs are used to validate OIDC assertion tokens"
+// (https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-providers);
+// of discoveryUri it says "The URL to fetch the OIDC discovery document
+// from, overriding the default"
+// (https://docs.cloud.google.com/iam/docs/manage-workload-identity-pools-providers),
+// all read 2026-11-25. Whoever holds the keys such a member names can mint
+// the claims of any issuer, so who issues the tokens is not read, the set
+// is an upper bound and the member is named; and a member Google documents
+// nowhere may be one more of these. Unset, as proto3 JSON writes it null
+// or "", the keys are the issuer's.
+func TestKeysThatAreNotTheIssuersLeaveItUnread(t *testing.T) {
+	const issuer = "https://token.actions.githubusercontent.com"
+	for member, named := range map[string]string{
+		`"jwksJson": "{\"keys\": []}"`:           "jwksJson",
+		`"jwks_json": "{\"keys\": []}"`:          "jwksJson",
+		`"jwksJson": "{}", "jwks_json": "{}"`:    "jwksJson",
+		`"JWKSJSON": "{}"`:                       "JWKSJSON",
+		`"jwksJson": {"keys": []}`:               "jwksJson",
+		`"discoveryUri": "https://a.example/d"`:  "discoveryUri",
+		`"discovery_uri": "https://a.example/d"`: "discoveryUri",
+		`"DiscoveryURI": ""`:                     "DiscoveryURI",
+		`"keysFetchedFrom": "https://a.example"`: "keysFetchedFrom",
+		`"jwksJson": null, "discoveryUri": ""`:   "",
+		`"jwks_json": "", "discovery_uri": null`: "",
+		`"allowed_audiences": ["sts.example"]`:   "",
+	} {
+		p, err := ParseProvider([]byte(`{"name": "projects/1/locations/global/workloadIdentityPools/github/providers/actions", "attributeMapping": {"google.subject": "assertion.sub"}, "attributeCondition": "assertion.repository_owner_id == '123456'", "oidc": {"issuerUri": "` + issuer + `", ` + member + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := p.Grants(trust.TargetRef{})[0]
+		if named == "" {
+			if !g.Exact() || g.Issuer != issuer {
+				t.Errorf("%s: exact %v, the issuer %q", member, g.Exact(), g.Issuer)
+			}
+			continue
+		}
+		said := slices.ContainsFunc(p.Anomalies, func(a trust.Anomaly) bool { return a.Construct == named && strings.HasPrefix(a.Source, "oidc.") })
+		if g.Exact() || g.Issuer != "" || !said {
+			t.Errorf("%s: exact %v, the issuer %q, the facts %+v", member, g.Exact(), g.Issuer, p.Anomalies)
+		}
+		if p.OIDC == nil || p.OIDC.IssuerURI != issuer {
+			t.Errorf("%s: the issuer as written is %+v", member, p.OIDC)
+		}
 	}
 }

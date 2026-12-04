@@ -1,0 +1,32 @@
+read as google workload identity pool providers · 688 bytes · 18 lines · 1 provider
+sha256 fc1d85863ff98f1cebe8227e3cfdfc3f1f8ef6935009931676f198d7e0890002
+
+Anyone on GitHub can obtain a federated token through these providers.
+
+  Anyone            exact           No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  exact  grant 1  Anyone on GitHub can obtain a federated token through these providers; no condition confines its tokens to one owner.
+  A named outsider  exact           No grant is placed with a named outsider.
+  Your pipelines    exact           No grant is confined to owners declared as yours.
+  Your people       exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who obtains a federated token through these providers, and was not read: whether the pool is disabled or deleted.
+
+These are providers of the workload identity pool projects/123456789012/locations/global/workloadIdentityPools/github, and any other provider of it is not in this document. A federated token from them reaches only what allow policies grant the pool's principals, by service account impersonation or on resources directly, less what deny policies and Principal Access Boundary policies keep from them; this document holds none of these policies, so what the token reaches is not answered here, and a principal set naming the whole pool would admit whoever any provider of the pool admits.
+
+grant 1 of 1 · provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · Allow · https://token.actions.githubusercontent.com · platform · exact
+This provider admits every identity token.actions.githubusercontent.com issues a token to, whoever holds it: the only claim named is aud, and an audience is not a boundary.
+Exact means the set is known exactly, not that it is small: no construct went unevaluated.
+
+CLAIM            ADMITS                                                                                                             IN WORDS · AS WRITTEN
+aud              "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"  exactly this audience · line 14 oidc.allowedAudiences
+sub              any                                                                                                                any subject · nothing in the provider narrows it
+any other claim  any                                                                                                                unconstrained · nothing in the provider narrows it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
+
+provider[0] "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github" · offset 0 · 687 bytes · lines 1-18 · issuer at line 13 oidc.issuerUri · sha256 0f2e6b69e8aec614155d2028f197d2c14dd91e1444dcd18c2e5498cafe348ba8

@@ -1,0 +1,78 @@
+"deploy"  "deploy@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 5498 bytes · 171 lines · 1 member
+sha256 2ef7a5eaa0c648f18c33661f73d55be56127f2ba8521abea388198579547ddc9
+
+Anyone on GitHub can act as this service account through workload identity federation; who else can is not known, since a member counted outside federation, of the kind group:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone            unknown           No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  exact    grant 2  Anyone on GitHub can act as this service account through workload identity federation; no condition confines its tokens to one owner.
+  A named outsider  exact    grant 1  github:@123456 can act as this service account through workload identity federation and is not declared as yours.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, 1 group: member and 1 user: member may, by a role whose permissions were not read; the rings place none of them.
+
+grant 1 of 2 · member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*" · Allow · https://token.actions.githubusercontent.com · outsider · exact
+Through this provider, this member admits any token from token.actions.githubusercontent.com whose aud is one of //iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions, https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions and whose repository_owner_id is 123456.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                                                                                                                                                                                                                               IN WORDS · AS WRITTEN
+aud                  ("//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions" | "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions")  any of these 2 alternatives · line 70 pools.items[1].providers.items[0].name, line 78 pools.items[1].providers.items[0].attributeCondition
+repository_owner_id  "123456"                                                                                                                                                                                                                             exactly this value · line 78 pools.items[1].providers.items[0].attributeCondition
+any other claim      any                                                                                                                                                                                                                                  unconstrained · nothing in the provider narrows it
+
+notes
+  1  allowedAudiences is empty, so Google requires the token audience to be the provider's full resource name, with or without the https prefix: "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions" or "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions"
+     anomaly · default-audience · aud · allowedAudiences · oidc.allowedAudiences
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*" · offset 3432 · 105 bytes · line 119 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions · issuer at line 80 pools.items[1].providers.items[0].oidc.issuerUri · sha256 c27c5dc12db307dca7c0e3540ed07362be21a2902d79c6c64459496ab33a23b9
+
+grant 2 of 2 · member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*" · Allow · https://token.actions.githubusercontent.com · platform · exact
+Through this provider, this member admits every identity token.actions.githubusercontent.com issues a token to, whoever holds it: the only claim named is aud, and an audience is not a boundary.
+Exact means the set is known exactly, not that it is small: no construct went unevaluated.
+
+CLAIM            ADMITS                                                                                                                                                                                                                                       IN WORDS · AS WRITTEN
+aud              ("//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any" | "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any")  any of these 2 alternatives · line 84 pools.items[1].providers.items[1].name, line 92 pools.items[1].providers.items[1].attributeCondition
+sub              any                                                                                                                                                                                                                                          any subject · nothing in the member narrows it
+any other claim  any                                                                                                                                                                                                                                          unconstrained · nothing in the provider narrows it
+
+notes
+  1  allowedAudiences is empty, so Google requires the token audience to be the provider's full resource name, with or without the https prefix: "https://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any" or "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any"
+     anomaly · default-audience · aud · allowedAudiences · oidc.allowedAudiences
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
+
+member[0] "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*" · offset 3432 · 105 bytes · line 119 · bound to roles/iam.workloadIdentityUser on projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com · through projects/123456789012/locations/global/workloadIdentityPools/github/providers/actions-any · issuer at line 94 pools.items[1].providers.items[1].oidc.issuerUri · sha256 c27c5dc12db307dca7c0e3540ed07362be21a2902d79c6c64459496ab33a23b9
+
+"reports"  "reports@acme-prod.iam.gserviceaccount.com"
+
+read from a google cloud bundle as a service account's bindings · 5498 bytes · 171 lines · 0 members
+sha256 2ef7a5eaa0c648f18c33661f73d55be56127f2ba8521abea388198579547ddc9
+
+Who can act as this service account through workload identity federation is not known: a member counted outside federation, of the kind group:, can stand for a service account, and who can act as one through workload identity federation is not followed.
+
+  Anyone                unknown    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact      No grant is placed at a whole platform.
+  A named outsider      exact      No grant is placed with a named outsider.
+  Your pipelines        exact      No grant is confined to owners declared as yours.
+  Your people           exact      No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow who can act as this service account through workload identity federation, and the answer reads none of them as narrowing it: deny policies and Principal Access Boundary policies.
+
+Outside workload identity federation, 1 group: member and 1 user: member may, by a role whose permissions were not read; the rings place none of them.

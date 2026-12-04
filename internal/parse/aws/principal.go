@@ -403,7 +403,12 @@ func (s Statement) IssuerlessPopulation() Population {
 // It is said here, from the statement, so that no reader has to tell it
 // from a sentence this parser wrote.
 func (s Statement) ModelsPrincipalOf(g trust.Grant) bool {
-	return !slices.ContainsFunc(s.Principals.list, func(p principal) bool { return !p.modelled() && p.projects(g) })
+	for _, p := range s.Principals.list {
+		if !p.modelled() && p.projects(g) {
+			return false
+		}
+	}
+	return true
 }
 
 // modelled reports whether the parser can say what kind of identity p
@@ -427,7 +432,8 @@ func (p principal) modelled() bool {
 // It is the statement's only principal unless Principal is written twice,
 // and then the grants of the other copy are reported as not modelled too.
 func (p principal) projects(g trust.Grant) bool {
-	return !slices.ContainsFunc(p.findings.anomalies, func(a trust.Anomaly) bool { return !slices.Contains(g.Anomalies, a) })
+	has := g.Anomalies
+	return !slices.ContainsFunc(p.findings.anomalies, func(a trust.Anomaly) bool { return !slices.Contains(has, a) })
 }
 
 // awsPrincipal reads an AWS principal. A bare account id and the account's
@@ -716,12 +722,6 @@ const (
 	assumeWithSAML        = "sts:assumerolewithsaml"
 )
 
-var actionSpelling = map[string]string{
-	assumeRole:            "sts:AssumeRole",
-	assumeWithWebIdentity: "sts:AssumeRoleWithWebIdentity",
-	assumeWithSAML:        "sts:AssumeRoleWithSAML",
-}
-
 // assumeActions lists the actions through which a principal of this kind
 // can assume the role. A principal this parser cannot read or does not
 // model could use any.
@@ -742,7 +742,14 @@ func (p principal) assumeActions() []string {
 func spellActions(actions []string) string {
 	spelled := make([]string, len(actions))
 	for i, a := range actions {
-		spelled[i] = actionSpelling[a]
+		switch a {
+		case assumeRole:
+			spelled[i] = "sts:AssumeRole"
+		case assumeWithWebIdentity:
+			spelled[i] = "sts:AssumeRoleWithWebIdentity"
+		case assumeWithSAML:
+			spelled[i] = "sts:AssumeRoleWithSAML"
+		}
 	}
 	if len(spelled) == 1 {
 		return spelled[0]

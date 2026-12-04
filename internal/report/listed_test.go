@@ -162,7 +162,7 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 		{
 			name:     "a listed outsider that could assume the role",
 			doc:      trustPolicy(t, trusting("allow", datadogARN)),
-			headline: "A named outsider could assume this role.",
+			headline: "Not ruled out: a named outsider.",
 			rings: map[string]string{
 				"outsider": "aws:464622532012" + datadogWords + ", could assume this role and is not declared as yours.",
 			},
@@ -196,7 +196,7 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 			name:     "a declared listed account that could assume the role",
 			doc:      trustPolicy(t, trusting("allow", datadogARN)),
 			owners:   "aws:464622532012",
-			headline: "Your AWS accounts could assume this role.",
+			headline: "Not ruled out: your AWS accounts.",
 			rings: map[string]string{
 				"yours": "aws:464622532012, declared as yours" + datadogWords + ", could assume this role.",
 			},

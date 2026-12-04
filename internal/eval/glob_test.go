@@ -1,6 +1,9 @@
 package eval
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // evilSubject is a GitHub OIDC subject for an organisation an attacker can
 // register. "acme-evil" shares the prefix "acme" with the intended org, so the
@@ -210,5 +213,37 @@ func TestGlobStarPlacement(t *testing.T) {
 		if got := Glob(c.pattern).Contains(c.value); got != c.want {
 			t.Errorf("Glob(%q).Contains(%q) = %v, want %v", c.pattern, c.value, got, c.want)
 		}
+	}
+}
+
+// TestGlobIsFullForStarsAloneAndOnlyThen: Glob reads a pattern as Any when
+// it is written of stars alone, which the trimmed form says as nothing left
+// once its stars are trimmed. Every pattern of up to six pieces, each a
+// star, a question mark, a letter, a letter of two bytes, a star of three
+// bytes or a byte that is not UTF-8, is read as Any exactly when that form
+// says so.
+func TestGlobIsFullForStarsAloneAndOnlyThen(t *testing.T) {
+	pieces := []string{"*", "?", "a", "\u00e9", "\u2217", "\xff"}
+	examined, top := 0, 0
+	var each func(pattern string, left int)
+	each = func(pattern string, left int) {
+		examined++
+		_, isFull := Glob(pattern).(full)
+		want := strings.ContainsAny(pattern, "*?") && strings.Trim(pattern, "*") == ""
+		if isFull != want {
+			t.Errorf("Glob(%+q) is Any: %v; written of stars alone: %v", pattern, isFull, want)
+		}
+		if isFull {
+			top++
+		}
+		if left > 0 {
+			for _, p := range pieces {
+				each(pattern+p, left-1)
+			}
+		}
+	}
+	each("", 6)
+	if top != 6 {
+		t.Errorf("%d of %d patterns read as Any; want 6, the stars from one to six", top, examined)
 	}
 }

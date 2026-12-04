@@ -306,9 +306,9 @@ func (d *Document) parseStatements(g *memberGroup) {
 // Resource and NotResource included, leaves the statement unevaluated: what
 // an element outside this set does to a role trust policy is not something
 // this parser states.
-var statementMembers = map[string]bool{
-	"Sid": true, "Effect": true, "Principal": true, "NotPrincipal": true,
-	"Action": true, "NotAction": true, "Condition": true,
+var statementMembers = []string{
+	"Sid", "Effect", "Principal", "NotPrincipal",
+	"Action", "NotAction", "Condition",
 }
 
 // parseStatement reads one statement. Every member is read by its own rule
@@ -327,7 +327,7 @@ func parseStatement(v *value, src string) Statement {
 	groups := groupMembers(v, exactName)
 	for i := range groups {
 		g := &groups[i]
-		if !statementMembers[g.name] {
+		if !slices.Contains(statementMembers, g.name) {
 			s.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: g.name, Message: "the statement member " + strconv.QuoteToASCII(g.name) + " is not one this parser models, so what it does to the statement is not known", Source: src})
 			continue
 		}

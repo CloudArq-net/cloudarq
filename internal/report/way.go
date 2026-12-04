@@ -95,7 +95,7 @@ func (p placed) whoOf(j int) (*Sentence, []Question) {
 // ways sets the way of every population of grant i, placed as p, with what
 // the reading holds of the statement it came from, and the parts of each
 // finding that follow from the way and the grant.
-func (r reading) ways(i int, p placed, g *Grant, d *Document) {
+func (r *reading) ways(i int, p placed, g *Grant, d *Document) {
 	at := r.lay.statements[r.statements[i]]
 	p.ways(g, d.Statements[r.statements[i]], at.principalLeaves(r.written[i]), len(at.keys))
 	g.findingParts()
@@ -258,7 +258,7 @@ func (a Answer) Asking(asked []Suggestion) Answer {
 			for k, q := range way.Questions {
 				at := slices.IndexFunc(asked, func(s Suggestion) bool { return !s.Declared && s.Declaration == q.Declaration })
 				if at >= 0 {
-					words := stripped(spans(asked[at].Question))
+					words := stripped(spans(Span{Text: asked[at].Question}))
 					way.Questions[k] = Question{Declaration: q.Declaration, Sentence: plain(words), Spans: words}
 				}
 			}
@@ -287,7 +287,7 @@ func (a Answer) Managing(m *Managed) Answer {
 	if m == nil {
 		return a
 	}
-	fix := unproven(checkManaged, spans("AWS manages this role's trust policy for ", Span{Text: m.Service, Mark: "code"}, ", and nobody in this account can edit it."))
+	fix := unproven(checkManaged, spans(Span{Text: "AWS manages this role's trust policy for "}, Span{Text: m.Service, Mark: "code"}, Span{Text: ", and nobody in this account can edit it."}))
 	grants := slices.Clone(a.Grants)
 	for i := range grants {
 		pops := slices.Clone(grants[i].Populations)
@@ -305,6 +305,24 @@ func (a Answer) Managing(m *Managed) Answer {
 	return a
 }
 
+// narrowLines are the lines --explain says a narrowing the reader asked
+// for in: what to add, what it shuts out, the headline after it and the
+// digest of the policy it leaves, where it is proven.
+func narrowLines(n *Fix) []string {
+	const indent = "            "
+	lines := []string{"    narrow  " + plain(n.Spans)}
+	if n.ShutsOut != nil {
+		lines = append(lines, indent+plain(n.ShutsOut.Spans))
+	}
+	if n.After != nil {
+		lines = append(lines, indent+"after it: "+plain(n.After.Spans))
+	}
+	if n.Edit != nil {
+		lines = append(lines, indent+"sha256 of the policy after it: "+n.Edit.SHA256)
+	}
+	return lines
+}
+
 // ExplainWays is what --explain prints, once the command has answered, of
 // who each grant lets in and how: under a heading, each grant by its
 // number, and the term when it has several, then for each population who
@@ -312,7 +330,8 @@ func (a Answer) Managing(m *Managed) Answer {
 // each question asked of its owners, by the declaration that answers it,
 // and the fix, with what a proven one takes out, the headline after it and
 // the digest of the policy it leaves, for every population but one placed
-// as the reader's, which is never told how to shut itself out. role names
+// as the reader's, which is never told how to shut itself out; and the
+// narrowing the reader asked for, where they asked for one. role names
 // the bundle's role the answer is of, "" for a document. An answer whose
 // grants place no population has nothing to say.
 func (a Answer) ExplainWays(role string) []string {
@@ -358,6 +377,9 @@ func (a Answer) ExplainWays(role string) []string {
 				if f.Edit != nil {
 					lines = append(lines, "         sha256 of the policy after it: "+f.Edit.SHA256)
 				}
+			}
+			if f := p.Way.Fix; f != nil && f.Narrow != nil {
+				lines = append(lines, narrowLines(f.Narrow)...)
 			}
 		}
 	}

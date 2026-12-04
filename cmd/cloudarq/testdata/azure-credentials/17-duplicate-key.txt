@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 374 bytes · 11 lines · 1 credential
+sha256 b81cd05faf9cb2acc925a986bbb4424d95f102b8797cfdf3b1cf77cdd875abba
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-two-subjects" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 7 audiences
+sub              ?("duplicate key")            not evaluated · note 1 · line 5 subject, line 6 subject
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  the member "subject" is written 2 times; which one Entra would apply is not stated, so it is not read
+     caveat · sub · subject
+  2  same as note 1
+     anomaly · duplicate-key · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-infra-two-subjects" · offset 0 · 373 bytes · lines 1-11 · issuer at line 4 issuer · sha256 ec3d020f1c9390d9dafd73ea6e0b934c43f864c533ea2aef33f537b8782e64d0

@@ -1,0 +1,1 @@
+{"v":2,"error":"the providers in the document are of 2 workload identity pools, \"projects/123456789012/locations/global/workloadIdentityPools/github\" and \"projects/123456789012/locations/global/workloadIdentityPools/gitlab\", and the engine answers the providers of one pool at a time; give each pool's providers as a document of its own","grants":[],"dialect":"gcp"}

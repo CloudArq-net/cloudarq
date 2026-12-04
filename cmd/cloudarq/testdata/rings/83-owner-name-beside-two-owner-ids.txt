@@ -1,0 +1,35 @@
+read as an aws trust policy · version 2012-10-17 · 642 bytes · 22 lines · 1 statement
+sha256 afa5181ca5d6ed38299a7dcd8ad6fc139195c1d62d20658ca82f55c744f5a6de
+
+Not ruled out: a named outsider.
+
+  Anyone                exact             No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      unknown  grant 1  3 owners could assume this role; 2 are not declared as yours.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+owners declared  github:acme@123456
+
+grant 1 of 1 · statement[0] "AcmeBesideTwoOwnerIDs" · Allow · https://token.actions.githubusercontent.com · outsider · unknown
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com, whose repository_owner_id is one of 123456, 999999 and whose sub matches repo:acme/infra:*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                ADMITS                    IN WORDS · AS WRITTEN
+aud                  "sts.amazonaws.com"       exactly this audience · line 13 StringEquals
+repository_owner_id  ("123456" | "999999")     any of these 2 alternatives · line 14 StringEquals
+sub                  like:"repo:acme/infra:*"  any subject beginning repo:acme/infra: · line 17 StringLike
+any other claim      any                       unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/infra:",
+    "repository_owner_id": "123456"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] "AcmeBesideTwoOwnerIDs" · offset 50 · 585 bytes · lines 4-20 · issuer at line 8 Principal.Federated · sha256 25ed66fd161d8db9ea36117dcb7097f27207b91730acfc6987c3016ef60a0987

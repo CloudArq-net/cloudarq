@@ -32,7 +32,7 @@ type token = map[trust.ClaimKey]string
 // keeps only what a witness and a sentence need.
 type shape struct {
 	kind    shapeKind
-	text    string  // the value of an exactValue, the pattern of a globPattern
+	text    string  // the value of an exactValue or a foldedValue, the pattern of a globPattern
 	members []shape // the patterns of an allOf, the alternatives of an anyOf
 }
 
@@ -41,6 +41,7 @@ type shapeKind int
 const (
 	exactValue  shapeKind = iota // one value, every character literal
 	globPattern                  // a StringLike pattern
+	foldedValue                  // one value in any ASCII letter case, every character literal, its text in lower case
 	allOf                        // the strings matching every pattern
 	anyOf                        // the strings matching any member
 )
@@ -78,10 +79,12 @@ func constraintsOf(term eval.Term) []constraint {
 // overlap is the lattice's Meet, which today never admits more than both
 // operands, but a witness is a promise printed to a user, and the
 // promise is kept by asking the grants themselves rather than by trusting
-// that every future widening in eval stays on the safe side.
+// that every future widening in eval stays on the safe side. Each must
+// admit it for certain: a side that admits it only where a letter outside
+// ASCII folds in a way AWS does not document may refuse it.
 func witnessOf(overlap, sideA, sideB eval.AdmittedSet) token {
 	for _, term := range overlap.Terms() {
-		if tok, ok := termWitness(constraintsOf(term)); ok && sideA.Admits(tok) && sideB.Admits(tok) {
+		if tok, ok := termWitness(constraintsOf(term)); ok && sideA.Decide(tok) == eval.Inside && sideB.Decide(tok) == eval.Inside {
 			return tok
 		}
 	}
@@ -103,18 +106,18 @@ func termWitness(constraints []constraint) (token, bool) {
 	return tok, true
 }
 
-// witness is a string the shape contains: a value is its own, a pattern's
-// is its shortest instance, an intersection's is the shortest string every
-// pattern matches, and a union's is the first of its members' in canonical
-// order.
+// witness is a string the shape contains: a value is its own, and so is a
+// value in any case, as eval writes it, a pattern's is its shortest
+// instance, an intersection's is the shortest string every pattern
+// matches, and a union's is the first of its members' in canonical order.
 func (s shape) witness() (string, bool) {
 	switch s.kind {
-	case exactValue:
+	case exactValue, foldedValue:
 		return s.text, true
 	case globPattern:
 		return sharedInstance([]string{s.text})
 	case allOf:
-		return sharedInstance(s.patterns())
+		return shortestOf(s.members, walkBound)
 	}
 	for _, m := range s.members {
 		if w, ok := m.witness(); ok {
@@ -128,6 +131,9 @@ func (s shape) patterns() []string {
 	out := make([]string, len(s.members))
 	for i, m := range s.members {
 		out[i] = m.text
+		if m.kind == foldedValue {
+			out[i] += " in any letter case"
+		}
 	}
 	return out
 }
@@ -138,7 +144,10 @@ func (s shape) patterns() []string {
 // may be skipped, or absorb a rune without moving; consuming a rune
 // advances every pattern at once, and the rune is the one a literal fixes,
 // on which every literal must agree, or "x" when only stars and "?" are
-// waiting. Level by level, each level closed under star skips before any
+// waiting. A value in any case is a pattern of literals alone, its star
+// and its ? among them, each agreeing with a rune up to ASCII letter case:
+// where a glob's literal fixes the rune as well, the rune is the glob's,
+// which compares exactly. Level by level, each level closed under star skips before any
 // rune is consumed, so the first accepting state is reached by the fewest
 // runes, and among those by the plainest path: stars deleted rather than
 // filled.
@@ -159,11 +168,22 @@ const walkBound = 1 << 16
 
 // shortestShared is sharedInstance under an explicit bound.
 func shortestShared(patterns []string, bound int) (string, bool) {
-	w := walk{units: make([][]rune, len(patterns)), seen: map[string]bool{}, bound: bound}
+	members := make([]shape, len(patterns))
 	for i, p := range patterns {
-		w.units[i] = []rune(p)
+		members[i] = shape{kind: globPattern, text: p}
 	}
-	frontier := w.skipStars([]step{{at: make([]int, len(patterns))}})
+	return shortestOf(members, bound)
+}
+
+// shortestOf is the walk over the patterns of an intersection, each a glob
+// or a value in any case, under an explicit bound.
+func shortestOf(members []shape, bound int) (string, bool) {
+	w := walk{units: make([][]rune, len(members)), anyCase: make([]bool, len(members)), seen: map[string]bool{}, bound: bound}
+	for i, m := range members {
+		w.units[i] = []rune(m.text)
+		w.anyCase[i] = m.kind == foldedValue
+	}
+	frontier := w.skipStars([]step{{at: make([]int, len(members))}})
 	for len(frontier) > 0 {
 		for _, s := range frontier {
 			if w.accepting(s.at) {
@@ -185,11 +205,13 @@ func shortestShared(patterns []string, bound int) (string, bool) {
 }
 
 // walk is one search over the product of the patterns: the patterns as
-// runes, the states already reached, and the most it may reach.
+// runes, which of them are values in any case, the states already
+// reached, and the most it may reach.
 type walk struct {
-	units [][]rune
-	seen  map[string]bool
-	bound int
+	units   [][]rune
+	anyCase []bool
+	seen    map[string]bool
+	bound   int
 }
 
 // step is one state of the walk and the runes that reached it.
@@ -217,7 +239,7 @@ func (w *walk) skipStars(states []step) []step {
 		w.seen[k] = true
 		out = append(out, s)
 		for i, u := range w.units {
-			if s.at[i] < len(u) && u[s.at[i]] == '*' {
+			if !w.anyCase[i] && s.at[i] < len(u) && u[s.at[i]] == '*' {
 				next := slices.Clone(s.at)
 				next[i]++
 				visit(step{next, s.text})
@@ -240,27 +262,48 @@ func (w *walk) accepting(at []int) bool {
 }
 
 // consume advances every pattern over one rune, when one rune satisfies
-// them all.
+// them all. A glob's literal fixes the rune exactly; a value in any case
+// fixes it up to ASCII letter case, and yields to a glob's literal that
+// agrees with it so.
 func (w *walk) consume(at []int) (rune, []int, bool) {
-	r, fixed := 'x', false
+	r, fixed, exactly := 'x', false, false
 	next := slices.Clone(at)
 	for i, u := range w.units {
 		if at[i] == len(u) {
 			return 0, nil, false
 		}
-		switch c := u[at[i]]; c {
-		case '*':
-		case '?':
-			next[i]++
-		default:
-			if fixed && c != r {
+		c := u[at[i]]
+		switch {
+		case w.anyCase[i]:
+			if fixed && lowerASCII(c) != lowerASCII(r) {
 				return 0, nil, false
 			}
-			r, fixed = c, true
+			if !fixed {
+				r, fixed = c, true
+			}
+			next[i]++
+		case c == '*':
+		case c == '?':
+			next[i]++
+		default:
+			if fixed && (exactly && c != r || !exactly && lowerASCII(c) != lowerASCII(r)) {
+				return 0, nil, false
+			}
+			r, fixed, exactly = c, true, true
 			next[i]++
 		}
 	}
 	return r, next, true
+}
+
+// lowerASCII is r in lower case when it is an ASCII capital, and r
+// otherwise: the one folding AWS documents for a value compared ignoring
+// case.
+func lowerASCII(r rune) rune {
+	if 'A' <= r && r <= 'Z' {
+		return r + ('a' - 'A')
+	}
+	return r
 }
 
 func stateKey(at []int) string {
@@ -285,13 +328,16 @@ func readShape(text string) shape {
 
 // parseShape reads one shape from the front of text and returns what
 // follows it. The grammar is eval's String: a quoted value, "like:" and a
-// quoted pattern, or a parenthesised list of members joined by " | " or
-// " & ".
+// quoted pattern, "anycase:" and a quoted value, or a parenthesised list of
+// members joined by " | " or " & ".
 func parseShape(text string) (shape, string, bool) {
 	switch {
 	case strings.HasPrefix(text, "like:"):
 		pattern, rest, ok := quoted(text[len("like:"):])
 		return shape{kind: globPattern, text: pattern}, rest, ok
+	case strings.HasPrefix(text, "anycase:"):
+		value, rest, ok := quoted(text[len("anycase:"):])
+		return shape{kind: foldedValue, text: value}, rest, ok
 	case strings.HasPrefix(text, `"`):
 		value, rest, ok := quoted(text)
 		return shape{kind: exactValue, text: value}, rest, ok
@@ -302,8 +348,9 @@ func parseShape(text string) (shape, string, bool) {
 }
 
 // parseMembers reads two or more members under one separator, then the
-// closing parenthesis. An intersection holds patterns only, which is how
-// eval builds it and what the walk relies on.
+// closing parenthesis. An intersection holds patterns only, globs and
+// values in any case, which is how eval builds it and what the walk relies
+// on.
 func parseMembers(text string) (shape, string, bool) {
 	first, rest, ok := parseShape(text)
 	if !ok {
@@ -324,7 +371,7 @@ func parseMembers(text string) (shape, string, bool) {
 	if len(members) < 2 || !strings.HasPrefix(rest, ")") {
 		return shape{}, "", false
 	}
-	if kind == allOf && slices.ContainsFunc(members, func(m shape) bool { return m.kind != globPattern }) {
+	if kind == allOf && slices.ContainsFunc(members, func(m shape) bool { return m.kind != globPattern && m.kind != foldedValue }) {
 		return shape{}, "", false
 	}
 	return shape{kind: kind, members: members}, rest[1:], true

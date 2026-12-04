@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -389,6 +390,14 @@ func escapedMember(text string) fact {
 	return unmodelled("", "%", "the member "+quote(text)+" holds a percent escape in "+fixedTextSaid+percentSaid+"whether it is a workload identity pool principal at all is not stated and it is read as the principal it resembles", memberSource)
 }
 
+// projectIDInTheMember is the doubt for a member that spells by ID the
+// project of a pool a provider's name spells by number: Google's rule that
+// a member identifier uses the number is the reason the binding is in
+// doubt, and the doubt widens, never narrows.
+func projectIDInTheMember(pool string) string {
+	return `the member names the pool "` + pool + `" and the provider "` + githubPool + `", the project by ID in the member and by number in the provider; Google says "You must use the project number, not the project ID, in the member identifier", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider`
+}
+
 // TestBind: the Meet of the provider's set with what the member selects,
 // on the service account, with every doubt from either side declared.
 func TestBind(t *testing.T) {
@@ -396,18 +405,25 @@ func TestBind(t *testing.T) {
 		"subject":   {anyBranchProvider, subjectMember, true, `{` + audience + `, ` + main + `}`, nil},
 		"attribute": {anyBranchProvider, "principalSet://iam.googleapis.com/" + githubPool + "/attribute.repository/acme/infra", true, `{` + audience + `, repository="acme/infra", ` + anyBranch + `}`, nil},
 		"attribute value with slashes and a colon": {anyBranchProvider, "principalSet://iam.googleapis.com/" + githubPool + "/attribute.repository/a/b:c/d", true, `{` + audience + `, repository="a/b:c/d", ` + anyBranch + `}`, nil},
-		"whole pool":                    {anyBranchProvider, poolMember, true, `{` + audience + `, ` + anyBranch + `}`, nil},
-		"subject outside the condition": {anyBranchProvider, "principal://iam.googleapis.com/" + githubPool + "/subject/repo:other/x:ref:refs/heads/main", true, `∅`, nil},
-		"group":                         {anyBranchProvider, "principalSet://iam.googleapis.com/" + githubPool + "/group/admins", true, `{` + audience + `, groups=?("group membership"), ` + anyBranch + `}`, []fact{unmodelled("groups", "group", groupSentence, memberSource)}},
-		"other pool":                    {anyBranchProvider, "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/gitlab/*", false, "", nil},
-		"other project":                 {anyBranchProvider, "principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/github/*", false, "", nil},
-		"other location":                {anyBranchProvider, "principalSet://iam.googleapis.com/projects/123456789012/locations/europe/workloadIdentityPools/github/*", false, "", nil},
-		"not a pool principal":          {anyBranchProvider, "serviceAccount:deploy@acme-prod.iam.gserviceaccount.com", false, "", nil},
-		"project id in the member":      {anyBranchProvider, "principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*", true, `{` + audience + `, ` + anyBranch + `}`, []fact{unmodelled("", "pool", `the member names the pool "projects/acme-prod/locations/global/workloadIdentityPools/github" and the provider "`+githubPool+`"; whether they are the same project is not stated, so the binding is read as applying to this provider`, memberSource)}},
+		"whole pool":                       {anyBranchProvider, poolMember, true, `{` + audience + `, ` + anyBranch + `}`, nil},
+		"subject outside the condition":    {anyBranchProvider, "principal://iam.googleapis.com/" + githubPool + "/subject/repo:other/x:ref:refs/heads/main", true, `∅`, nil},
+		"group":                            {anyBranchProvider, "principalSet://iam.googleapis.com/" + githubPool + "/group/admins", true, `{` + audience + `, groups=?("group membership"), ` + anyBranch + `}`, []fact{unmodelled("groups", "group", groupSentence, memberSource)}},
+		"other pool":                       {anyBranchProvider, "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/gitlab/*", false, "", nil},
+		"other project":                    {anyBranchProvider, "principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/github/*", false, "", nil},
+		"other location":                   {anyBranchProvider, "principalSet://iam.googleapis.com/projects/123456789012/locations/europe/workloadIdentityPools/github/*", false, "", nil},
+		"not a pool principal":             {anyBranchProvider, "serviceAccount:deploy@acme-prod.iam.gserviceaccount.com", false, "", nil},
+		"project id in the member":         {anyBranchProvider, "principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*", true, `{` + audience + `, ` + anyBranch + `}`, []fact{unmodelled("", "pool", projectIDInTheMember("projects/acme-prod/locations/global/workloadIdentityPools/github"), memberSource)}},
+		"another project id in the member": {anyBranchProvider, "principalSet://iam.googleapis.com/projects/acme-dev/locations/global/workloadIdentityPools/github/*", true, `{` + audience + `, ` + anyBranch + `}`, []fact{unmodelled("", "pool", projectIDInTheMember("projects/acme-dev/locations/global/workloadIdentityPools/github"), memberSource)}},
 		"project id in the provider": {strings.Replace(anyBranchProvider, "projects/123456789012/", "projects/acme-prod/", 1), poolMember, true, `{` + audience + `, ` + anyBranch + `}`, []fact{
 			unmodelled("", "pool", `the member names the pool "`+githubPool+`" and the provider "projects/acme-prod/locations/global/workloadIdentityPools/github"; whether they are the same project is not stated, so the binding is read as applying to this provider`, memberSource),
 		}},
 		"project ids that differ": {strings.Replace(anyBranchProvider, "projects/123456789012/", "projects/acme-prod/", 1), "principalSet://iam.googleapis.com/projects/acme-dev/locations/global/workloadIdentityPools/github/*", false, "", nil},
+		// The same ID on both sides is the same text, and still not what
+		// Google says a member uses, with no number given to place the
+		// provider by.
+		"the same project id in the provider and the member": {strings.Replace(anyBranchProvider, "projects/123456789012/", "projects/acme-prod/", 1), "principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*", true, `{` + audience + `, ` + anyBranch + `}`, []fact{
+			unmodelled("", "pool", `the member names the pool "projects/acme-prod/locations/global/workloadIdentityPools/github" by the project's ID, as the provider's name does, and no number given places the provider; Google says "You must use the project number, not the project ID, in the member identifier", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider`, memberSource),
+		}},
 		"provider without a name": {strings.Replace(anyBranchProvider, `"name": "`+providerName+`", `, "", 1), poolMember, true, `{` + audience + `, ` + anyBranch + `}`, []fact{
 			unmodelled("", "name", `the provider has no name of the form projects/<number>/locations/<location>/workloadIdentityPools/<pool>/providers/<provider>, so whether the member's pool "`+githubPool+`" is this provider's is not stated; the binding is read as applying to this provider`, "name"),
 		}},
@@ -505,13 +521,107 @@ func TestBind(t *testing.T) {
 			unmodelled("", "saml", samlSentence, "saml"),
 			unmodelled("", "google.subject", `the member selects google.subject "`+mainBranch+`", but the provider is a SAML 2.0 provider, whose assertion this parser does not model as claims, so nothing it says about the credential is modelled`, memberSource),
 		}},
-		"aws default role attribute": {`{"name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/aws", "aws": {"accountId": "1"}}`, "principalSet://iam.googleapis.com/" + githubPool + "/attribute.aws_role/arn:aws:sts::1:assumed-role/deploy", true, `{aws:principalaccount="1"}`, []fact{unmodelled("", awsRoleText, `the member selects attribute.aws_role "arn:aws:sts::1:assumed-role/deploy", which Google's default mapping for AWS providers maps by the expression "`+awsRoleText+`"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+		"aws default role attribute": {awsByDefault, "principalSet://iam.googleapis.com/" + githubPool + "/attribute.aws_role/arn:aws:sts::1:assumed-role/deploy", true, `{arn=like:"arn:aws:sts::1:assumed-role/deploy/*", aws:principalaccount="1"}`, []fact{roleRead(sessionsSaid("arn:aws:sts::1:assumed-role/deploy", defaultApplies))}},
 		"aws default subject":        {`{"name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/aws", "aws": {"accountId": "1"}}`, "principal://iam.googleapis.com/" + githubPool + "/subject/arn:aws:sts::1:assumed-role/deploy/i-1", true, `{arn="arn:aws:sts::1:assumed-role/deploy/i-1", aws:principalaccount="1"}`, nil},
 		"disabled provider":          {strings.Replace(anyBranchProvider, `"name"`, `"disabled": true, "name"`, 1), subjectMember, true, `{` + audience + `, ` + main + `}`, []fact{{trust.Anomaly{Kind: ProviderDisabled, Construct: "disabled", Message: disabledSentence, Source: "disabled"}, true}}},
 	}
 	for name, c := range cases {
 		checkBinding(t, name, c)
 	}
+}
+
+// awsByDefault is an AWS provider that maps nothing of its own, so that
+// Google's default mapping for AWS providers applies.
+const awsByDefault = `{"name": "projects/123456789012/locations/global/workloadIdentityPools/github/providers/aws", "aws": {"accountId": "1"}}`
+
+// Why Google's default mapping for AWS providers is the one a provider
+// applies: it maps nothing of its own, or what it maps is the default.
+const (
+	defaultApplies = "the provider maps nothing of its own, so Google's default mapping for AWS providers applies"
+	defaultWritten = "the provider's attribute mapping is Google's default mapping for AWS providers, as Google prints it"
+)
+
+// sessionsSaid, callerSaid and roleUnreadSaid are what a member on
+// attribute.aws_role under Google's default mapping says: the ARNs of an
+// assumed role's sessions, one ARN that holds no assumed-role, or neither.
+func sessionsSaid(value, applies string) string {
+	return "the member selects attribute.aws_role " + quote(value) + "; " + applies + ", which gives that value to the ARN of every session of the role it names, " + quote(value+"/") + " followed by the session's name, reading extract as Google defines it, so arn is read as those ARNs"
+}
+
+func callerSaid(value, applies string) string {
+	return "the member selects attribute.aws_role " + quote(value) + "; " + applies + ", which gives that value, an ARN that holds no assumed-role, to that ARN alone, so arn is read as that ARN"
+}
+
+func roleUnreadSaid(value, applies string) string {
+	return "the member selects attribute.aws_role " + quote(value) + "; " + applies + ", and this parser reads a value of it in two forms only, an assumed role's ARN, which is text, then assumed-role/, then a role's name holding no slash, and an ARN that holds no assumed-role, so which ARNs it selects is not stated and arn is read as unconstrained"
+}
+
+// roleRead is the fact that a member on attribute.aws_role is read through
+// Google's default mapping.
+func roleRead(message string) fact {
+	return fact{trust.Anomaly{Kind: DefaultMapping, Claim: "arn", Construct: "attribute.aws_role", Message: message, Source: memberSource}, false}
+}
+
+// TestBindReadsGooglesDefaultAWSRole: a member on attribute.aws_role of an
+// AWS provider that maps nothing of its own, or maps exactly what Google's
+// default mapping does, selects the ARNs that mapping gives the value: for
+// an assumed role's ARN, every session of that role; for an ARN that holds
+// no assumed-role, that ARN alone; every other value, and a value written
+// with a percent escape or a wildcard, leaves arn unconstrained with the
+// doubt stated. Any other mapping of attribute.aws_role is read as before:
+// the whole pool, with the reason stated.
+func TestBindReadsGooglesDefaultAWSRole(t *testing.T) {
+	member := func(value string) string {
+		return "principalSet://iam.googleapis.com/" + githubPool + "/attribute.aws_role/" + value
+	}
+	const (
+		role     = "arn:aws:sts::1:assumed-role/deploy"
+		sessions = `{arn=like:"arn:aws:sts::1:assumed-role/deploy/*", aws:principalaccount="1"}`
+		account  = `aws:principalaccount="1"`
+	)
+	withMapping := func(mapping string) string {
+		return strings.Replace(awsByDefault, `"aws":`, `"attributeMapping": `+mapping+`, "aws":`, 1)
+	}
+	asPrinted := withMapping(`{"google.subject":"assertion.arn", "attribute.aws_role": "assertion.arn.contains('assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/')   + 'assumed-role/'   + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"}`)
+	onOneLine := withMapping(`{"attribute.aws_role": "` + awsRoleText + `", "google.subject": "assertion.arn"}`)
+	unread := func(construct, message string) fact {
+		return fact{trust.Anomaly{Kind: trust.Unmodelled, Claim: "arn", Construct: construct, Message: message, Source: memberSource}, true}
+	}
+	// An assumed role's ARN 127 bytes long, whose sessions' ARNs are each at
+	// least 128, one byte past Google's limit on the subject they map to,
+	// and one 126 bytes long, whose shortest session ARN is at the limit.
+	long := "arn:aws:sts::1:assumed-role/" + strings.Repeat("r", 99)
+	pastTheLimit := func(value string, shortest int) fact {
+		return fact{trust.Anomaly{Kind: SubjectLength, Claim: "arn", Construct: "attribute.aws_role", Message: "the member selects attribute.aws_role " + quote(value) + ", and every ARN Google's default mapping gives that value is at least " + strconv.Itoa(shortest) + " bytes long; Google says google.subject, which maps to arn, cannot exceed 127 bytes, so no credential carrying such an ARN can be exchanged and the set stated is read as an upper bound", Source: memberSource}, true}
+	}
+	for name, c := range map[string]binding{
+		"an assumed role":                         {awsByDefault, member(role), true, sessions, []fact{roleRead(sessionsSaid(role, defaultApplies))}},
+		"a caller that assumed no role":           {awsByDefault, member("arn:aws:iam::1:user/deploy"), true, `{arn="arn:aws:iam::1:user/deploy", ` + account + `}`, []fact{roleRead(callerSaid("arn:aws:iam::1:user/deploy", defaultApplies))}},
+		"the default as Google prints it":         {asPrinted, member(role), true, sessions, []fact{roleRead(sessionsSaid(role, defaultWritten))}},
+		"the default on one line":                 {onOneLine, member(role), true, sessions, []fact{roleRead(sessionsSaid(role, defaultWritten))}},
+		"assumed-role with no slash":              {awsByDefault, member("arn:aws:iam::1:user/assumed-roles"), true, `{arn=?("aws role"), ` + account + `}`, []fact{unread("attribute.aws_role", roleUnreadSaid("arn:aws:iam::1:user/assumed-roles", defaultApplies))}},
+		"nothing before assumed-role":             {awsByDefault, member("assumed-role/deploy"), true, `{arn=?("aws role"), ` + account + `}`, []fact{unread("attribute.aws_role", roleUnreadSaid("assumed-role/deploy", defaultApplies))}},
+		"no role after assumed-role":              {awsByDefault, member("arn:aws:sts::1:assumed-role/"), true, `{arn=?("aws role"), ` + account + `}`, []fact{unread("attribute.aws_role", roleUnreadSaid("arn:aws:sts::1:assumed-role/", defaultApplies))}},
+		"a session's ARN":                         {awsByDefault, member(role + "/i-1"), true, `{arn=?("aws role"), ` + account + `}`, []fact{unread("attribute.aws_role", roleUnreadSaid(role+"/i-1", defaultApplies))}},
+		"a wildcard in the role":                  {awsByDefault, member("arn:aws:sts::1:assumed-role/de*"), true, `{arn=?("aws role"), ` + account + `}`, []fact{unread("*", `the member selects attribute.aws_role "arn:aws:sts::1:assumed-role/de*", which holds "*" or "?", which this parser's patterns read as a wildcard, so the ARNs of the role's sessions cannot be stated as a pattern and arn is read as unconstrained`)}},
+		"a value shorter than assumed-role":       {awsByDefault, member("x"), true, `{arn="x", ` + account + `}`, []fact{roleRead(callerSaid("x", defaultApplies))}},
+		"a question mark in a caller's ARN":       {awsByDefault, member("arn:aws:iam::1:user/de?"), true, `{arn="arn:aws:iam::1:user/de?", ` + account + `}`, []fact{roleRead(callerSaid("arn:aws:iam::1:user/de?", defaultApplies))}},
+		"a percent escape":                        {awsByDefault, member("arn:aws:sts::1:assumed-role/de%70loy"), true, `{arn=?("percent escape"), ` + account + `}`, []fact{unread("%", `the member's value "arn:aws:sts::1:assumed-role/de%70loy" contains "%"`+percentSaid+`the value is not read and arn is read as unconstrained`)}},
+		"sessions past the subject's limit":       {awsByDefault, member(long), true, `{arn=like:"` + long + `/*", ` + account + `}`, []fact{roleRead(sessionsSaid(long, defaultApplies)), pastTheLimit(long, 128)}},
+		"sessions at the subject's limit":         {awsByDefault, member(long[:len(long)-1]), true, `{arn=like:"` + long[:len(long)-1] + `/*", ` + account + `}`, []fact{roleRead(sessionsSaid(long[:len(long)-1], defaultApplies))}},
+		"a caller past the subject's limit":       {awsByDefault, member("arn:aws:iam::1:user/" + strings.Repeat("u", 108)), true, `{arn="arn:aws:iam::1:user/` + strings.Repeat("u", 108) + `", ` + account + `}`, []fact{roleRead(callerSaid("arn:aws:iam::1:user/"+strings.Repeat("u", 108), defaultApplies)), pastTheLimit("arn:aws:iam::1:user/"+strings.Repeat("u", 108), 128)}},
+		"the default and one more attribute":      {withMapping(`{"google.subject": "assertion.arn", "attribute.aws_role": "` + awsRoleText + `", "attribute.account": "assertion.account"}`), member(role), true, `{` + account + `}`, []fact{unmodelled("", awsRoleText, `the member selects attribute.aws_role "`+role+`", which the attribute mapping maps by the expression "`+awsRoleText+`"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+		"the default's role with another subject": {withMapping(`{"google.subject": "assertion.userid", "attribute.aws_role": "` + awsRoleText + `"}`), member(role), true, `{` + account + `}`, []fact{unmodelled("", awsRoleText, `the member selects attribute.aws_role "`+role+`", which the attribute mapping maps by the expression "`+awsRoleText+`"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+		"a call in place of a receiver's":         {withMapping(`{"google.subject": "assertion.arn", "attribute.aws_role": "contains(assertion.arn, 'assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"}`), member(role), true, `{` + account + `}`, []fact{unmodelled("", "contains(assertion.arn, 'assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn", `the member selects attribute.aws_role "`+role+`", which the attribute mapping maps by the expression "contains(assertion.arn, 'assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+		"the default past Google's length":        {withMapping(`{"google.subject": "assertion.arn", "attribute.aws_role": "` + awsRoleText + strings.Repeat(" ", 2048) + `"}`), member(role), true, `{` + account + `}`, []fact{unmodelled("", printable(awsRoleText+strings.Repeat(" ", 2048)), `the member selects attribute.aws_role "`+role+`", which the attribute mapping maps by an expression `+strconv.Itoa(len(awsRoleText)+2048)+` characters long; Google accepts at most 2048, so it is not read, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+		"another expression":                      {withMapping(`{"google.subject": "assertion.arn", "attribute.aws_role": "assertion.arn.extract('assumed-role/{role_name}/')"}`), member("deploy"), true, `{` + account + `}`, []fact{unmodelled("", "assertion.arn.extract('assumed-role/{role_name}/')", `the member selects attribute.aws_role "deploy", which the attribute mapping maps by the expression "assertion.arn.extract('assumed-role/{role_name}/')"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}},
+	} {
+		checkBinding(t, name, c)
+	}
+	// The default is an AWS provider's: an OIDC provider that writes the
+	// same mapping maps by an expression like any other.
+	oidc := `{"name": "` + providerName + `", "attributeMapping": {"google.subject": "assertion.arn", "attribute.aws_role": "` + awsRoleText + `"}, "oidc": {"issuerUri": "https://token.actions.githubusercontent.com", "allowedAudiences": ["` + audienceName + `"]}}`
+	checkBinding(t, "an OIDC provider", binding{oidc, member(role), true, `{` + audience + `}`, []fact{unmodelled("", awsRoleText, `the member selects attribute.aws_role "`+role+`", which the attribute mapping maps by the expression "`+awsRoleText+`"; this parser does not evaluate mapping expressions, so which claim the member constrains is not stated and the whole pool is read as admitted`, memberSource)}})
 }
 
 // TestBindCarriesTheBindingsCondition: an IAM condition on the binding
@@ -531,6 +641,139 @@ func TestBindCarriesTheBindingsCondition(t *testing.T) {
 	}
 }
 
+// TestAMembersUnevaluatedConditionIsWhatBindStates: the doubt a member's
+// condition gives is the one Bind states on its grant, the condition cut
+// at a character boundary past 200 bytes, as every quote of a document
+// is, so a reader that states it without Bind says the same; a member
+// whose binding has no condition gives none.
+func TestAMembersUnevaluatedConditionIsWhatBindStates(t *testing.T) {
+	p := mustProvider(t, anyBranchProvider)
+	long := "request.time < timestamp('2026-12-31T00:00:00Z')" + strings.Repeat(" && 'é' != 'x'", 20)
+	members := mustMembers(t, []byte(`{"bindings": [{"role": "roles/iam.workloadIdentityUser", "members": ["`+poolMember+`"], "condition": {"expression": "`+long+`"}},`+
+		`{"role": "roles/iam.workloadIdentityUser", "members": ["`+poolMember+`"]}]}`))
+	doubt, ok := members[0].UnevaluatedCondition()
+	g, bound := p.Bind(members[0], deployAccount)
+	if !ok || !bound || !slices.Equal(g.Anomalies, []trust.Anomaly{doubt}) || doubt.Source != "bindings[0].condition" || doubt.Construct != "condition" {
+		t.Fatalf("UnevaluatedCondition %+v %v; Bind states%s", doubt, ok, renderAnomalies(g.Anomalies))
+	}
+	quoted, _, _ := strings.Cut(strings.TrimPrefix(doubt.Message, "the binding carries the condition "), ", which this parser does not evaluate")
+	if !strings.HasSuffix(quoted, `"...`) || strings.Contains(quoted, `\x`) || len(strings.ReplaceAll(quoted, `\u00e9`, "é")) > len(`"`)+200+len(`"...`) {
+		t.Errorf("the condition is quoted as %s", quoted)
+	}
+	if none, ok := members[1].UnevaluatedCondition(); ok {
+		t.Errorf("a binding with no condition states %+v", none)
+	}
+	// A condition that writes no expression is a condition all the same,
+	// and what it rests on is not read.
+	for _, written := range []string{`{}`, `{"title": "until spring"}`, `{"expression": ""}`, `{"expression": null}`} {
+		m := mustMembers(t, []byte(`{"bindings": [{"role": "roles/iam.workloadIdentityUser", "members": ["`+poolMember+`"], "condition": `+written+`}]}`))[0]
+		doubt, ok := m.UnevaluatedCondition()
+		g, bound := p.Bind(m, deployAccount)
+		if !ok || !m.Conditioned() || doubt.Source != "bindings[0].condition" ||
+			doubt.Message != "the binding carries a condition with no expression, so what it rests on is not read; the grant is read as if the binding applied unconditionally" {
+			t.Errorf("the condition %s states %+v %v", written, doubt, ok)
+		}
+		if !bound || g.Admits.Exact() || !slices.Equal(g.Anomalies, []trust.Anomaly{doubt}) {
+			t.Errorf("the condition %s: bound %v, and Bind states%s", written, bound, renderAnomalies(g.Anomalies))
+		}
+	}
+}
+
+// projectIDUnderThePlacedProvider is the doubt on a member that spells
+// the pool's project by the ID a provider placed by its number spells it
+// by: the same as written, and still not what Google says a member uses.
+func projectIDUnderThePlacedProvider(pool string) string {
+	return `the member names the pool "` + pool + `" by the project's ID, as the provider's name does, and the provider is placed by the project's number as "` + githubPool + `"; Google says "You must use the project number, not the project ID, in the member identifier", so whether the member names this provider's pool is not stated, and the binding is read as applying to this provider`
+}
+
+// TestBindPlacesAPoolByTheNumberGiven: under a provider whose name spells
+// its project by the ID of the project given, a member that names the pool
+// by that project's number names this provider's pool, with nothing in
+// doubt, and one that names it by another number names another pool; a
+// member that spells the project by another ID names another pool, and
+// one that spells it by the same ID is read as naming this provider's
+// pool, in doubt, since Google says a member uses the project's number.
+// The fact the number places the provider is on every grant.
+func TestBindPlacesAPoolByTheNumberGiven(t *testing.T) {
+	raw := []byte(strings.Replace(anyBranchProvider, providerName, providerByID, 1))
+	p, err := ParseProviderOfProject(raw, acmeProd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed := fact{trust.Anomaly{Kind: ProjectNumber, Construct: "name", Message: placedSaid, Source: "name"}, false}
+	byID := "projects/acme-prod/locations/global/workloadIdentityPools/github"
+	escaped := "projects/123456789012/locations/global/workloadIdentityPools/git%68ub"
+	for name, c := range map[string]binding{
+		"the pool by the number":           {member: subjectMember, bound: true, admits: `{` + audience + `, ` + main + `}`, facts: []fact{placed}},
+		"the pool by another number":       {member: "principalSet://iam.googleapis.com/projects/999999999999/locations/global/workloadIdentityPools/github/*", bound: false},
+		"the pool by the ID":               {member: "principalSet://iam.googleapis.com/" + byID + "/*", bound: true, admits: `{` + audience + `, ` + anyBranch + `}`, facts: []fact{placed, unmodelled("", "pool", projectIDUnderThePlacedProvider(byID), memberSource)}},
+		"the pool by another ID":           {member: "principalSet://iam.googleapis.com/projects/acme-dev/locations/global/workloadIdentityPools/github/*", bound: false},
+		"another pool by the number":       {member: "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/gitlab/*", bound: false},
+		"an escape in the pool, by number": {member: "principalSet://iam.googleapis.com/" + escaped + "/*", bound: true, admits: `{` + audience + `, ` + anyBranch + `}`, facts: []fact{placed, unmodelled("", "%", `the member names the pool "`+escaped+`", which contains "%"`+percentSaid+`whether it is the provider's pool "`+githubPool+`" is not stated and the binding is read as applying to this provider`, memberSource)}},
+	} {
+		m := mustMembers(t, policy(c.member))[0]
+		g, ok := p.Bind(m, deployAccount)
+		if ok != c.bound {
+			t.Errorf("%s: bound %v, want %v", name, ok, c.bound)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		var want []trust.Anomaly
+		var doubts int
+		for _, f := range c.facts {
+			want = append(want, f.anomaly)
+			if f.doubt {
+				doubts++
+			}
+		}
+		if g.Admits.String() != c.admits || !slices.Equal(g.Anomalies, canonical(want)) || len(g.Admits.Caveats()) != doubts {
+			t.Errorf("%s: %s %v%s", name, g.Admits, g.Admits.Caveats(), renderAnomalies(g.Anomalies))
+		}
+	}
+}
+
+// hiddenConditionSaid is the doubt on a member whose binding's role Google
+// renamed for a condition a version 1 read leaves out.
+func hiddenConditionSaid(role string) string {
+	return "the binding's role is written " + quote(role) + ", the name Google gives a role whose binding has a condition that a version 1 read leaves out, so the condition is not read and the grant is read as if the binding applied unconditionally"
+}
+
+// TestBindReadsARoleThatHidesItsCondition: a policy read at version 1
+// writes the role of a binding that has a condition with _withcond_ and a
+// hash after it, and leaves the condition out. The member is still bound,
+// as if the binding applied unconditionally, with the doubt stated on the
+// grant and pointing at the role; a role that only resembles the marker is
+// an ordinary role.
+func TestBindReadsARoleThatHidesItsCondition(t *testing.T) {
+	p := mustProvider(t, anyBranchProvider)
+	for role, hidden := range map[string]bool{
+		"roles/iam.workloadIdentityUser_withcond_2b17cc25d2cd9e2c54d8":  true,
+		"projects/acme-prod/roles/signer_withcond_58e135cabb940ad9346c": true,
+		"roles/iam.workloadIdentityUser":                                false,
+		"roles/iam.workloadIdentityUser_withcond":                       false,
+		"roles/iam.workloadIdentityUser-withcond-2b17cc25d2cd9e2c54d8":  false,
+	} {
+		members := mustMembers(t, []byte(`{"version": 1, "bindings": [{"role": "`+role+`", "members": ["`+poolMember+`"]}]}`))
+		g, ok := p.Bind(members[0], deployAccount)
+		if !ok || g.Admits.String() != `{`+audience+`, `+anyBranch+`}` {
+			t.Errorf("%s: bound %v, %s", role, ok, g.Admits)
+			continue
+		}
+		var want []trust.Anomaly
+		if hidden {
+			want = []trust.Anomaly{{Kind: trust.Unmodelled, Construct: "_withcond_", Message: hiddenConditionSaid(role), Source: "bindings[0].role"}}
+		}
+		if !slices.Equal(g.Anomalies, want) || g.Exact() == hidden {
+			t.Errorf("%s:%s\n  caveats %v", role, renderAnomalies(g.Anomalies), g.Admits.Caveats())
+		}
+		if hidden && !slices.Contains(g.Admits.Caveats(), eval.Caveat{Reason: want[0].Message, Source: want[0].Source}) {
+			t.Errorf("%s: the doubt is not on the set: %v", role, g.Admits.Caveats())
+		}
+	}
+}
+
 // TestBindIsIndependentOfItsInputs: binding does not change the provider
 // or the member, and the bound grant shares no memory with either.
 func TestBindIsIndependentOfItsInputs(t *testing.T) {
@@ -546,5 +789,120 @@ func TestBindIsIndependentOfItsInputs(t *testing.T) {
 	again, _ := p.Bind(m, deployAccount)
 	if again.Anomalies[0].Message == "changed" || again.Source[0] == 'X' {
 		t.Errorf("Bind shares memory with the caller")
+	}
+}
+
+// TestTheMembersOfABindingShareOneCopyOfItsBytes: every member keeps its
+// binding's bytes for Bind to quote, and the members of one binding keep
+// one copy of them between them. A copy for each member holds the binding
+// as many times as it has members, so that a policy of a few thousand
+// members, far inside what a bundle may hold, takes gigabytes to read. Each
+// binding's copy is its own, and holds that binding's bytes alone.
+func TestTheMembersOfABindingShareOneCopyOfItsBytes(t *testing.T) {
+	const n = 5000
+	removed := make([]string, n)
+	for i := range removed {
+		removed[i] = "user:(removed)"
+	}
+	raw := policy(removed...)
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	members := mustMembers(t, raw)
+	runtime.ReadMemStats(&after)
+	if len(members) != n {
+		t.Fatalf("%d members, want %d", len(members), n)
+	}
+	for i := range members {
+		if &members[i].raw[0] != &members[0].raw[0] || len(members[i].raw) != len(members[0].raw) {
+			t.Fatalf("member %d holds a copy of the binding of its own", i+1)
+		}
+	}
+	// One copy of a binding this size is under a megabyte, and a copy for
+	// each member is hundreds of megabytes.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<20 {
+		t.Errorf("reading %d members of one binding allocated %d MB", n, allocated>>20)
+	}
+	two := mustMembers(t, []byte(`{"bindings": [{"role": "roles/a", "members": ["user:(removed)", "group:(removed)"]}, {"role": "roles/b", "members": ["domain:example.com"]}]}`))
+	for i, want := range []string{
+		`{"role": "roles/a", "members": ["user:(removed)", "group:(removed)"]}`,
+		`{"role": "roles/a", "members": ["user:(removed)", "group:(removed)"]}`,
+		`{"role": "roles/b", "members": ["domain:example.com"]}`,
+	} {
+		if string(two[i].raw) != want {
+			t.Errorf("member %d holds %s, want its binding %s", i+1, two[i].raw, want)
+		}
+	}
+}
+
+// TestUndecidedIsEveryDoubtOfWhetherTheBindingApplies: Undecided is true of
+// a member Bind binds only on a reading that leaves undecided whether the
+// binding applies at all, and of no other. Each doubt of the kind is
+// written out here, member and provider as a document holds them, rather
+// than read from where Bind states it, so that a doubt Bind stops stating
+// so is caught, and so is one Undecided stops reporting; each such grant
+// states its doubt and is never exact. A doubt about what a binding admits
+// where it applies, a claim Unknown or the whole pool read for a selector
+// that names a claim the mapping does not, leaves it false, and so does a
+// member Bind does not bind.
+func TestUndecidedIsEveryDoubtOfWhetherTheBindingApplies(t *testing.T) {
+	byID := strings.Replace(anyBranchProvider, "projects/123456789012/", "projects/acme-prod/", 1)
+	placed, err := ParseProviderOfProject([]byte(strings.Replace(anyBranchProvider, providerName, providerByID, 1)), acmeProd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditioned := func(member string) []byte {
+		return []byte(`{"version": 3, "bindings": [{"role": "roles/iam.workloadIdentityUser", "members": ["` + member + `"], "condition": {"expression": "request.time < timestamp('2027-01-01T00:00:00Z')"}}]}`)
+	}
+	hidden := []byte(`{"version": 1, "bindings": [{"role": "roles/iam.workloadIdentityUser_withcond_2b17cc25d2cd9e2c54d8", "members": ["` + poolMember + `"]}]}`)
+	for _, c := range []struct {
+		name      string
+		provider  Provider
+		policy    []byte
+		undecided bool
+	}{
+		{"the project by ID, the provider by number", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*"), true},
+		{"the project by number, the provider by ID", mustProvider(t, byID), policy(poolMember), true},
+		{"the project by ID, the provider placed by the number given", placed, policy("principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*"), true},
+		{"the project by ID, the provider by the same ID and not placed", mustProvider(t, byID), policy("principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*"), true},
+		{"a provider with no name of the form", mustProvider(t, strings.Replace(anyBranchProvider, `"name": "`+providerName+`", `, "", 1)), policy(poolMember), true},
+		{"a percent escape in the pool", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/git%68ub/*"), true},
+		{"a percent escape in the fixed text", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPool%73/github/*"), true},
+		{"the scheme in another case", mustProvider(t, anyBranchProvider), policy("PrincipalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/*"), true},
+		{"a segment in another case", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/Projects/123456789012/locations/global/workloadIdentityPools/github/*"), true},
+		{"a percent escape in the selector's kind", mustProvider(t, anyBranchProvider), policy("principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/%73ubject/repo:acme/infra:ref:refs/heads/main"), true},
+		{"a selector Google documents for no such pool", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/namespace/default"), true},
+		{"a subject under the other scheme", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo:acme/infra:ref:refs/heads/main"), true},
+		{"no selector", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github"), true},
+		{"a condition", mustProvider(t, anyBranchProvider), conditioned(poolMember), true},
+		{"a role whose name hides its condition", mustProvider(t, anyBranchProvider), hidden, true},
+
+		{"a subject", mustProvider(t, anyBranchProvider), policy(subjectMember), false},
+		{"the whole pool", mustProvider(t, anyBranchProvider), policy(poolMember), false},
+		{"an attribute", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.repository/acme/infra"), false},
+		{"a group, its claim Unknown", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/group/admins"), false},
+		{"a percent escape in the value", mustProvider(t, anyBranchProvider), policy("principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/subject/repo%3Aacme"), false},
+		{"an attribute the mapping does not name", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.team/ops"), true},
+		{"the project by number, the provider placed by it", placed, policy(subjectMember), false},
+		{"another pool", mustProvider(t, anyBranchProvider), policy("principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/gitlab/*"), false},
+		{"not a pool's principal", mustProvider(t, anyBranchProvider), policy("serviceAccount:deploy@acme-prod.iam.gserviceaccount.com"), false},
+	} {
+		m := mustMembers(t, c.policy)[0]
+		if got := c.provider.Undecided(m); got != c.undecided {
+			t.Errorf("%s: undecided %v, want %v", c.name, got, c.undecided)
+		}
+		g, bound := c.provider.Bind(m, deployAccount)
+		if got := c.provider.Binds(m); got != bound {
+			t.Errorf("%s: Binds %v, and Bind binds it %v", c.name, got, bound)
+		}
+		if c.undecided && (!bound || g.Admits.Exact()) {
+			t.Errorf("%s: bound %v, the grant %s, and its doubt not stated", c.name, bound, g.Admits)
+		}
+	}
+	// Undecided reads the member as Bind does: a member or a provider the
+	// parser did not produce is bound to nothing, and undecided of nothing.
+	if (Provider{}).Undecided(mustMembers(t, policy("principalSet://iam.googleapis.com/projects/acme-prod/locations/global/workloadIdentityPools/github/*"))[0]) ||
+		mustProvider(t, anyBranchProvider).Undecided(Member{Text: poolMember, Pool: githubPool}) {
+		t.Errorf("a provider or a member the parser did not produce is undecided")
 	}
 }

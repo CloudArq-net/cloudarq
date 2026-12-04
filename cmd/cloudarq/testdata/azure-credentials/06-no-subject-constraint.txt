@@ -1,0 +1,36 @@
+read as entra federated identity credentials · 322 bytes · 10 lines · 1 credential
+sha256 208b7927a379d82d7596b3a9d06bbee79b7c21ac8ab9dfaacfa246f9b4c7f1e0
+
+Anyone on GitHub could sign in as this workload identity through these credentials.
+
+  Anyone            exact             No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  unknown  grant 1  Anyone on GitHub could sign in as this workload identity through these credentials; one of its conditions was not read.
+  A named outsider  exact             No grant is placed with a named outsider.
+  Your pipelines    exact             No grant is confined to owners declared as yours.
+  Your people       exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+
+grant 1 of 1 · credential[0] "github-infra-v1-read" · Allow · https://token.actions.githubusercontent.com · platform · unknown
+This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by Entra.
+
+CLAIM            ADMITS                        IN WORDS · AS WRITTEN
+aud              "api://AzureADTokenExchange"  exactly this audience · line 6 audiences
+sub              ?("no subject constraint")    not evaluated · note 1
+any other claim  any                           unconstrained · nothing in the credential narrows it
+
+notes
+  1  neither subject nor claimsMatchingExpression constrains the subject; a Graph v1.0 read and a Resource Manager read at a stable api-version both omit claimsMatchingExpression, so a constraint on sub may exist that this document does not show
+     caveat · sub · subject
+  2  same as note 1
+     anomaly · no-subject-constraint · sub · subject · subject
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "api://AzureADTokenExchange"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; sub is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+credential[0] "github-infra-v1-read" · offset 0 · 321 bytes · lines 1-10 · issuer at line 4 issuer · sha256 1632ff34963404d8b91633277acd9166bd144b4aeeee4804ac1335490b4d4665
