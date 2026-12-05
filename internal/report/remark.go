@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -169,6 +170,9 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 		}
 		grants[i] = grant
 	}
+	if a.RCPsDoNotApply == rcpsServiceLinked && !oneServiceOnly(grants) {
+		return Answer{}, false
+	}
 	refusals := deniesOf(grants)
 	// the owners the answer was kept with, beside those declared now
 	either := mine.all()
@@ -200,11 +204,36 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 	return a, true
 }
 
+// oneServiceOnly reports whether every grant of an answer that may admit
+// is one AWS service's, and one does: the only answer this build says is
+// of a service-linked role (managedBy). The role's path, which says the
+// rest, is not in the answer, so a role at "/" trusting one service alone
+// is not told from one AWS made; nor is "management-account" or
+// "not-a-member" checked against anything but the findings kept, which an
+// answer with none does not have: where the role is, the answer alone does
+// not show.
+func oneServiceOnly(grants []trust.Grant) bool {
+	for _, g := range grants {
+		if g.Effect != trust.Deny {
+			service, ok := strings.CutPrefix(string(g.Issuer), aws.ServiceIssuerPrefix)
+			return ok && service != "" && !strings.Contains(service, "/") && onlyServiceAdmits(grants, g.Issuer)
+		}
+	}
+	return false
+}
+
 // keptManagement is where the role an answer is of is, as its findings
 // kept it, which owners move nothing of: each finding placed again says
-// it again. A finding is the only place an answer says it, so an answer
-// that kept none says not-known. ok is false where two findings kept
-// disagree, or one says what no finding this build writes says.
+// it again. Beside them, what the answer kept as keeping the resource
+// control policies off its bounds says it too, as the bundle did
+// (Bundle.rcpsDoNotApply): the management account is yes, no Organization
+// is not-known, and nothing said is never yes, which would have said the
+// management account; a service-linked role says nothing of where it is.
+// An answer that says it nowhere says not-known. ok is false where two
+// findings kept disagree, one says what no finding this build writes says,
+// or the findings and what keeps the bound off disagree, or that is what
+// this build never writes. The bound is said again from it (boundsOf),
+// never from the bounds kept.
 func keptManagement(a Answer) (string, bool) {
 	where := ""
 	for _, g := range a.Grants {
@@ -219,9 +248,29 @@ func keptManagement(a Answer) (string, bool) {
 			where = m
 		}
 	}
-	if where == "" {
-		return inputNotKnown, true
+	said := ""
+	switch a.RCPsDoNotApply {
+	case rcpsManagement:
+		said = inputYes
+	case orgNone:
+		said = inputNotKnown
+	case "":
+		if where == inputYes {
+			return "", false
+		}
+	case rcpsServiceLinked:
+		// a service-linked role's answer keeps no finding: its grants are
+		// its service's alone (remark checks them, oneServiceOnly)
+		if where != "" {
+			return "", false
+		}
+	default:
+		return "", false
 	}
+	if said != "" && where != "" && where != said {
+		return "", false
+	}
+	where = cmp.Or(where, said, inputNotKnown)
 	return where, true
 }
 

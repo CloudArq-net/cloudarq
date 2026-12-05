@@ -34,8 +34,8 @@ version is the one in `go.mod`'s `toolchain` line; see [docs/OVERVIEW.md](docs/O
 for how the code is laid out.
 
 The WebAssembly engine is checked by `web/engine/build.sh`, which needs TinyGo, Binaryen's
-`wasm-opt`, `brotli` and Node, and which CI does not run; a change to `web/wasm` or
-`web/engine` should pass it too.
+`wasm-opt`, `brotli` and Node, and which CI does not run; a change to `web/wasm`,
+`web/engine` or `internal/registry` should pass it too.
 
 What a change needs to be merged:
 

@@ -593,6 +593,86 @@ func TestAKeyIsReadFromTheClaimAWSReadsItFrom(t *testing.T) {
 	}
 }
 
+// TestATokenMayWriteAKeysNameInAnyCase: AWS reads a condition key's name
+// without regard to case, so --token admits a payload describing an AWS
+// principal by aws:PrincipalAccount, as a policy writes the key, through a
+// grant to that account, in its text and in its JSON alike, and reads the
+// value it carries there against a grant to another account.
+func TestATokenMayWriteAKeysNameInAnyCase(t *testing.T) {
+	path, _ := ringsCase(t, "34-aws-account")
+	for _, c := range []struct {
+		token, result, words string
+	}{
+		{`{"aws:PrincipalAccount":"111122223333"}`, "admitted", "Every claim grant 1 names is satisfied: aws:principalaccount."},
+		{`{"AWS:PRINCIPALACCOUNT":"444455556666"}`, "not admitted", "the token carries 444455556666; grant 1 admits only 111122223333"},
+	} {
+		got := ask(t, "--json", "--token", c.token, path)
+		var x report.Explanation
+		if err := json.Unmarshal([]byte(got.stdout), &x); got.code != 0 || err != nil {
+			t.Fatalf("%s: exit %d, %v: %s", c.token, got.code, err, got.stderr)
+		}
+		if x.Result != c.result {
+			t.Errorf("%s: %q, want %q: %s", c.token, x.Result, c.result, x.Sentence)
+		}
+		text := ask(t, "--token", c.token, path)
+		if text.code != 0 || !strings.Contains(text.stdout, c.words) {
+			t.Errorf("%s: exit %d, and the explanation does not say %q:\n%s", c.token, text.code, c.words, text.stdout)
+		}
+	}
+}
+
+// TestATokensKindIsReadAsAWSMayReadIt: --token reads what kind of principal
+// a token describes, and its issuer, from names AWS may read otherwise than
+// the engine does, iss in another case and aws:PrincipalAccount under a
+// letter outside ASCII, as not proven where the readings disagree, in its
+// JSON and in its text alike; written as AWS certainly reads them, the
+// same tokens are decided.
+func TestATokensKindIsReadAsAWSMayReadIt(t *testing.T) {
+	const (
+		partner    = `{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`
+		anyGitHub  = `{"Sid":"AnyGitHub","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}`
+		denyGitHub = `{"Sid":"DenyGitHub","Effect":"Deny","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}`
+		denyAWS    = `{"Sid":"DenyAWS","Effect":"Deny","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`
+		main       = `{"Sid":"DeployFromMain","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+		denyMain   = `{"Sid":"DenyGH","Effect":"Deny","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+		github     = `"https://token.actions.githubusercontent.com"`
+		claims     = `"aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main"`
+		iss        = "which AWS reads for iss only if it reads a claim's name in other letter case"
+		account    = "so what AWS reads for aws:principalaccount is not known, nor whether the token describes an AWS principal"
+	)
+	for _, c := range []struct {
+		statements    []string
+		token, result string
+		words         string
+	}{
+		{[]string{main, denyAWS}, `{"Iss":` + github + `,` + claims + `}`, "not proven", "the token carries Iss, " + iss},
+		{[]string{main, denyAWS}, `{"iss":` + github + `,` + claims + `}`, "admitted", "Grant 1 does not refuse it; grant 2 does not refuse it; grant 3 admits it."},
+		{[]string{main}, `{"Iss":"https://evil.example",` + claims + `}`, "not proven", "the token carries Iss, " + iss},
+		{[]string{main}, `{"iss":"https://evil.example",` + claims + `}`, "not admitted", "the token was issued by https://evil.example"},
+		{[]string{main, denyMain}, `{"iss":` + github + `,"ISS":"https://evil.example",` + claims + `}`, "not proven", "the token carries ISS, " + iss},
+		{[]string{partner, denyGitHub}, `{"awſ:principalaccount":"111122223333"}`, "not proven", account},
+		{[]string{partner, anyGitHub}, `{"awſ:principalaccount":"444455556666"}`, "not proven", account},
+		{[]string{partner, anyGitHub}, `{"aws:principalaccount":"444455556666"}`, "not admitted", "the token describes an AWS principal"},
+	} {
+		path := filepath.Join(t.TempDir(), "policy.json")
+		if err := os.WriteFile(path, []byte(`{"Version":"2012-10-17","Statement":[`+strings.Join(c.statements, ",")+`]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := ask(t, "--json", "--token", c.token, path)
+		var x report.Explanation
+		if err := json.Unmarshal([]byte(got.stdout), &x); got.code != 0 || err != nil {
+			t.Fatalf("%s: exit %d, %v: %s", c.token, got.code, err, got.stderr)
+		}
+		if x.Result != c.result {
+			t.Errorf("%s: %q, want %q: %s", c.token, x.Result, c.result, x.Sentence)
+		}
+		text := ask(t, "--token", c.token, path)
+		if text.code != 0 || !strings.Contains(text.stdout, c.words) {
+			t.Errorf("%s: exit %d, and the explanation does not say %q:\n%s", c.token, text.code, c.words, text.stdout)
+		}
+	}
+}
+
 // --explain says what the command will read and call before it answers,
 // and says it on standard error so that stdout stays the answer.
 func TestExplainSaysWhatItWouldDo(t *testing.T) {

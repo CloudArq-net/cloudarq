@@ -282,7 +282,7 @@ func AWSDocumentsConditionKey(issuer trust.IssuerRef, key string) (documented, k
 	if !ok {
 		return false, false
 	}
-	return e.AWSMapsConditionKey(key)
+	return mapsConditionKey(e, key)
 }
 
 // AWSDocumentsMultivalued reports whether AWS documents key, the part of a
@@ -299,7 +299,7 @@ func AWSDocumentsMultivalued(issuer trust.IssuerRef, key string) bool {
 	if !ok {
 		return false
 	}
-	record, ok := e.AWSConditionKey(key)
+	record, ok := conditionKey(e, key)
 	if !ok {
 		return false
 	}
@@ -322,7 +322,7 @@ func AWSReadsAMultiValuedClaim(issuer trust.IssuerRef, key string) bool {
 	if !ok {
 		return false
 	}
-	record, ok := e.AWSConditionKey(key)
+	record, ok := conditionKey(e, key)
 	if !ok {
 		return false
 	}
@@ -332,6 +332,20 @@ func AWSReadsAMultiValuedClaim(issuer trust.IssuerRef, key string) bool {
 		}
 	}
 	return false
+}
+
+// CarriesSeveralValues reports whether the census records, on a sentence
+// saying so, that the issuer's tokens may carry claim with several values,
+// as a Cognito identity pool's carry amr and a Kubernetes service account's
+// may carry aud. Claims compare as written. An issuer the census does not
+// record, and a claim it holds no such sentence for, is false.
+func CarriesSeveralValues(issuer trust.IssuerRef, claim string) bool {
+	e, ok := keyEntry(issuer)
+	if !ok {
+		return false
+	}
+	multiValued, known := e.ClaimIsMultiValued(claim)
+	return multiValued && known
 }
 
 // KeyClaim is where AWS reads a condition key of an issuer's tokens from.
@@ -359,7 +373,7 @@ func AWSConditionKeyClaim(issuer trust.IssuerRef, key string) (read KeyClaim, ok
 	if !ok {
 		return KeyClaim{}, false
 	}
-	record, ok := e.AWSConditionKey(key)
+	record, ok := conditionKey(e, key)
 	return KeyClaim{Claim: record.Claim, Fallback: record.FallbackClaim, Table: cmp.Or(record.Claim, record.TableClaim)}, ok
 }
 
@@ -455,8 +469,61 @@ func tenancyOf(e tenancy.Issuer) *ring.Tenancy {
 // not document the key, and the parser then reads a condition on it as not
 // read, which constrains nothing.
 func readsItsOwnClaim(e tenancy.Issuer, claim string) bool {
-	record, documented := e.AWSConditionKey(claim)
+	record, documented := conditionKey(e, claim)
 	return !documented || record.Claim == claim && record.FallbackClaim == ""
+}
+
+// conditionKey is e's record of key, the record e.AWSConditionKey finds:
+// keys compare without ASCII case. The census lower-cases a copy of both
+// keys of every pair of one length to compare them, and TinyGo, which
+// builds the WebAssembly engine, puts each copy on the heap, where a
+// document's lookups then allocated for every condition key of every
+// statement. Here the keys are compared in place.
+func conditionKey(e tenancy.Issuer, key string) (tenancy.ConditionKey, bool) {
+	for _, c := range e.AWSConditionKeys {
+		if EqualFoldASCII(c.Key, key) {
+			return c, true
+		}
+	}
+	return tenancy.ConditionKey{}, false
+}
+
+// mapsConditionKey is e.AWSMapsConditionKey through conditionKey: whether AWS
+// documents key for e's tokens, and whether e records AWS's keys at all.
+func mapsConditionKey(e tenancy.Issuer, key string) (mapped, known bool) {
+	if len(e.AWSConditionKeys) == 0 {
+		return false, false
+	}
+	_, mapped = conditionKey(e, key)
+	return mapped, true
+}
+
+// EqualFoldASCII reports whether a and b are the same bytes once A to Z are
+// lower-cased in each, which is how the census compares keys and how AWS
+// compares context key names: "Context key names are not case-sensitive.
+// For example, including the aws:SourceIP context key is equivalent to
+// testing for AWS:SourceIp."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition.html,
+// read 2026-12-05). A letter outside ASCII is compared as its bytes: AWS
+// documents no folding for one. The bytes are compared in place, for the
+// reason conditionKey gives.
+func EqualFoldASCII(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		if lowerASCII(a[i]) != lowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }
 
 // subjectForm is one form of sub: its leading literal, then the owner's

@@ -11,7 +11,7 @@ sha256 8fe142777a99932d61954c293787e8248fd5f3e0f3b1d0b31b30972739410656
   ──
   Cloud services        unknown  grants 1, 2, 3, 4, 5  5 cloud services can assume this role; who can make them act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 5 · statement[0] "FiveServicesActingForIdentitiesOutsideIAM" · Allow · aws:service:credentials.iot.amazonaws.com · service · unknown
 This role admits credentials.iot.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.

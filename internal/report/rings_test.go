@@ -276,7 +276,7 @@ func TestEveryAnswerCarriesTheRings(t *testing.T) {
 					t.Errorf("%s: grant %d is placed %v, and its sentence %q says no token has its sub", name, g.Number, g.Placement, g.Sentence)
 				}
 			}
-			if a.Bounds == nil || len(a.Bounds.Items) < 3 || a.Bounds.Items[0].Bound != "resource-control-policies" || a.Bounds.Items[1].Bound != "service-control-policies" || a.Bounds.Items[2].Bound != "identity-providers" || a.Bounds.Sentence == "" {
+			if a.Bounds == nil || !inBoundsOrder(a.Bounds.Items) || a.Bounds.Sentence == "" {
 				t.Errorf("%s: bounds %+v", name, a.Bounds)
 			}
 		}
@@ -731,12 +731,43 @@ func TestWhatEachRingSays(t *testing.T) {
 	doc, _ = ringsCase(t, "11-cognito-guests")
 	a := ringsOf(t, Admits(doc))
 	// who gets an identity pool's tokens is set in each pool, the audience
-	// its tokens carry, and never in the issuer they share
-	if len(a.Bounds.Items) != 4 || a.Bounds.Items[3].Bound != "audience-settings" || a.Bounds.Items[3].Issuer != "https://cognito-identity.amazonaws.com" ||
-		a.Bounds.Items[3].Sentence != "The settings of each audience this role accepts from cognito-identity.amazonaws.com, such as whether it admits guests, can narrow who assumes this role, and were not read." ||
-		!strings.HasSuffix(a.Bounds.Sentence, "this account's identity providers and the settings of each audience this role accepts from cognito-identity.amazonaws.com.") {
+	// its tokens carry, and never in the issuer they share; and a pool reads
+	// OIDC and SAML sign-ins through the identity providers of its own
+	// account, which a pool id does not name
+	if len(a.Bounds.Items) != 3 || a.Bounds.Items[1].Bound != "pool-identity-providers" ||
+		a.Bounds.Items[1].Sentence != "Whether the identity providers of each identity pool's account exist, and which audiences they accept, can narrow who assumes this role, and was not read." ||
+		a.Bounds.Items[2].Bound != "audience-settings" || a.Bounds.Items[2].Issuer != "https://cognito-identity.amazonaws.com" ||
+		a.Bounds.Items[2].Sentence != "The settings of each audience this role accepts from cognito-identity.amazonaws.com, such as whether it admits guests, can narrow who assumes this role, and were not read." ||
+		!strings.HasSuffix(a.Bounds.Sentence, "the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.") {
 		t.Errorf("11: bounds %+v", a.Bounds)
 	}
+}
+
+// inBoundsOrder reports whether an AWS answer's bounds open with the
+// organisation's resource control policies and follow the order the rings
+// name them in: the calling accounts' service control policies and each
+// caller's own policies together or not at all, then this account's
+// identity providers, then those of each identity pool's account, then the
+// settings of each issuer's audiences, once for each issuer.
+func inBoundsOrder(items []Bound) bool {
+	order := []string{"resource-control-policies", "service-control-policies", "caller-permissions", "identity-providers", "pool-identity-providers"}
+	at, issuers := 0, map[string]bool{}
+	for i, b := range items {
+		if b.Bound == "audience-settings" {
+			if issuers[b.Issuer] || b.Issuer == "" {
+				return false
+			}
+			issuers[b.Issuer], at = true, len(order)
+			continue
+		}
+		next := slices.Index(order[min(at, len(order)):], b.Bound)
+		if next < 0 || i == 0 && b.Bound != order[0] {
+			return false
+		}
+		at += next + 1
+	}
+	callers := slices.ContainsFunc(items, func(b Bound) bool { return b.Bound == "caller-permissions" })
+	return len(items) > 0 && callers == slices.ContainsFunc(items, func(b Bound) bool { return b.Bound == "service-control-policies" })
 }
 
 // policyOf is a trust policy of the statements given, each a JSON object.
@@ -1953,4 +1984,137 @@ func subjectHoldsAWildcard(terms [][]Claim) bool {
 			return c.Claim == "sub" && c.Constraint.Kind == "exact" && strings.ContainsAny(c.Constraint.Value, "*?")
 		})
 	})
+}
+
+// TestEachBoundIsPrintedWhereItCanApply: a bound is named beside the rings
+// only where it can narrow a grant they place. The organisation's resource
+// control policies apply to every role's assumption. Service control
+// policies apply to the principals of the accounts they are attached to,
+// and so only to AWS principals; so do the callers' own policies, which in
+// another account must also allow the assumption and in any account may
+// refuse it. The account's identity providers are what a grant of a SAML
+// provider, or of an OIDC provider written as a provider of the account,
+// is read through; a grant of Google, Facebook or Login with Amazon,
+// written by its name, needs none of them. An identity pool reads OIDC and
+// SAML sign-ins through the identity providers of its own account, which
+// may be another than the role's, so a pool's grant names those beside the
+// settings of each audience, and not this account's for its name alone: a
+// pool id names no account, and a bundle's account is the role's, not the
+// pool's. A pool written as an OIDC provider's ARN names this account's as
+// well, as any OIDC provider written as the account's does, in a document
+// alone and in a bundle of the account the ARN names. A principal the
+// parser does not model, a
+// CanonicalUser or an ARN of another service than IAM or STS, may be an
+// AWS principal or be read through a provider of the account, and names
+// the bounds of both.
+func TestEachBoundIsPrintedWhereItCanApply(t *testing.T) {
+	const line = "Each of these can narrow the rings and was not read: "
+	role := func(account string) []byte {
+		return policyOf(`{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::` + account + `:role/ci"},"Action":"sts:AssumeRole"}`)
+	}
+	github := func(principal string) []byte {
+		return policyOf(`{"Effect":"Allow","Principal":{"Federated":"` + principal + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`)
+	}
+	const poolStatement = `{"Effect":"Allow","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":"us-east-1:12345678-1234-1234-1234-123456789012"},"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"}}}`
+	pool := policyOf(poolStatement)
+	google := policyOf(`{"Effect":"Allow","Principal":{"Federated":"accounts.google.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"accounts.google.com:aud":"1234567890.apps.googleusercontent.com"}}}`)
+	for _, c := range []struct {
+		name     string
+		doc      []byte
+		account  string // the bundle's, for a role read from one; empty for a document alone
+		ids      []string
+		sentence string
+	}{
+		{"a GitHub provider of the account", github("arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"), "",
+			[]string{"resource-control-policies", "identity-providers"},
+			line + "the organisation's resource control policies and this account's identity providers."},
+		{"an identity pool's signed-in users, read through the identity providers of the pool's account", pool, "",
+			[]string{"resource-control-policies", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"an identity pool, in a bundle whose account is the role's and never shown to be the pool's", pool, "111122223333",
+			[]string{"resource-control-policies", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"an identity pool, its principal spelt in capitals", policyOf(strings.Replace(poolStatement, `"Federated":"cognito-identity.amazonaws.com"`, `"Federated":"Cognito-Identity.AMAZONAWS.com"`, 1)), "",
+			[]string{"resource-control-policies", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"an identity pool written as an OIDC provider of the account", policyOf(strings.Replace(poolStatement, `"Federated":"cognito-identity.amazonaws.com"`, `"Federated":"arn:aws:iam::111122223333:oidc-provider/cognito-identity.amazonaws.com"`, 1)), "",
+			[]string{"resource-control-policies", "identity-providers", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"an identity pool written as an OIDC provider of the account, in a bundle of that account", policyOf(strings.Replace(poolStatement, `"Federated":"cognito-identity.amazonaws.com"`, `"Federated":"arn:aws:iam::111122223333:oidc-provider/cognito-identity.amazonaws.com"`, 1)), "111122223333",
+			[]string{"resource-control-policies", "identity-providers", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"a SAML provider of the account beside an identity pool",
+			policyOf(`{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:saml-provider/VendorSSO"},"Action":"sts:AssumeRoleWithSAML"}`, poolStatement), "",
+			[]string{"resource-control-policies", "identity-providers", "pool-identity-providers", "audience-settings"},
+			line + "the organisation's resource control policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com."},
+		{"Google, by the name AWS builds it in under", google, "",
+			[]string{"resource-control-policies"},
+			"This can narrow the rings and was not read: the organisation's resource control policies."},
+		{"a role of the bundle's own account", role("111122223333"), "111122223333",
+			[]string{"resource-control-policies", "service-control-policies", "caller-permissions"},
+			line + "the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies."},
+		{"a role of another account than the bundle's", role("444455556666"), "111122223333",
+			[]string{"resource-control-policies", "service-control-policies", "caller-permissions"},
+			line + "the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies."},
+		{"a role of another account, in a document alone", role("444455556666"), "",
+			[]string{"resource-control-policies", "service-control-policies", "caller-permissions"},
+			line + "the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies."},
+		{"a CanonicalUser, which the parser does not model",
+			policyOf(`{"Effect":"Allow","Principal":{"CanonicalUser":"79a59df900b949e55d96a1e698fbacedfd6e09d98eacf8f8d5218e7cd47ef2be"},"Action":"sts:AssumeRole"}`), "",
+			[]string{"resource-control-policies", "service-control-policies", "caller-permissions", "identity-providers"},
+			line + "the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies and this account's identity providers."},
+		{"an ARN of another service than IAM or STS, which the parser does not model",
+			policyOf(`{"Effect":"Allow","Principal":{"AWS":"arn:aws:s3:::acme-logs"},"Action":"sts:AssumeRole"}`), "",
+			[]string{"resource-control-policies", "service-control-policies", "caller-permissions", "identity-providers"},
+			line + "the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies and this account's identity providers."},
+	} {
+		answer := Admits(c.doc)
+		if c.account != "" {
+			answer = admitsWith(nil, c.doc, nil, Bundle{Account: c.account}.recognised())
+		}
+		a := ringsOf(t, answer)
+		if a.Bounds == nil {
+			t.Errorf("%s: no bounds", c.name)
+			continue
+		}
+		var ids []string
+		for _, b := range a.Bounds.Items {
+			ids = append(ids, b.Bound)
+		}
+		if !slices.Equal(ids, c.ids) || a.Bounds.Sentence != c.sentence {
+			t.Errorf("%s: bounds %v, %q; want %v, %q", c.name, ids, a.Bounds.Sentence, c.ids, c.sentence)
+		}
+	}
+}
+
+// TestACallerIsHeldToItsOwnPolicies: the bound of each caller's own
+// policies says how they narrow a grant in the role's own account too, not
+// only by a Deny: a role named as a principal by its ARN, as one of the
+// bundle's account is, is also refused by a permissions boundary or session
+// policy that does not allow the assumption, and a grant naming an account,
+// as its root, delegates to that account, whose identity-based policies
+// must allow the caller as well.
+func TestACallerIsHeldToItsOwnPolicies(t *testing.T) {
+	const want = "For AWS principals, each caller's own policies can narrow who assumes this role, and were not read: " +
+		"a Deny in them refuses it in any account, a permissions boundary or session policy that does not allow it refuses a role named as a principal by its ARN, " +
+		"and a caller in another account, or one a grant admits by naming its account, must also be allowed by its own identity-based policies."
+	for _, c := range []struct{ name, principal string }{
+		{"a role of the bundle's own account", "arn:aws:iam::111122223333:role/ci"},
+		{"the bundle's own account, by its root", "arn:aws:iam::111122223333:root"},
+	} {
+		doc := policyOf(`{"Effect":"Allow","Principal":{"AWS":"` + c.principal + `"},"Action":"sts:AssumeRole"}`)
+		a := ringsOf(t, admitsWith(nil, doc, nil, Bundle{Account: "111122223333"}.recognised()))
+		if a.Bounds == nil {
+			t.Errorf("%s: no bounds", c.name)
+			continue
+		}
+		i := slices.IndexFunc(a.Bounds.Items, func(b Bound) bool { return b.Bound == "caller-permissions" })
+		if i < 0 {
+			t.Errorf("%s: no caller-permissions in %+v", c.name, a.Bounds.Items)
+			continue
+		}
+		if got := a.Bounds.Items[i].Sentence; got != want {
+			t.Errorf("%s: caller-permissions says\n %q\nwant\n %q", c.name, got, want)
+		}
+	}
 }

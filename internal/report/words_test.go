@@ -1346,3 +1346,78 @@ func TestASentenceSaysAKeyOfTheRequestAsItsNoteDoes(t *testing.T) {
 		t.Fatalf("%d keys said in a sentence; the test examined too little", said)
 	}
 }
+
+// TestAForAnyValueConditionIsWordedAsOneValueAmongSeveral: AWS gives
+// ForAnyValue:StringEquals and ForAnyValue:StringLike as "At least one
+// condition key value in the request must match one of the values in your
+// policy", and a Cognito token that signed in carries authenticated beside
+// its login provider in amr. In an Allow and in a Deny, the grant's
+// sentence, its row and the way's condition say amr includes the value,
+// never that amr is it; beside a plain operator on amr, which is not read,
+// the claim still includes it. A ForAnyValue condition left unread keeps
+// the words it had: any other base operator, a key not documented as
+// multivalued, and two on one claim.
+func TestAForAnyValueConditionIsWordedAsOneValueAmongSeveral(t *testing.T) {
+	const pool = "us-east-1:12345678-abcd-abcd-abcd-123456789012"
+	policy := func(effect, conditions string) []byte {
+		return []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"` + effect + `","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":"` + pool + `"}` + conditions + `}}]}`)
+	}
+	for _, c := range []struct{ name, conditions, clause, words string }{
+		{"a value", `,"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"}`, "amr includes authenticated", "one of its values: exactly this value"},
+		{"a pattern", `,"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"accounts.*"}`, "amr includes a value that matches accounts.*", "one of its values: any value beginning accounts."},
+		{"two values", `,"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":["authenticated","graph.facebook.com"]}`, "amr includes one of authenticated, graph.facebook.com", "one of its values: any of these 2 alternatives"},
+		{"beside a plain operator", `,"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"},"StringLike":{"cognito-identity.amazonaws.com:amr":"graph.facebook.com"}`, "amr includes authenticated", "one of its values: exactly this value"},
+	} {
+		for _, effect := range []string{"Allow", "Deny"} {
+			if c.name == "beside a plain operator" && effect == "Deny" {
+				continue // not applied: the plain operator is not read
+			}
+			a := answerFor(t, policy(effect, c.conditions))
+			if len(a.Grants) != 1 || len(a.Grants[0].Terms) != 1 {
+				t.Fatalf("%s, %s: %+v", c.name, effect, a.Grants)
+			}
+			g := a.Grants[0]
+			if !strings.Contains(g.Sentence, "whose "+c.clause+" and whose aud is "+pool) {
+				t.Errorf("%s, %s: the sentence is %q; want amr worded as %q", c.name, effect, g.Sentence, c.clause)
+			}
+			for _, row := range g.Terms[0] {
+				if row.Claim != "amr" {
+					continue
+				}
+				if row.Words != c.words {
+					t.Errorf("%s, %s: the amr row reads %q; want %q", c.name, effect, row.Words, c.words)
+				}
+				if words(row.Words) > rowBudget {
+					t.Errorf("%s, %s: the amr row is %d words, over %d", c.name, effect, words(row.Words), rowBudget)
+				}
+			}
+			if effect == "Deny" {
+				continue
+			}
+			if len(g.Populations) != 1 || g.Populations[0].Way == nil {
+				t.Fatalf("%s: populations %+v", c.name, g.Populations)
+			}
+			if how := g.Populations[0].Way.How.Sentence; !strings.Contains(how, "on condition that "+c.clause+" and aud is") {
+				t.Errorf("%s: the way says %q; want amr worded as %q", c.name, how, c.clause)
+			}
+		}
+	}
+	for _, c := range []struct{ name, conditions, note string }{
+		{"a negated operator", `,"ForAnyValue:StringNotEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`, "ForAnyValue:StringNotEquals on amr compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"a key not documented as multivalued", `,"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:sub":"us-east-1:guest"}`, "ForAnyValue:StringEquals on sub compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"two on one claim", `,"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"},"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"graph.facebook.com"}`, `ForAnyValue:StringEquals on amr is one of several ForAnyValue conditions on the multivalued condition key "cognito-identity.amazonaws.com:amr", each of which a different value of the request may meet, which this parser does not model, so the claim is not constrained`},
+	} {
+		g := answerFor(t, policy("Allow", c.conditions)).Grants[0]
+		if strings.Contains(g.Sentence, "includes") || !strings.Contains(g.Sentence, " was not evaluated") {
+			t.Errorf("%s: the sentence is %q; want the claim not evaluated", c.name, g.Sentence)
+		}
+		if !slices.ContainsFunc(g.Notes, func(n Note) bool { return n.Message == c.note }) {
+			t.Errorf("%s: no note says %q: %+v", c.name, c.note, g.Notes)
+		}
+		for _, row := range slices.Concat(g.Terms...) {
+			if strings.HasPrefix(row.Words, "one of its values") {
+				t.Errorf("%s: the %s row reads %q", c.name, row.Claim, row.Words)
+			}
+		}
+	}
+}

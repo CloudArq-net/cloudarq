@@ -11,7 +11,7 @@ People VendorSSO signs in can assume this role.
   ──
   SAML sign-ins         unknown  grant 1  People VendorSSO signs in can assume this role; who they are is set in VendorSSO.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "VendorSSO" · Allow · arn:aws:iam::123456789012:saml-provider/VendorSSO · saml · unknown
 Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/VendorSSO" is not modelled by this parser, so which identities it admits is not known.

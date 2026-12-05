@@ -9,7 +9,7 @@ Anyone could sign in as this workload identity through these credentials.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+This can narrow the rings and was not read: Conditional Access policies for workload identities.
 
 grant 1 of 1 · credential[0] "gitlab-web-any-branch-by-project-id" · Allow · https://gitlab.com · anyone · unknown
 This workload identity admits any token from gitlab.com whose aud is api://AzureADTokenExchange, whose project_id is 57382910 and whose sub matches project_path:acme/web:ref_type:branch:ref:*.

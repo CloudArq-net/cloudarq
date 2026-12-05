@@ -13,7 +13,7 @@ Who can sign in as this application through federated identity credentials is no
   Your pipelines        exact      No grant is confined to owners declared as yours.
   Your people           exact      No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+This can narrow the rings and was not read: Conditional Access policies for workload identities.
 
 "deployer"  "/subscriptions/51000000-0000-4000-8000-0000000000b1/resourcegroups/ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/deployer"
 

@@ -10,7 +10,7 @@ Nothing outside your company can assume this role.
   Your people           exact    No grant trusts a SAML provider declared as yours.
 
 Grant 1 admits nobody, so it is in no ring.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] "StarForTheRepositoryUnderStringEquals" · Allow · https://token.actions.githubusercontent.com · nobody
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub is repo:octo-org/*. No token GitHub mints has such a sub: a * or a ? sits in a repository's place, and a repository's name holds only ASCII letters, digits, dots, hyphens and the _ character.

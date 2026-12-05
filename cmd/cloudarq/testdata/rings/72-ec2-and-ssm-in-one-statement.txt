@@ -11,7 +11,7 @@ sha256 5bb8a10194c61573cadae730905941a9158663483d5560b7716b8f9a2ccbc03e
   ──
   Cloud services        unknown  grants 1, 2  2 cloud services can assume this role; who can make them act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 2 · statement[0] "InstancesAndHybridMachines" · Allow · aws:service:ec2.amazonaws.com · service · unknown
 This role admits ec2.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.

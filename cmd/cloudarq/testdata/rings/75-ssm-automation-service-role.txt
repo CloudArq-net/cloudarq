@@ -11,7 +11,7 @@ ssm.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  ssm.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:ssm.amazonaws.com · service · unknown
 Who this statement admits is not known: the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; operator ArnLike on aws:sourcearn is not modelled by this parser, so the claim is not constrained; the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.

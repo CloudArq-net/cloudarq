@@ -71,7 +71,9 @@ func TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown(t *testing.T) {
 			if got := managedIn(t, role.Managed); got == nil || *got != want {
 				t.Errorf("owners %+q, %s: managed %+v, want %+v", owners, role.Name, got, want)
 			}
-			if !bytes.Equal(role.Answer, admitsWith(nil, []byte(awsOwnRoles[i].document), []byte(owners), bundleRead.recognised())) {
+			// the trust policy's answer, but that the resource control
+			// policies do not apply to a service-linked role
+			if !bytes.Equal(role.Answer, rcpsLifted(admitsWith(nil, []byte(awsOwnRoles[i].document), []byte(owners), bundleRead.recognised()), rcpsServiceLinked)) {
 				t.Errorf("owners %+q, %s: the answer is not its trust policy's", owners, role.Name)
 			}
 		}
@@ -205,7 +207,9 @@ type explanations struct{ explained, notOnAWSsPath, onAWSsPathNotExplained int }
 
 // check holds one policy at one path to the property: whatever the owners,
 // the role's answer is the bytes its trust policy gives with the account
-// the bundle was read from recognised, wherever the role is listed, and
+// the bundle was read from recognised, wherever the role is listed, but
+// that a role explained says the resource control policies do not apply
+// to it, as they do not to a service-linked role (rcpsLifted); and
 // what is said of the role is the same with any owners as with none. A role
 // explained is on AWS's path for the service it is explained as made for,
 // exactly: a path that only resembles AWS's is anybody's.
@@ -222,7 +226,11 @@ func (n *explanations) check(t interface {
 			t.Fatalf("at %+q: %v, %+v", path, err, f)
 		}
 		role := f.Roles[0]
-		if want := admitsWith(nil, policy, []byte(declared), bundleRead.recognised()); !bytes.Equal(roleUnkeyed(t, role.Answer), want) {
+		want := admitsWith(nil, policy, []byte(declared), bundleRead.recognised())
+		if string(role.Managed) != "null" {
+			want = rcpsLifted(want, rcpsServiceLinked)
+		}
+		if !bytes.Equal(roleUnkeyed(t, role.Answer), want) {
 			t.Fatalf("at %+q with owners %+q, the answer moved:\n got %s\nwant %s\npolicy %s", path, declared, role.Answer, want, policy)
 		}
 		if role.Managed == nil {
@@ -274,8 +282,9 @@ func nearAWSsPath(service string) []string {
 // the policy names and for one it does not, the role's answer is the one
 // its trust policy gives with the bundle's account recognised, byte for
 // byte but for the keys every finding of the role carries, which name the
-// role and so its path, with no owner, with owners and with owners past
-// their bounds; and
+// role and so its path, and for the resource control policies a role
+// explained says do not apply to it, with no owner, with owners and with
+// owners past their bounds; and
 // only a role on AWS's own path is explained. A count of zero explained
 // roles, or of none on AWS's path left unexplained, fails: the property
 // would then have examined only one side of the rule.

@@ -1,0 +1,48 @@
+read as an aws trust policy · version 2012-10-17 · 749 bytes · 31 lines · 2 statements
+sha256 c34be63bd5b94a49124e89a330e0867b98a497f46c19298e9bd61bbb8b71b413
+
+Not ruled out: anyone.
+
+  Anyone                unknown  grant 1  Anyone could assume this role: cognito-identity.amazonaws.com gives tokens to guests and to whoever signs in.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Grant 2 refuses, so it is in no ring; the rings do not subtract it.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
+
+grant 1 of 2 · statement[0] "IdentityPool" · Allow · https://cognito-identity.amazonaws.com · anyone · unknown
+This role admits every identity cognito-identity.amazonaws.com issues a token to, whoever holds it: the only claim named is aud, and an audience is not a boundary.
+Exact means the set is known exactly, not that it is small: no construct went unevaluated.
+
+CLAIM            ADMITS                                            IN WORDS · AS WRITTEN
+aud              "us-east-1:12345678-abcd-abcd-abcd-123456789012"  exactly this audience · line 13 StringEquals
+sub              any                                               any subject · no condition names it
+any other claim  any                                               unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://cognito-identity.amazonaws.com",
+    "aud": "us-east-1:12345678-abcd-abcd-abcd-123456789012"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
+
+statement[0] "IdentityPool" · offset 50 · 356 bytes · lines 4-16 · issuer at line 8 Principal.Federated · sha256 8ea741a8dc5d814f72fd5ba367c1fd445526727cf79e1814ed34ddc080b12a13
+
+grant 2 of 2 · statement[1] "NoGuests" · Deny · https://cognito-identity.amazonaws.com · refused
+This role refuses any token from cognito-identity.amazonaws.com whose amr includes unauthenticated.
+A Deny subtracts from what the Allow statements admit; it admits nobody by itself.
+
+CLAIM            ADMITS             IN WORDS · AS WRITTEN
+amr              "unauthenticated"  one of its values: exactly this value · line 26 ForAnyValue:StringLike
+any other claim  any                unconstrained · no condition names it
+
+a token this grant refuses
+  {
+    "iss": "https://cognito-identity.amazonaws.com",
+    "amr": ["unauthenticated"]
+  }
+The decoded payload. A claim not shown is unconstrained by this grant: a token carrying these claims is refused whatever else it carries.
+
+statement[1] "NoGuests" · offset 412 · 330 bytes · lines 17-29 · issuer at line 21 Principal.Federated · sha256 cf5aa88834e2b35a60e7e0157f3cd30013c24a8c0ba0df59ef478abb81f7d2e9

@@ -789,3 +789,181 @@ func TestPairsIsWhatAMeetMeetsOneByOne(t *testing.T) {
 		}
 	}
 }
+
+// A Facebook user's amr holds authenticated and graph.facebook.com, so a
+// set asking one of amr's values to be authenticated and one asking one to
+// be like graph.facebook.com both admit that user, though no one value is
+// in both. Their meet, and the meet of either with any set that is neither
+// empty nor every string and is not another set of one of the claim's
+// values holding its values or held by them, is Unknown, the same either
+// way round, and Meet decides it whole. With every string, Unknown among
+// them, the meet is the set, still of one of the claim's values; with
+// nothing it is nothing.
+func TestOneOfAClaimsValuesMeetsNoSetAsItsOneValue(t *testing.T) {
+	authenticated := OneOfItsValues(Exact("authenticated"))
+	facebook := OneOfItsValues(Glob("graph.facebook.*"))
+	if got := Reason(authenticated.Meet(facebook)); got != `the claim may hold several values, and a token may meet "authenticated" with one of them and like:"graph.facebook.*" with another, so which tokens meet both is not known` {
+		t.Errorf("the reason the meet is not known is %q", got)
+	}
+	for _, other := range []StringSet{facebook, Exact("graph.facebook.com"), Exact("authenticated").Join(Glob("graph.*"))} {
+		m, n := authenticated.Meet(other), other.Meet(authenticated)
+		if !IsUnknown(m) || m.String() != n.String() || Pairs(authenticated, other) != 0 || Pairs(other, authenticated) != 0 {
+			t.Errorf("one of amr's values authenticated met with %s is %s, and the other way round %s", other, m, n)
+		}
+	}
+	for _, top := range []StringSet{Any(), Unknown("not read")} {
+		if m := authenticated.Meet(top); m.String() != `"authenticated"` || !IsUnknown(m.Meet(Exact("authenticated"))) {
+			t.Errorf("one of amr's values authenticated met with %s is %s", top, m)
+		}
+	}
+	if m := authenticated.Meet(None()); !m.IsEmpty() {
+		t.Errorf("one of amr's values authenticated met with nothing is %s", m)
+	}
+}
+
+// A token holding the claim with one value is in the set exactly when its
+// values hold that value, undecided where theirs is. The set is neither
+// empty nor every string, and reads as its values in its rendering and its
+// shape. A set already of one of a claim's values, and values that are
+// empty or every string, are returned as they are.
+func TestOneOfAClaimsValuesReadsATokenOfOneValue(t *testing.T) {
+	s := OneOfItsValues(Glob("a*"))
+	assertMembers(t, "one of the values like a*", s, []string{"a", "ab"})
+	if s.IsEmpty() || s.IsTop() || IsUnknown(s) || s.String() != `like:"a*"` {
+		t.Errorf("one of the values like a* is %s, empty %v, every string %v", s, s.IsEmpty(), s.IsTop())
+	}
+	if shape := ShapeOf(s); shape.Kind != ShapeGlob || shape.Text != "a*" {
+		t.Errorf("one of the values like a* reads as %+v", shape)
+	}
+	folded := OneOfItsValues(IgnoringCase("set"))
+	for v, want := range map[string]Membership{"SET": Inside, "Sſ": Undecided, "other": Outside} {
+		if got := Decide(folded, v); got != want {
+			t.Errorf("Decide(one of the values anycase set, %q) = %s, want %s", v, membership(got), membership(want))
+		}
+	}
+	if j := OneOfItsValues(s).Join(OneOfItsValues(Exact("b"))); j.String() != `("b" | like:"a*")` {
+		t.Errorf("one of the values of one of the values like a*, joined with one of the values b, is %s", j)
+	}
+	for _, whole := range []StringSet{None(), Any(), Unknown("not read")} {
+		if got := OneOfItsValues(whole); got.String() != whole.String() || got.Meet(Exact("a")).String() != whole.Meet(Exact("a")).String() {
+			t.Errorf("one of the values of %s is %s", whole, got)
+		}
+	}
+}
+
+// Two sets of one of a claim's values join as one of its values among
+// either's: a token one of whose values the one or the other holds. One
+// and a set of the claim's one value join in Unknown, the same either way
+// round. Nothing, every string and Unknown join with it as with any set.
+func TestOneOfAClaimsValuesJoins(t *testing.T) {
+	a, b := OneOfItsValues(Exact("a")), OneOfItsValues(Glob("b*"))
+	if j := a.Join(b); j.String() != `("a" | like:"b*")` || !IsUnknown(j.Meet(Exact("a"))) {
+		t.Errorf("one of the values a joined with one of the values like b* is %s", j)
+	}
+	mixed, back := a.Join(Exact("b")), Exact("b").Join(a)
+	if !IsUnknown(mixed) || mixed.String() != back.String() || !strings.Contains(Reason(mixed), `of "a" and "b" one asks only that one of them be among it`) {
+		t.Errorf("one of the values a joined with the value b is %s, and the other way round %s", mixed, back)
+	}
+	if j := a.Join(None()); j.String() != `"a"` || !IsUnknown(j.Meet(Exact("a"))) {
+		t.Errorf("one of the values a joined with nothing is %s", j)
+	}
+	if j := a.Join(Any()); !j.IsTop() || IsUnknown(j) {
+		t.Errorf("one of the values a joined with every string is %s", j)
+	}
+	if j := a.Join(Unknown("not read")); !IsUnknown(j) {
+		t.Errorf("one of the values a joined with Unknown is %s", j)
+	}
+}
+
+// A set of one of a claim's values, and a set beside one, is within the
+// other where one of the two is empty or every string, and where both are
+// of one of the claim's values and Within proves the first's values among
+// the second's, as their meet says: the meet is Unknown anywhere else.
+func TestWithinReadsASetOfOneOfAClaimsValuesAsItsMeet(t *testing.T) {
+	a, ab := OneOfItsValues(Exact("a")), OneOfItsValues(Exact("a").Join(Exact("b")))
+	for _, c := range []struct {
+		s, o StringSet
+		want bool
+	}{
+		{a, a, true},
+		{a, ab, true},
+		{a, Exact("a"), false},
+		{Exact("a"), a, false},
+		{a, Any(), true},
+		{a, Unknown("not read"), true},
+		{Any(), a, false},
+		{None(), a, true},
+		{a, None(), false},
+	} {
+		if got := Within(c.s, c.o); got != c.want || got != (c.s.Meet(c.o).String() == c.s.String()) {
+			t.Errorf("Within(%s, %s) = %v, want %v", c.s, c.o, got, c.want)
+		}
+	}
+}
+
+// oneOfPairs are pairs of values of two sets of one of a claim's values,
+// whether Within proves the first's among the second's, and the meet of
+// the two sets as it renders, "" where it is Unknown: equal values, values
+// among others, a value among a pattern holding it, a pattern with itself
+// and values among a pattern and values are within, and meet as the
+// first; values holding others are not, and meet as the second; a value
+// beside another, values sharing one, a narrower pattern and a pattern
+// beside another, which Within proves neither way of their values, are
+// not, and meet in Unknown.
+var oneOfPairs = []struct {
+	name   string
+	s, o   StringSet
+	within bool
+	meet   string
+}{
+	{"a value and itself", Exact("authenticated"), Exact("authenticated"), true, `"authenticated"`},
+	{"a value and values holding it", Exact("a"), Exact("a").Join(Exact("b")), true, `"a"`},
+	{"a value and a pattern holding it", Exact("authenticated"), Glob("auth*"), true, `"authenticated"`},
+	{"a pattern and itself", Glob("auth*"), Glob("auth*"), true, `like:"auth*"`},
+	{"values and a pattern and values holding them", Exact("a").Join(Exact("bx")), Glob("b*").Join(Exact("a")), true, `("a" | "bx")`},
+	{"values and one of them", Exact("a").Join(Exact("b")), Exact("a"), false, `"a"`},
+	{"a value and another", Exact("a"), Exact("b"), false, ""},
+	{"values sharing one", Exact("a").Join(Exact("b")), Exact("b").Join(Exact("c")), false, ""},
+	{"a pattern and a broader one", Glob("ab*"), Glob("a*"), false, ""},
+	{"a pattern and itself beside another", Glob("a*"), Glob("a*").Join(Glob("b*")), false, ""},
+}
+
+// Every token one of whose values is among A has one among D exactly when
+// every value of A is one of D: a token whose one value is in A and not in
+// D is in the first set and not in the second. So a set of one of a
+// claim's values is within another exactly where Within proves it of
+// their values, as the meet says.
+func TestOneOfAClaimsValuesIsWithinAnotherWhereItsValuesAre(t *testing.T) {
+	for _, c := range oneOfPairs {
+		s, o := OneOfItsValues(c.s), OneOfItsValues(c.o)
+		if Within(c.s, c.o) != c.within {
+			t.Fatalf("%s: Within(%s, %s) is not %t", c.name, c.s, c.o, c.within)
+		}
+		if got := Within(s, o); got != c.within || got != (s.Meet(o).String() == s.String()) {
+			t.Errorf("%s: Within of one of the values %s and one of the values %s is %t, want %t", c.name, c.s, c.o, got, c.within)
+		}
+	}
+}
+
+// Where Within proves the values of one set of one of a claim's values
+// among another's, every token in that set is in the other, so their meet
+// is that set, exactly, either way round: still of one of the claim's
+// values, and two Terms holding them meet with no caveat. Anywhere
+// else the meet stays Unknown, with a caveat, and is never nothing: a
+// token may hold one value among each set's, as a Facebook user's amr
+// holds authenticated and graph.facebook.com.
+func TestOneOfAClaimsValuesMeetsAnotherHoldingItsValuesAsItself(t *testing.T) {
+	for _, c := range oneOfPairs {
+		s, o := OneOfItsValues(c.s), OneOfItsValues(c.o)
+		m, n := s.Meet(o), o.Meet(s)
+		terms := NewAdmittedSet(Term{"amr": s}).Meet(NewAdmittedSet(Term{"amr": o}))
+		switch {
+		case m.String() != n.String() || m.IsEmpty() || Pairs(s, o) != 0:
+			t.Errorf("%s: one of the values %s met with one of the values %s is %s, and the other way round %s", c.name, c.s, c.o, m, n)
+		case c.meet != "" && (m.String() != c.meet || IsUnknown(m) || !IsUnknown(m.Meet(Exact("other"))) || !terms.Exact()):
+			t.Errorf("%s: one of the values %s met with one of the values %s is %s, the Terms %s with caveats %v; want one of the values %s, exactly", c.name, c.s, c.o, m, terms, terms.Caveats(), c.meet)
+		case c.meet == "" && (!IsUnknown(m) || terms.Exact()):
+			t.Errorf("%s: one of the values %s met with one of the values %s is %s, the Terms %s with caveats %v; want Unknown", c.name, c.s, c.o, m, terms, terms.Caveats())
+		}
+	}
+}

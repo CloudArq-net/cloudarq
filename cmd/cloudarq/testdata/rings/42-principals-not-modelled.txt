@@ -9,7 +9,7 @@ Not ruled out: anyone.
   Your pipelines        exact                    No grant is confined to owners declared as yours.
   Your people           exact                    No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies and this account's identity providers.
 
 grant 1 of 3 · statement[2] "RoleAsFederatedProvider" · Allow · anyone · unknown
 Who this statement admits is not known: the Federated principal "arn:aws:iam::123456789012:role/Deploy" is neither an OIDC nor a SAML provider, so its issuer is not known.

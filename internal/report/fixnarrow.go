@@ -119,7 +119,7 @@ const narrowOperator = "StringEquals"
 // of the answer, a population named twice, or a policy not read, where no
 // population is there to name, is refused whole, with no answer.
 func AnswerNarrowing(policy, owners []byte, narrowings []Narrowing) (Answer, error) {
-	a, p := answerPlaced(policy, owners, nil)
+	a, p := answerPlaced(policy, owners, nil, "")
 	if len(narrowings) == 0 {
 		return a, nil
 	}

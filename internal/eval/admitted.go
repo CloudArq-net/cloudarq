@@ -1,8 +1,10 @@
 package eval
 
 import (
+	"cmp"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -114,20 +116,22 @@ func normalise(terms []Term, caveats []Caveat, op string) AdmittedSet {
 		}
 		live = append(live, term)
 	}
-	seen := make(map[string]struct{}, len(live))
+	seen := make(map[[2]string]struct{}, len(live))
 	kept := make([]renderedTerm, 0, len(live))
 	for _, term := range live {
-		text := renderTerm(term)
-		if _, dup := seen[text]; dup {
+		r := renderedTerm{term, renderTerm(term), oneOfClaims(term)}
+		if _, dup := seen[[2]string{r.text, r.oneOf}]; dup {
 			continue
 		}
-		seen[text] = struct{}{}
-		kept = append(kept, renderedTerm{term, text})
+		seen[[2]string{r.text, r.oneOf}] = struct{}{}
+		kept = append(kept, r)
 		if len(kept) > termCap {
 			return AdmittedSet{terms: []Term{{}}, caveats: normaliseCaveats(append(caveats, overflow(op)))}
 		}
 	}
-	Sort(kept, func(x, y renderedTerm) int { return strings.Compare(x.text, y.text) })
+	Sort(kept, func(x, y renderedTerm) int {
+		return cmp.Or(strings.Compare(x.text, y.text), strings.Compare(x.oneOf, y.oneOf))
+	})
 	out := make([]Term, len(kept))
 	for i, r := range kept {
 		out[i] = r.term
@@ -136,10 +140,27 @@ func normalise(terms []Term, caveats []Caveat, op string) AdmittedSet {
 }
 
 // renderedTerm pairs a Term with its rendering, so that sorting a term list
-// renders each Term once.
+// renders each Term once, and with its claims whose sets are of one of the
+// claim's values, which render as those values: a Term holding one is a
+// different Term from one holding its values, and neither is dropped as
+// the other.
 type renderedTerm struct {
-	term Term
-	text string
+	term  Term
+	text  string
+	oneOf string
+}
+
+// oneOfClaims is the claims of t whose sets are of one of the claim's
+// values, each quoted, in order; "" when there are none.
+func oneOfClaims(t Term) string {
+	var claims []string
+	for k, s := range t {
+		if _, ok := s.(oneOf); ok {
+			claims = append(claims, strconv.QuoteToASCII(string(k)))
+		}
+	}
+	SortOrdered(claims)
+	return strings.Join(claims, "")
 }
 
 // normaliseTerm copies a Term into canonical form. A claim admitting

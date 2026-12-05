@@ -407,6 +407,17 @@ var corpus = []corpusCase{
 	{"84-owner-name-beside-an-owner-id-not-read", []expectation{
 		at("AcmeBesideAnOwnerIDNotRead", githubIssuer, Outsider, StateUnknown, Pinned, githubName("acme")),
 	}},
+	// A Deny on amr read through ForAnyValue refuses the guests; the
+	// signed-in identities are whoever the pool's providers let in.
+	{"85-identity-pool-guests-denied", []expectation{
+		at("IdentityPool", cognitoIssuer, Anyone, StateUnknown, TokensWithoutAccount),
+		refused("NoGuests", cognitoIssuer),
+	}},
+	// Two ForAnyValue conditions on one amr are not read as one value
+	// meeting both.
+	{"86-two-any-value-conditions-on-amr", []expectation{
+		at("SignedInThroughFacebook", cognitoIssuer, Anyone, StateUnknown, TokensWithoutAccount),
+	}},
 }
 
 // readOn is the date a rationale says a quoted sentence was read.

@@ -9,7 +9,7 @@ Nothing outside your company can assume this role.
   Your AWS accounts     exact  grant 1  aws:464622532012, declared as yours, which Datadog publishes as its own, can assume this role.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 owners declared  aws:464622532012
 
 grant 1 of 1 · statement[0] · Allow · aws:sts · yours · exact

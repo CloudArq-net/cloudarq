@@ -337,7 +337,7 @@ func doorWitness(g trust.Grant, terms [][]Claim) string {
 		token := maps.Clone(values)
 		token["iss"] = string(g.Issuer)
 		if g.Admits.Admits(token) {
-			return payload(g.Issuer, values)
+			return payload(g.Issuer, values, nil)
 		}
 	}
 	return ""

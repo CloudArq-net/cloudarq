@@ -412,3 +412,38 @@ func TestTermsIsADefensiveCopy(t *testing.T) {
 		t.Errorf("Terms() = %v, want the original single term", got)
 	}
 }
+
+// TestATermOfOneOfAClaimsValuesIsNotATermOfItsValues: the two render alike,
+// and a set holding both keeps both, the one of the claim's one value
+// first, whichever came first: the one admits a token one of whose values
+// is a, the other a token whose one value is. Two of one of the claim's
+// values are one Term.
+func TestATermOfOneOfAClaimsValuesIsNotATermOfItsValues(t *testing.T) {
+	several := Term{"amr": OneOfItsValues(Exact("a")), "aud": Exact("pool")}
+	one := Term{"amr": Exact("a"), "aud": Exact("pool")}
+	for _, s := range []AdmittedSet{NewAdmittedSet(several, one), NewAdmittedSet(one, several)} {
+		terms := s.Terms()
+		if s.String() != `{amr="a", aud="pool"} | {amr="a", aud="pool"}` || len(terms) != 2 ||
+			IsUnknown(terms[0]["amr"].Meet(Exact("a"))) || !IsUnknown(terms[1]["amr"].Meet(Exact("a"))) {
+			t.Errorf("a Term of one of amr's values beside a Term of its value is %s", s)
+		}
+	}
+	if s := NewAdmittedSet(several, several); len(s.Terms()) != 1 {
+		t.Errorf("a Term of one of amr's values twice is %s", s)
+	}
+}
+
+// TestSetsOfOneOfAClaimsValuesMeetAsAnUpperBound: a Facebook user's amr
+// holds authenticated and graph.facebook.com, so the two sets of one pool
+// asking one of amr's values to be authenticated and one to be like
+// graph.facebook.* meet in a set that is not empty, whose amr is Unknown,
+// with a caveat on amr saying why.
+func TestSetsOfOneOfAClaimsValuesMeetAsAnUpperBound(t *testing.T) {
+	authenticated := NewAdmittedSet(Term{"amr": OneOfItsValues(Exact("authenticated")), "aud": Exact("pool")})
+	facebook := NewAdmittedSet(Term{"amr": OneOfItsValues(Glob("graph.facebook.*")), "aud": Exact("pool")})
+	m := authenticated.Meet(facebook)
+	caveats := m.Caveats()
+	if m.IsEmpty() || m.Exact() || len(caveats) != 1 || caveats[0].Claim != "amr" || caveats[0].Source != "Meet" || !IsUnknown(m.Terms()[0]["amr"]) || RestsOnFolding(caveats[0]) {
+		t.Errorf("one of amr's values authenticated met with one like graph.facebook.com is %s, caveats %v", m, caveats)
+	}
+}

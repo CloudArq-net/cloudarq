@@ -13,7 +13,9 @@ assume it.
   or a delegated administrator. The engine does not read who yet."* The terminal prints both under
   the role's name.
 - Each answer is the one `AdmitsFor` gives the trust policy alone: the headline *"<service> can
-  assume this role."*, one grant on the line of cloud services, placed `service`, **unknown**.
+  assume this role."*, one grant on the line of cloud services, placed `service`, **unknown**. But
+  for one thing: the answer says `"rcpsDoNotApply": "service-linked-role"` and names no bounds,
+  where the policy read alone names the organisation's resource control policies.
 
 **Why AWS's.** The path is AWS's to give. IAM refuses `CreateRole` at it to anyone else, and an
 account cannot change such a role's trust:
@@ -62,6 +64,17 @@ and words naming only the account's own people would describe that outsider as o
 permissions are in identity policies the engine does not read, so the grant stays where every
 service's grant is: who can make the service act is not read. Placing it as exact would narrow the
 answer without reading anything.
+
+**Why no bounds.** The one bound the policy read alone names is the organisation's resource control
+policies, and they do not reach a service-linked role:
+
+> "RCPs also do not impact AWS services' ability to assume a service-linked role; that is, the
+> service-linked role's trust policy is also not impacted by RCPs." —
+> https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html · read 2026-12-05
+
+The rule that says a role is AWS's says it only where the role's trust admits its service and
+nobody else, so that is all it is said of. A trust policy read alone does not say what made its
+role, and keeps the bound.
 
 **Where the trust policies come from.** Each is the text AWS writes for that role; a test
 account's three, listed on 2026-10-03, are equal to them byte for byte, at the same paths. The

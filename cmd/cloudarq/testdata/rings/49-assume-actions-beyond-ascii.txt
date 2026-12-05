@@ -13,7 +13,7 @@ Not ruled out: anyone; SAML and cloud services can assume it.
   Cloud services    unknown  grant 4         ec2.amazonaws.com can assume this role; who can make it act is not read.
 
 Grants 6 and 7 admit nobody, so they are in no ring.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, this account's identity providers and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
 
 grant 1 of 9 · statement[1] "AnyoneThroughALongS" · Allow · anyone · unknown
 Who this statement admits is not known: the action "sts:A\u017f\u017fumeRoleWithWebIdentity" holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so whether it names sts:AssumeRoleWithWebIdentity is not known; the statement applies to every principal, and which identity providers' tokens it covers through sts:AssumeRoleWithWebIdentity is not known.

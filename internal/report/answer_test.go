@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,11 +81,26 @@ func explanationFor(t *testing.T, policy, token []byte) Explanation {
 }
 
 // claimsOf reads a witness payload back into the token the engine compares.
+// A claim the witness carries as a list holds one value, which is what AWS
+// compares there.
 func claimsOf(t *testing.T, payload string) map[trust.ClaimKey]string {
 	t.Helper()
-	var claims map[trust.ClaimKey]string
-	if err := json.Unmarshal([]byte(payload), &claims); err != nil {
-		t.Fatalf("the witness %q is not a JSON object of strings: %v", payload, err)
+	var raw map[trust.ClaimKey]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+		t.Fatalf("the witness %q is not a JSON object: %v", payload, err)
+	}
+	claims := map[trust.ClaimKey]string{}
+	for k, v := range raw {
+		var value string
+		var list []string
+		switch {
+		case json.Unmarshal(v, &value) == nil:
+		case json.Unmarshal(v, &list) == nil && len(list) == 1:
+			value = list[0]
+		default:
+			t.Fatalf("the witness %q carries %s as %s, neither a string nor a list of one", payload, k, v)
+		}
+		claims[k] = value
 	}
 	return claims
 }
@@ -1245,4 +1263,76 @@ func TestAPartNameEscapesWhatItWouldHide(t *testing.T) {
 			t.Errorf("partName(%+q) = %s, want %s", name, got, want)
 		}
 	}
+}
+
+// beyondABound walks a refusal's wrapping itself, and finds a bound wherever
+// errors.As finds one.
+func TestBeyondABoundFindsWhatErrorsAsFinds(t *testing.T) {
+	bound := bounded{errors.New("the document is nested deeper than the engine reads")}
+	other := errors.New("the document is not JSON")
+	for name, err := range map[string]error{
+		"no refusal":                    nil,
+		"another refusal":               other,
+		"a bound":                       bound,
+		"a bound wrapped":               fmt.Errorf("read the token's claims: %w", bound),
+		"a bound wrapped twice":         fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", bound)),
+		"a bound joined after another":  errors.Join(other, bound),
+		"two refusals joined, no bound": errors.Join(other, errors.New("the token is not JSON")),
+		"a bound beside another":        fmt.Errorf("%w; %w", other, bound),
+		"another wrapped":               fmt.Errorf("read the token's claims: %w", other),
+	} {
+		var b bounded
+		if got, want := beyondABound(err), errors.As(err, &b); got != want {
+			t.Errorf("%s: beyond a bound %v, errors.As finds one %v", name, got, want)
+		}
+	}
+}
+
+// compacted writes what json.Compact writes for every value the token's
+// decoder reads: the values listed, and those the decoder accepts among
+// strings drawn at random from JSON's own bytes, a letter outside ASCII and
+// a byte that is not UTF-8.
+func TestCompactedIsJSONCompact(t *testing.T) {
+	values := []string{
+		`[1, 2]`,
+		"[\n\t\"a\" ,\r\n 1e5 , -0.5E-3 ]",
+		`{ "a" : "b c", "a": { } }`,
+		`"a \" b"`,
+		`"a \\"`,
+		`["a\\", " b ", "\\\" c"]`,
+		`"\u00e9 \/ \u2028"`,
+		"\"\xff\xfe \"",
+		`"<&>"`,
+		` true `,
+		`null`,
+		`[ ]`,
+	}
+	alphabet := []byte(" \t\n\r{}[]:,\"\\ab01.eE+-truefalsnul/<&\xc3\xa9\xff")
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 300000 {
+		b := make([]byte, 1+r.IntN(14))
+		for i := range b {
+			b[i] = alphabet[r.IntN(len(alphabet))]
+		}
+		values = append(values, string(b))
+	}
+	read := 0
+	for _, v := range values {
+		var raw json.RawMessage
+		if json.NewDecoder(strings.NewReader(v)).Decode(&raw) != nil {
+			continue
+		}
+		read++
+		var want bytes.Buffer
+		if err := json.Compact(&want, raw); err != nil {
+			t.Fatalf("json.Compact refuses %q, which the decoder read: %v", raw, err)
+		}
+		if got := compacted(raw); got != want.String() {
+			t.Errorf("compacted(%q) = %q, json.Compact writes %q", raw, got, want.String())
+		}
+	}
+	if read < 10000 {
+		t.Fatalf("the decoder read %d of the %d values, too few to hold compacted to json.Compact", read, len(values))
+	}
+	t.Logf("compacted matches json.Compact on the %d of %d values the decoder read", read, len(values))
 }

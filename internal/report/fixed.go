@@ -50,7 +50,7 @@ func fixedPolicy(bundle, owners []byte, arn string, start, end int) ([]byte, err
 		return nil, fmt.Errorf("no role of this bundle has the ARN %+q", arn)
 	}
 	document := b.Roles[at].Document
-	answer, p := answerPlaced(document, owners, b.recognised())
+	answer, p := answerPlaced(document, owners, b.recognised(), b.rcpsDoNotApply(b.Roles[at]))
 	if answer.Error != "" {
 		return nil, errors.New(answer.Error)
 	}

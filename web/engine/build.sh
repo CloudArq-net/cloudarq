@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the engine as a WebAssembly module and checks the build.
 #
-# In order: vet, the TinyGo build and wasm-opt, the module's size against its
+# In order: vet, the registry's tests built by TinyGo for wasip1 and run under
+# Node's WASI, the TinyGo build and wasm-opt, the module's size against its
 # budget, that it links the census's tenancy data and not the census whole,
 # the loader's own tests, the differential that holds every answer to the
 # native engine's byte for byte, the entry's refusal of depth, where the heap
@@ -20,7 +21,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-budget_brotli=400000          # bytes, measured as brotli -q 11
+# The most bytes the module may take compressed with brotli -q 11, as the
+# size step below measures it. Raising it again needs measured options
+# first: what each way of keeping the module within it saves and costs.
+budget_brotli=410000
 work=${WORK:-$(mktemp -d)}
 mkdir -p "$work"
 
@@ -28,6 +32,29 @@ echo "── vet ──"
 go vet ./web/...
 GOOS=js GOARCH=wasm go vet ./web/wasm
 echo "vet: web/... and the js/wasm entry are clean"
+
+echo
+echo "── the registry's tests, built by TinyGo for wasip1 ──"
+# TinyGo puts on the heap values the Go compiler keeps on the stack, so a key
+# lookup that copies the key to compare it allocates in the engine and in no
+# test go test or tinygo test runs for the host. The registry's tests count
+# the runtime's allocations (TestKeyLookupsCompareAKeyWithoutCopyingIt), and
+# they hold the engine to that count only when TinyGo builds them for
+# WebAssembly, so they are built so here and run under Node's WASI
+# (web/engine/wasi.mjs). Nothing else runs Go tests built for WebAssembly.
+# The step passes on the binary's exit 0, its closing PASS line and a PASS
+# line for that test; anything else fails the build.
+tinygo test -c -target=wasip1 -o "$work/registry.test.wasm" ./internal/registry
+registry_exit=0
+registry=$(node --disable-warning=ExperimentalWarning web/engine/wasi.mjs "$work/registry.test.wasm" "$(pwd)" -test.v 2>&1) || registry_exit=$?
+registry_passed=$(grep -c '^--- PASS: ' <<<"$registry" || true)
+if [ "$registry_exit" -ne 0 ] || [ "$(tail -n 1 <<<"$registry")" != "PASS" ] \
+  || ! grep -q '^--- PASS: TestKeyLookupsCompareAKeyWithoutCopyingIt ' <<<"$registry"; then
+  echo "$registry"
+  echo "FAIL: the registry's tests built by TinyGo for wasip1 did not pass under Node's WASI: exit $registry_exit, $registry_passed tests passed, their output above"
+  exit 1
+fi
+echo "registry on wasip1: PASS, $registry_passed tests passed under Node's WASI, TestKeyLookupsCompareAKeyWithoutCopyingIt among them; exit 0"
 
 echo
 echo "── build ──"

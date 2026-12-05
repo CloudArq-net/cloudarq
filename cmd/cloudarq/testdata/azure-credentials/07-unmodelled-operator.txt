@@ -9,7 +9,7 @@ Anyone on GitHub could sign in as this workload identity through these credentia
   Your pipelines    exact             No grant is confined to owners declared as yours.
   Your people       exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+This can narrow the rings and was not read: Conditional Access policies for workload identities.
 
 grant 1 of 1 · credential[0] "github-infra-main-or-dev" · Allow · https://token.actions.githubusercontent.com · platform · unknown
 This workload identity admits any token from token.actions.githubusercontent.com whose aud is api://AzureADTokenExchange and whose sub was not evaluated, so the set shown is an upper bound.

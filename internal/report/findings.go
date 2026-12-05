@@ -524,7 +524,7 @@ func (b Bundle) AnswerFor(role BundleRole, owners []byte) Answer {
 // where the role is, which the bundle says, and its keys, which the role's
 // ARN is part of.
 func (b Bundle) answered(role BundleRole, owners []byte) (Answer, *placing) {
-	a, p := answerPlaced(role.Document, owners, b.recognised())
+	a, p := answerPlaced(role.Document, owners, b.recognised(), b.rcpsDoNotApply(role))
 	a.locate(b.management())
 	a.identify(role.Arn)
 	return a, p
@@ -542,6 +542,34 @@ func (b Bundle) management() string {
 		return inputYes
 	}
 	return inputNo
+}
+
+// What Answer.RCPsDoNotApply says beside orgNone, an account in no
+// Organization, which it writes as the bundle writes it.
+const (
+	rcpsServiceLinked = "service-linked-role"
+	rcpsManagement    = "management-account"
+)
+
+// rcpsDoNotApply is why the organisation's resource control policies
+// cannot narrow who assumes the role, as the bundle records it (boundsOf
+// says where AWS says so): AWS made the role for one of its services, the
+// account is its Organization's management account, or it is in no
+// Organization; and empty where the bundle records none of these, or does
+// not say, as of an Organization it did not read or was refused. A role on
+// AWS's path whose trust admits anyone beside the service, and one whose
+// path is not known, is not one AWS made as far as the bundle shows
+// (managedBy).
+func (b Bundle) rcpsDoNotApply(role BundleRole) string {
+	switch {
+	case role.Managed != nil:
+		return rcpsServiceLinked
+	case b.management() == inputYes:
+		return rcpsManagement
+	case b.Organization.Status == orgNone:
+		return orgNone
+	}
+	return ""
 }
 
 // locate writes where the role is, as management, into every finding of

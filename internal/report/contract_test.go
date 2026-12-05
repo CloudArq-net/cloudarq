@@ -92,6 +92,11 @@ func contractSamples(t *testing.T) [][]byte {
 			out = append(out, findingsOf(t, bundle, owners).Roles[i].Answer)
 		}
 	}
+	// and the answers that say why the resource control policies do not
+	// apply, each way a bundle records it
+	for _, c := range rcpCases {
+		out = append(out, rcpKept(t, c.edit, c.role, ""))
+	}
 	credentials, err := filepath.Glob("../../testdata/credentials/*.json")
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +353,8 @@ func enumerated() map[string][]string {
 		"Owner.scope":            scopes,
 		"Owner.kind":             names(func(i int) string { return ring.Kind(i).String() }, "kind"),
 		"RefusedLine.reason":     reasons,
-		"Bound.bound":            {rcpBound, scpBound, providersBound, settingsBound, conditionalAccessBound, poolStateBound, providerStateBound, accountStateBound, denyPoliciesBound, accessBoundaryBound},
+		"Bound.bound":            {rcpBound, scpBound, callersBound, providersBound, poolProvidersBound, settingsBound, conditionalAccessBound, poolStateBound, providerStateBound, accountStateBound, denyPoliciesBound, accessBoundaryBound},
+		"Answer.rcpsDoNotApply":  {rcpsServiceLinked, rcpsManagement, orgNone},
 		"AzureAnswer.dialect":    {azureDialect},
 		"GCPAnswer.dialect":      {gcpDialect},
 		"GCPOutsideMembers.kind": slices.Clone(outsideKinds),
@@ -435,6 +441,7 @@ var valueAt = map[string]string{
 	".grants[].populations[].owners[].kind":  "Owner.kind",
 	".declarations.refusedLines[].reason":    "RefusedLine.reason",
 	".bounds.items[].bound":                  "Bound.bound",
+	".rcpsDoNotApply":                        "Answer.rcpsDoNotApply",
 	".dialect":                               "AzureAnswer.dialect",
 	".outside.members[].kind":                "GCPOutsideMembers.kind",
 	".outside.members[].by":                  "GCPOutsideMembers.by",

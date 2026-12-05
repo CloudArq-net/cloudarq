@@ -176,6 +176,7 @@ func (e *encoder) answer(a Answer) {
 	e.listing("refused", a.Refused)
 	e.listing("nobody", a.Nobody)
 	e.declarations(a.Declarations)
+	e.strOmit("rcpsDoNotApply", a.RCPsDoNotApply)
 	e.bounds(a.Bounds)
 	if len(a.Remarks) > 0 {
 		e.strings("remarks", a.Remarks)

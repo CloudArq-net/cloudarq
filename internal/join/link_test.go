@@ -12,6 +12,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/evidence"
+	parseaws "github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
@@ -1212,5 +1213,47 @@ func TestWitnessOmitsAClaimLeftUnevaluated(t *testing.T) {
 	}
 	if w := rendered.Subject.Witness; len(w) != 1 || w["repository_id"] != "456789" {
 		t.Errorf("the witness renders as %v, want repository_id alone", w)
+	}
+}
+
+// TestGrantsOnOneOfAClaimsValuesAreNotDisjoint: two roles trust one Cognito
+// identity pool, one where one of amr's values is authenticated and the
+// other where one is like graph.facebook.com. AWS's condition operators page
+// gives ForAnyValue:StringEquals and ForAnyValue:StringLike alike as "At
+// least one condition key value in the request must match one of the values
+// in your policy", and a Facebook user's amr holds both values, so AWS
+// admits that user through both roles. No one value is both, so a meet that
+// read each set as the claim's one value would find the two disjoint. The
+// pair is a Link instead, never Established, what both admit an upper bound.
+func TestGrantsOnOneOfAClaimsValuesAreNotDisjoint(t *testing.T) {
+	const cognito = "cognito-identity.amazonaws.com"
+	const pool = "us-east-1:12345678-1234-1234-1234-123456789012"
+	keys := func(issuer trust.IssuerRef, key string) (documented, known bool) {
+		return issuer == "https://"+cognito && slices.Contains([]string{"amr", "aud"}, strings.ToLower(key)), true
+	}
+	multivalued := func(_ trust.IssuerRef, key string) bool { return strings.EqualFold(key, "amr") }
+	vocabulary := parseaws.DocumentedKeys(keys, multivalued, func(trust.IssuerRef, string) bool { return false })
+	grant := func(role, operator, value string) trust.Grant {
+		target := trust.TargetRef{Kind: "role", ID: "arn:aws:iam::111111111111:role/" + role}
+		d, err := parseaws.ParseTrustPolicy([]byte(`{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Federated": "` + cognito + `"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"` + cognito + `:aud": "` + pool + `"}, "` + operator + `": {"` + cognito + `:amr": "` + value + `"}}}]}`))
+		if err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		gs := d.Grants(target, vocabulary)
+		if len(gs) != 1 || !gs[0].Exact() {
+			t.Fatalf("%s: %d grants, want one read exactly: %+v", role, len(gs), gs)
+		}
+		g := gs[0]
+		g.Provenance = []evidence.Record{record("iam:GetRole", target.ID)}
+		return g
+	}
+	everyone := grant("everyone", "ForAnyValue:StringEquals", "authenticated")
+	facebook := grant("facebook", "ForAnyValue:StringLike", "graph.facebook.com")
+	l, err := NewLink(everyone, facebook)
+	if err != nil {
+		t.Fatalf("a Facebook user's amr holds authenticated and graph.facebook.com, which both roles admit: %v", err)
+	}
+	if l.Confidence() == Established || !strings.Contains(l.Reason(), "upper bound") {
+		t.Errorf("what both roles admit is not known exactly, yet the Link is %s: %s", l.Confidence(), l.Reason())
 	}
 }

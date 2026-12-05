@@ -9,7 +9,7 @@ Not ruled out: anyone.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, this account's identity providers and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
 
 grant 1 of 1 · statement[0] "PoolSignedInThroughFacebook" · Allow · https://cognito-identity.amazonaws.com · anyone · unknown
 This role admits any token from cognito-identity.amazonaws.com whose amr was not evaluated and whose aud is us-east-1:12345678-1234-1234-1234-123456789012, so the set shown is an upper bound.

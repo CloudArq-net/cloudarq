@@ -10,7 +10,7 @@ Anyone on GitHub can assume this role.
   Your people       exact             No grant trusts a SAML provider declared as yours.
 
 github:acme: its name may pass to another owner.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 owners declared  github:Acme
 owner unmatched  github:Acme · no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known
 

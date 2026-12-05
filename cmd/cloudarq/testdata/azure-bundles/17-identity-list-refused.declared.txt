@@ -16,7 +16,7 @@ Nothing outside your company can sign in as this blueprint through these credent
   Your pipelines        exact  grant 1  github:acme, declared as yours, can sign in as this blueprint through these credentials.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: Conditional Access policies that target this blueprint.
+This can narrow the rings and was not read: Conditional Access policies that target this blueprint.
 owners declared  github:acme
 
 grant 1 of 1 · credential[0] "github-travel-production" · Allow · https://token.actions.githubusercontent.com · yours · exact

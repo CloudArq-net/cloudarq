@@ -487,17 +487,19 @@ func TestAPlainOperatorOnAMultivaluedKeyIsNotEvaluated(t *testing.T) {
 		t.Errorf("a Deny on amr is applied: %+v", deny)
 	}
 	// every operator without a set prefix, one value or several, one
-	// condition or two, in any ASCII case of the key
-	for _, c := range []struct{ name, condition, operator, key string }{
-		{"StringEquals alone", `{"StringEquals": {"` + gh("amr") + `": "mfa"}}`, "StringEquals", gh("amr")},
-		{"StringLike alone", `{"StringLike": {"` + gh("AMR") + `": ["mf*", "pwd"]}}`, "StringLike", gh("AMR")},
-		{"two values one value meets", `{"StringEquals": {"` + gh("amr") + `": "mfa"}, "StringLike": {"` + gh("amr") + `": "mf*"}}`, "StringLike", gh("amr")},
-		{"beside a set operator", `{"StringEquals": {"` + gh("Amr") + `": "mfa"}, "ForAnyValue:StringLike": {"` + gh("amr") + `": "pwd"}}`, "StringEquals", gh("Amr")},
-		{"negated", `{"StringNotEquals": {"` + gh("amr") + `": "mfa"}}`, "StringNotEquals", gh("amr")},
-		{"with IfExists", `{"StringEqualsIfExists": {"` + gh("amr") + `": "mfa"}}`, "StringEqualsIfExists", gh("amr")},
+	// condition or two, in any ASCII case of the key; beside a ForAnyValue
+	// condition, which is read, the claim is that condition's set and still
+	// not exact
+	for _, c := range []struct{ name, condition, operator, key, admits string }{
+		{"StringEquals alone", `{"StringEquals": {"` + gh("amr") + `": "mfa"}}`, "StringEquals", gh("amr"), ""},
+		{"StringLike alone", `{"StringLike": {"` + gh("AMR") + `": ["mf*", "pwd"]}}`, "StringLike", gh("AMR"), ""},
+		{"two values one value meets", `{"StringEquals": {"` + gh("amr") + `": "mfa"}, "StringLike": {"` + gh("amr") + `": "mf*"}}`, "StringLike", gh("amr"), ""},
+		{"beside a set operator", `{"StringEquals": {"` + gh("Amr") + `": "mfa"}, "ForAnyValue:StringLike": {"` + gh("amr") + `": "pwd"}}`, "StringEquals", gh("Amr"), `{amr="pwd"}`},
+		{"negated", `{"StringNotEquals": {"` + gh("amr") + `": "mfa"}}`, "StringNotEquals", gh("amr"), ""},
+		{"with IfExists", `{"StringEqualsIfExists": {"` + gh("amr") + `": "mfa"}}`, "StringEqualsIfExists", gh("amr"), ""},
 	} {
 		allow := mustParse(t, github(c.condition)).Grants(role, v)
-		if len(allow) != 1 || !allow[0].Admits.IsTop() || allow[0].Exact() || !hasCaveatOn(allow[0], "amr") {
+		if len(allow) != 1 || (c.admits == "" && !allow[0].Admits.IsTop()) || (c.admits != "" && allow[0].Admits.String() != c.admits) || allow[0].Exact() || !hasCaveatOn(allow[0], "amr") {
 			t.Errorf("%s: an Allow reads %+v", c.name, allow)
 			continue
 		}
@@ -509,8 +511,9 @@ func TestAPlainOperatorOnAMultivaluedKeyIsNotEvaluated(t *testing.T) {
 			t.Errorf("%s: a Deny reads %+v; want it not applied", c.name, deny)
 		}
 	}
-	// a set operator and Null read as they did, with no word on the count
-	for _, op := range []string{"ForAnyValue:StringLike", "ForAllValues:StringEquals", "Null"} {
+	// ForAllValues and Null read as they did, with no word on the count;
+	// TestForAnyValueOnAMultivaluedKeyIsRead reads ForAnyValue
+	for _, op := range []string{"ForAllValues:StringEquals", "Null"} {
 		g := mustParse(t, github(`{"`+op+`": {"`+gh("amr")+`": "true"}}`)).Grants(role, v)
 		if len(g) != 1 || !g[0].Admits.IsTop() || g[0].Exact() || slices.ContainsFunc(g[0].Anomalies, func(a trust.Anomaly) bool { return strings.Contains(a.Message, "multivalued") }) {
 			t.Errorf("%s: %+v", op, g)
@@ -628,6 +631,161 @@ func TestAPlainOperatorOnAKeyReadFromAMultiValuedClaimIsNotEvaluated(t *testing.
 	// AWS's sentence about a key comes before the census's about its claim
 	if claim, reading := DocumentedKeys(keys, multivalued, func(trust.IssuerRef, string) bool { return true })(issuer, "AMR"); claim != "amr" || reading != MultivaluedRead {
 		t.Errorf("amr, documented multivalued and read from a claim of several values: (%q, %v)", claim, reading)
+	}
+}
+
+// cognitoVocabulary reads an identity pool's keys as the census does:
+// amr documented as multivalued, aud, oaud and sub not, and GitHub's keys
+// as githubKeys does.
+func cognitoVocabulary() ClaimVocabulary {
+	keys := func(issuer trust.IssuerRef, key string) (documented, known bool) {
+		if issuer != "https://"+cognitoHost {
+			return githubKeys(issuer, key)
+		}
+		return slices.Contains([]string{"amr", "aud", "oaud", "sub"}, fold(key)), true
+	}
+	multivalued := func(issuer trust.IssuerRef, key string) bool {
+		return issuer == "https://"+cognitoHost && fold(key) == "amr" || githubMultivalued(issuer, key)
+	}
+	return DocumentedKeys(keys, multivalued, noMultiValuedClaim)
+}
+
+const (
+	cognitoHost = "cognito-identity.amazonaws.com"
+	cognitoPool = "us-east-1:12345678-1234-1234-1234-123456789012"
+)
+
+// identityPool is a statement trusting identity pools' tokens for the pool
+// cognitoPool, with conditions beside the one on aud.
+func identityPool(effect, conditions string) string {
+	return statement(`"Effect": "` + effect + `", "Principal": {"Federated": "` + cognitoHost + `"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"` + cognitoHost + `:aud": "` + cognitoPool + `"}` + conditions + `}`)
+}
+
+// TestForAnyValueOnAMultivaluedKeyIsRead: AWS's condition operators page
+// gives ForAnyValue:StringEquals and ForAnyValue:StringLike as "At least
+// one condition key value in the request must match one of the values in
+// your policy", and its page on single-valued and multivalued keys adds
+// "For no matching context key or if the key does not exist, the condition
+// returns false". On a key AWS documents as multivalued, the claim's set is
+// read as the values one of the request's values must take: the guest
+// role's amr of AWS's own example admits a token whose amr holds
+// unauthenticated and refuses one whose amr holds authenticated, and a
+// token without amr is not admitted. In a Deny the same set is what it
+// denies: "For a Deny statement, Match is Denied and No match is Not
+// denied", so a token without the key is not denied.
+func TestForAnyValueOnAMultivaluedKeyIsRead(t *testing.T) {
+	v := cognitoVocabulary()
+	for _, c := range []struct{ name, condition, admits string }{
+		{"AWS's guest form", `"ForAnyValue:StringLike": {"` + cognitoHost + `:amr": "unauthenticated"}`, `{amr="unauthenticated", aud="` + cognitoPool + `"}`},
+		{"StringEquals with two values", `"ForAnyValue:StringEquals": {"` + cognitoHost + `:AMR": ["authenticated", "graph.facebook.com"]}`, `{amr=("authenticated" | "graph.facebook.com"), aud="` + cognitoPool + `"}`},
+		{"a pattern", `"ForAnyValue:StringLike": {"` + cognitoHost + `:amr": "accounts.*"}`, `{amr=like:"accounts.*", aud="` + cognitoPool + `"}`},
+	} {
+		allow := mustParse(t, identityPool("Allow", ", "+c.condition)).Grants(role, v)
+		if len(allow) != 1 || allow[0].Admits.String() != c.admits || !allow[0].Exact() || len(allow[0].Anomalies) != 0 {
+			t.Errorf("%s: an Allow reads %+v; want %s, exact", c.name, allow, c.admits)
+			continue
+		}
+		deny := mustParse(t, identityPool("Deny", ", "+c.condition)).Grants(role, v)
+		if len(deny) != 1 || deny[0].Admits.String() != c.admits || !deny[0].Exact() {
+			t.Errorf("%s: a Deny reads %+v; want %s, exact", c.name, deny, c.admits)
+		}
+	}
+	guests := mustParse(t, identityPool("Allow", `, "ForAnyValue:StringLike": {"`+cognitoHost+`:amr": "unauthenticated"}`)).Grants(role, v)[0]
+	deny := mustParse(t, identityPool("Deny", `, "ForAnyValue:StringLike": {"`+cognitoHost+`:amr": "unauthenticated"}`)).Grants(role, v)[0]
+	for _, c := range []struct {
+		tok   token
+		admit bool
+	}{
+		{token{"aud": cognitoPool, "amr": "unauthenticated"}, true},
+		{token{"aud": cognitoPool, "amr": "authenticated"}, false},
+		{token{"aud": cognitoPool}, false},
+		{token{"aud": "us-east-1:other", "amr": "unauthenticated"}, false},
+	} {
+		if got := guests.Admits.Admits(c.tok); got != c.admit {
+			t.Errorf("the guest role admits %v: %v, want %v", c.tok, got, c.admit)
+		}
+		if got := deny.Admits.Admits(c.tok); got != c.admit {
+			t.Errorf("the Deny denies %v: %v, want %v", c.tok, got, c.admit)
+		}
+	}
+	// the statement's other conditions say none was left unread
+	doc := mustParse(t, identityPool("Allow", `, "ForAnyValue:StringLike": {"`+cognitoHost+`:amr": "unauthenticated"}`))
+	r := doc.Read(role, v)
+	if unread, _, found := r.Unread(0, r.Written[0], "https://"+cognitoHost); !found || len(unread) != 0 {
+		t.Errorf("Unread of the guest form = %+v, %v; want none", unread, found)
+	}
+}
+
+// TestTwoForAnyValueConditionsOnOneMultivaluedKeyAreNotRead: each
+// ForAnyValue condition asks that one of the request's values match it, and
+// two on one key may each be met by a different value: a Facebook user's
+// amr holds authenticated and graph.facebook.com, and meets a
+// ForAnyValue:StringEquals on the one and a ForAnyValue:StringLike on the
+// other, though no one value meets both. Read as one value meeting both,
+// the statement would admit nobody, exactly. Each is not evaluated, with
+// its own sentence, and a Deny so written is not applied.
+func TestTwoForAnyValueConditionsOnOneMultivaluedKeyAreNotRead(t *testing.T) {
+	v := cognitoVocabulary()
+	two := `, "ForAnyValue:StringEquals": {"` + cognitoHost + `:amr": "authenticated"}, "ForAnyValue:StringLike": {"` + cognitoHost + `:Amr": "graph.facebook.com"}`
+	gs := mustParse(t, identityPool("Allow", two)).Grants(role, v)
+	if len(gs) != 1 || gs[0].Admits.String() != `{amr=?("several set conditions"), aud="`+cognitoPool+`"}` || gs[0].Exact() || !hasCaveatOn(gs[0], "amr") {
+		t.Fatalf("two ForAnyValue conditions on amr: %+v", gs)
+	}
+	for _, w := range []struct{ operator, key string }{{"ForAnyValue:StringEquals", cognitoHost + ":amr"}, {"ForAnyValue:StringLike", cognitoHost + ":Amr"}} {
+		want := w.operator + ` on amr is one of several ForAnyValue conditions on the multivalued condition key "` + cognitoHost + `:amr", each of which a different value of the request may meet, which this parser does not model, so the claim is not constrained`
+		if !slices.ContainsFunc(gs[0].Anomalies, func(a trust.Anomaly) bool {
+			return a.Kind == trust.Unmodelled && a.Claim == "amr" && a.Construct == w.operator && a.Message == want
+		}) {
+			t.Errorf("no anomaly says %q: %+v", want, gs[0].Anomalies)
+		}
+	}
+	for _, amr := range []string{"authenticated", "graph.facebook.com", "unauthenticated"} {
+		if !gs[0].Admits.Admits(token{"aud": cognitoPool, "amr": amr}) {
+			t.Errorf("a token whose amr holds %s is refused: %s", amr, gs[0].Admits)
+		}
+	}
+	if deny := mustParse(t, identityPool("Deny", two)).Grants(role, v); len(deny) != 1 || !deny[0].Admits.IsEmpty() || deny[0].Exact() {
+		t.Errorf("a Deny of two ForAnyValue conditions on amr is applied: %+v", deny)
+	}
+	// the statement's other conditions say which conditions were not read
+	r := mustParse(t, identityPool("Allow", two)).Read(role, v)
+	unread, _, found := r.Unread(0, r.Written[0], "https://"+cognitoHost)
+	if !found || len(unread) != 2 || slices.ContainsFunc(unread, func(c Condition) bool { return c.Key == cognitoHost+":aud" }) {
+		t.Errorf("Unread = %+v, %v; want the two conditions on amr", unread, found)
+	}
+	// one ForAnyValue condition beside a plain operator on the same key is
+	// still read, the plain operator not: the claim is at most the values
+	// the ForAnyValue condition names
+	beside := mustParse(t, identityPool("Allow", `, "ForAnyValue:StringLike": {"`+cognitoHost+`:amr": "unauthenticated"}, "StringLike": {"`+cognitoHost+`:amr": "graph.facebook.com"}`)).Grants(role, v)
+	if len(beside) != 1 || beside[0].Admits.String() != `{amr="unauthenticated", aud="`+cognitoPool+`"}` || beside[0].Exact() || !hasCaveatOn(beside[0], "amr") {
+		t.Errorf("a ForAnyValue condition beside a plain operator on amr: %+v", beside)
+	}
+}
+
+// TestOtherSetFormsOnAMultivaluedKeyReadAsBefore: ForAnyValue with a
+// negated or a case-folding operator, ForAnyValue with IfExists, and
+// ForAllValues keep their sentences on a multivalued key; ForAnyValue on a
+// key the census does not document as multivalued keeps its own, since
+// the census records no key as holding one value.
+func TestOtherSetFormsOnAMultivaluedKeyReadAsBefore(t *testing.T) {
+	v := cognitoVocabulary()
+	for _, c := range []struct{ operator, claim, want string }{
+		{"ForAnyValue:StringNotEquals", "amr", "ForAnyValue:StringNotEquals on amr compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"ForAnyValue:StringNotLike", "amr", "ForAnyValue:StringNotLike on amr compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"ForAnyValue:StringEqualsIgnoreCase", "amr", "ForAnyValue:StringEqualsIgnoreCase on amr compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"ForAnyValue:ArnLike", "amr", "ForAnyValue:ArnLike on amr compares a set of request values, which this parser does not model, so the claim is not constrained"},
+		{"ForAnyValue:StringLikeIfExists", "amr", "ForAnyValue:StringLikeIfExists on amr passes when the claim is absent, so it does not restrict what it looks like it restricts"},
+		{"ForAllValues:StringEquals", "amr", "ForAllValues:StringEquals on amr passes when the claim is absent, so it does not restrict what it looks like it restricts"},
+		{"ForAnyValue:StringEquals", "sub", "ForAnyValue:StringEquals on sub compares a set of request values, which this parser does not model, so the claim is not constrained"},
+	} {
+		g := mustParse(t, identityPool("Allow", `, "`+c.operator+`": {"`+cognitoHost+`:`+c.claim+`": "unauthenticated"}`)).Grants(role, v)
+		if len(g) != 1 || g[0].Exact() || !hasCaveatOn(g[0], trust.ClaimKey(c.claim)) {
+			t.Errorf("%s on %s: %+v", c.operator, c.claim, g)
+			continue
+		}
+		if a, ok := findAnomaly(g[0], trust.Unmodelled, c.operator); !ok || a.Message != c.want {
+			t.Errorf("%s on %s: anomaly = %+v, %v; want %q", c.operator, c.claim, a, ok, c.want)
+		}
 	}
 }
 

@@ -9,7 +9,7 @@ Not ruled out: anyone on www.amazon.com.
   Your pipelines            exact             No grant is confined to owners declared as yours.
   Your people               exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] "LoginWithAmazonApp" · Allow · https://www.amazon.com · platform · unknown
 This role admits any token from www.amazon.com whose app_id is amzn1.application-oa2-123456.

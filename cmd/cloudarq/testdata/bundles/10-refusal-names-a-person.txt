@@ -11,7 +11,7 @@ Nothing outside your company can assume this role.
   Your AWS accounts     exact  grant 1  aws:123456789012, recognised: the account this scan read, can assume this role.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:sts · yours · exact
 This role admits any AWS principal whose aws:principalaccount is 123456789012 and whose aws:principalarn is arn:aws:iam::123456789012:user/Jane.

@@ -10,7 +10,7 @@ Not ruled out: anyone on GitHub.
   Your people       exact             No grant trusts a SAML provider declared as yours.
 
 github:acme: its name may pass to another owner.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 2 · statement[0] "Erase\x1b[2KThisLine\a" · Allow · https://token.actions.githubusercontent.com · outsider · exact
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com, whose runner<U+001B>[1menvironment was not evaluated and whose sub is repo:acme/<U+001B>[31minfra:ref:refs/heads/main, so the set shown is an upper bound.

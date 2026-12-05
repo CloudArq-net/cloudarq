@@ -11,7 +11,7 @@ Only tokens whose subject begins repo:acme/ can assume this role.
 
 Grants 1 and 2 refuse, so they are in no ring; the rings do not subtract them.
 github:acme: its name may pass to another owner.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 3 · statement[1] "DenyEveryoneElse" · Deny · refused
 This statement admits nobody through this principal: this Deny statement could not be fully evaluated, so it is not applied; the admitted set is an upper bound.

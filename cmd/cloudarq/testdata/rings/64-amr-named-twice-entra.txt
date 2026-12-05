@@ -9,7 +9,7 @@ Not ruled out: anyone on login.microsoftonline.com.
   Your pipelines                       exact             No grant is confined to owners declared as yours.
   Your people                          exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "WorkforceWithMFA" · Allow · https://login.microsoftonline.com/ffffffff-eeee-dddd-cccc-bbbbbbbbbbb0/v2.0 · platform · unknown
 This role admits any token from login.microsoftonline.com/ffffffff-eeee-dddd-cccc-bbbbbbbbbbb0/v2.0 whose amr was not evaluated and whose aud is api://acme-aws, so the set shown is an upper bound.

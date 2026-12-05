@@ -169,11 +169,31 @@ func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary Cla
 // gives the Term and each constraint's outcome in the block's order. Each
 // meet is paid for from run, the pairs the document's reading has left;
 // a constraint whose meet would cost more than is left is not read.
+//
+// A ForAnyValue condition read on a multivalued key is the values one of
+// the request's values must take, and two such conditions on one claim
+// may each be met by a different value: a Facebook user's amr holds
+// authenticated and graph.facebook.com, and meets a ForAnyValue on each,
+// though no one value meets both. Met in one claim's set, the two would
+// ask one value to meet both, so neither is read. Every constraint is
+// evaluated before any is met, which spends nothing of the budget, so
+// that the count is known before the first meet.
 func (b ConditionBlock) read(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.Term, []outcome) {
 	term := p.identity()
 	outcomes := make([]outcome, len(b.constraints))
+	sets := map[trust.ClaimKey]int{}
 	for i, c := range b.constraints {
-		o := c.evaluate(p, effect, vocabulary, variables, src, run)
+		outcomes[i] = c.evaluate(p, effect, vocabulary, variables, src, run)
+		if outcomes[i].anyValue {
+			sets[outcomes[i].claim]++
+		}
+	}
+	for i, c := range b.constraints {
+		o := outcomes[i]
+		if o.anyValue && sets[o.claim] > 1 {
+			message := spellOperator(c.operator) + " on " + spellClaim(o.claim) + " is one of several ForAnyValue conditions on the multivalued condition key " + strconv.QuoteToASCII(p.identifier+":"+string(o.claim)) + ", each of which a different value of the request may meet, which this parser does not model, so the claim is not constrained"
+			o = outcome{claim: o.claim, set: eval.Unknown("several set conditions"), anomalies: []trust.Anomaly{{Kind: trust.Unmodelled, Claim: o.claim, Construct: c.operator, Message: message, Source: src}}, notes: o.notes}
+		}
 		o.unread = len(o.anomalies) > 0
 		if existing, ok := term[o.claim]; ok {
 			if !run.pay(eval.Pairs(existing, o.set)) {
@@ -286,13 +306,16 @@ func listKey(operator string, claim trust.ClaimKey, like, ignoreCase bool, varia
 // unread is whether the constraint was not read: a fact kept it from
 // being evaluated, or its meet with those before it on its claim would
 // have cost more of the document's budget than was left. An anomaly of
-// the meet itself leaves it read.
+// the meet itself leaves it read. anyValue is set for a ForAnyValue
+// condition evaluated on a multivalued key, whose set is the values one of
+// the request's values must take.
 type outcome struct {
 	claim     trust.ClaimKey
 	set       eval.StringSet
 	anomalies []trust.Anomaly
 	notes     []trust.Anomaly
 	unread    bool
+	anyValue  bool
 }
 
 // keyScope is how a principal reads a condition key.
@@ -485,6 +508,18 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, "operator " + on + " is not modelled by this parser, so the claim is not constrained"})
 	case op.setPrefix == "ForAllValues", op.ifExists:
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, vacuous})
+	case op.setPrefix == "ForAnyValue" && values == MultivaluedRead && (op.base == "StringEquals" || op.base == "StringLike"):
+		// AWS's condition operators page gives both as "At least one
+		// condition key value in the request must match one of the values
+		// in your policy", and its page on multivalued keys adds "For no
+		// matching context key or if the key does not exist, the condition
+		// returns false". The claim's set is then the values one of the
+		// request's values must take, which eval.OneOfItsValues marks so
+		// that no meet reads it as the claim's one value, and a request
+		// without the key is outside it, as a Term holds a claim it names;
+		// in a Deny it is what the statement denies: "For a Deny statement,
+		// Match is Denied and No match is Not denied". Two such conditions
+		// on one claim are not read: ConditionBlock.read says why.
 	case op.setPrefix == "ForAnyValue":
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, on + " compares a set of request values, which this parser does not model, so the claim is not constrained"})
 	case op.base == "Null":
@@ -533,6 +568,9 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	}
 	o := outcome{claim: claim, set: set, notes: notes}
 	if len(facts) == 0 {
+		if op.setPrefix == "ForAnyValue" {
+			o.anyValue, o.set = true, eval.OneOfItsValues(set)
+		}
 		return o
 	}
 	unknowns := make([]eval.StringSet, len(facts))

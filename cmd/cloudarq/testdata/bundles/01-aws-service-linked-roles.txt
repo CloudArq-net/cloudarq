@@ -16,8 +16,6 @@ organizations.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
-
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · service · unknown
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
@@ -54,8 +52,6 @@ support.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  support.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
-
 grant 1 of 1 · statement[0] · Allow · aws:service:support.amazonaws.com · service · unknown
 This role admits support.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
@@ -91,8 +87,6 @@ trustedadvisor.amazonaws.com can assume this role.
   Your people           exact             No grant trusts a SAML provider declared as yours.
   ──
   Cloud services        unknown  grant 1  trustedadvisor.amazonaws.com can assume this role; who can make it act is not read.
-
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:trustedadvisor.amazonaws.com · service · unknown
 This role admits trustedadvisor.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.

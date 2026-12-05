@@ -17,6 +17,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
 // The rules a way in meets, read as a consumer reads them: through the
@@ -104,7 +105,7 @@ var ringsRules = map[string]map[string]string{
 
 // ringsCaseCount is how many cases testdata/rings holds: a case added or
 // lost changes what the rules were held over, and must be named above.
-const ringsCaseCount = 84
+const ringsCaseCount = 86
 
 // trustOne is a trust policy of one Allow statement: its principal, its
 // action and its Condition, as JSON, with no Condition when it is "".
@@ -483,6 +484,55 @@ func TestDenyRefusesTheWayIn(t *testing.T) {
 		// the answer says the same.
 		if got := rulesByOwner(t, remarkNow(AdmitsFor([]byte(c.document), nil), c.owners)); !maps.Equal(got, c.want) {
 			t.Errorf("%s, marked again: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestADenyOnOneOfAmrsValuesRefusesAnAllowOnThem: an identity pool's
+// Allow asking that one of amr's values be among its values, beside a
+// Deny asking that one be among the Deny's. AWS gives ForAnyValue as "At
+// least one condition key value in the request must match one of the
+// values in your policy", and "For a Deny statement, Match is Denied": a
+// token the Allow admits holds one of the Allow's values in amr, so where
+// each is among the Deny's values the Deny denies every such token, and
+// the report reads the way in as refused. Where one is not, a token whose
+// amr holds only it is admitted, and the way in is not refused.
+func TestADenyOnOneOfAmrsValuesRefusesAnAllowOnThem(t *testing.T) {
+	const cognito = `{"Federated":"cognito-identity.amazonaws.com"}`
+	policy := func(allow, deny string) string {
+		statement := func(effect, condition string) string {
+			return `{"Effect":"` + effect + `","Principal":` + cognito + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":` + condition + `}`
+		}
+		return `{"Version":"2012-10-17","Statement":[` + statement("Allow", `{"StringEquals":{"cognito-identity.amazonaws.com:aud":"us-east-1:12345678-abcd-abcd-abcd-123456789012"},`+allow+`}`) + `,` + statement("Deny", `{`+deny+`}`) + `]}`
+	}
+	for _, c := range []struct {
+		name, allow, deny string
+		want              bool
+	}{
+		{"the same value", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`,
+			`"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`, true},
+		{"a value the Deny lists beside another", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`,
+			`"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":["authenticated","unauthenticated"]}`, true},
+		{"a value matched by the Deny's pattern", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`,
+			`"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"auth*"}`, true},
+		{"two values the Deny lists one of", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":["authenticated","unauthenticated"]}`,
+			`"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`, false},
+		{"another value", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"authenticated"}`,
+			`"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"graph.facebook.com"}`, false},
+	} {
+		r, err := readPolicy([]byte(policy(c.allow, c.deny)))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		refusals := deniesOf(r.grants)
+		placed := r.place(nil)
+		if len(r.grants) != 2 || r.grants[0].Effect != trust.Allow || len(refusals) != 1 || len(placed[0].placement.Populations) == 0 {
+			t.Fatalf("%s: %d grants, %d Denies read exactly, the Allow placed as %v; want an Allow placed and a Deny read exactly", c.name, len(r.grants), len(refusals), placed[0].placement)
+		}
+		for _, pop := range placed[0].placement.Populations {
+			if got := refused(wayIn{grant: r.grants[0], pop: pop, refusals: refusals}); got != c.want {
+				t.Errorf("%s: the way in of %s beside the Deny %s is refused %t, want %t", c.name, r.grants[0].Admits, refusals[0].Admits, got, c.want)
+			}
 		}
 	}
 }
@@ -1232,14 +1282,15 @@ func TestFindingInputs(t *testing.T) {
 // so an answer a scan's findings kept, marked again with the owners
 // declared now, is the answer the findings give with them, each finding
 // saying where the role is as the findings said it. An answer that kept no
-// finding says nowhere where its role is, so a finding it meets once
-// marked again says not-known, never a guess.
+// finding says where its role is only where it says the management account
+// keeps the resource control policies off its bounds; elsewhere a finding
+// it meets once marked again says not-known, never a guess.
 func TestRemarkKeepsWhereTheRoleIs(t *testing.T) {
 	for _, c := range []struct {
-		name, managedBy, where string
+		name, managedBy, where, withdrawn string
 	}{
-		{"the Organization's management account", bundleAccount, "yes"},
-		{"an account its Organization's management account manages", management, "no"},
+		{"the Organization's management account", bundleAccount, "yes", "yes"},
+		{"an account its Organization's management account manages", management, "no", "not-known"},
 	} {
 		bundle := bundleOf(t, organizationMember(c.managedBy, nil), testRole{"stranger", strangerTrust}, testRole{"deploy", githubSubject(`"repo:*"`)})
 		kept := findingsOf(t, bundle, "")
@@ -1267,8 +1318,8 @@ func TestRemarkKeepsWhereTheRoleIs(t *testing.T) {
 			t.Fatalf("%s: the stranger declared still meets %v", c.name, f)
 		}
 		f, ok := inputsOf(t, remarkNow(declared, ""))["1/0"]
-		if !ok || f.rule != wantNoExternalID || string(f.inputs["management"]) != `"not-known"` {
-			t.Errorf("%s: declared, then withdrawn from an answer with no finding: %+v, want %s and management not-known", c.name, f, wantNoExternalID)
+		if !ok || f.rule != wantNoExternalID || string(f.inputs["management"]) != strconv.Quote(c.withdrawn) {
+			t.Errorf("%s: declared, then withdrawn from an answer with no finding: %+v, want %s and management %s", c.name, f, wantNoExternalID, c.withdrawn)
 		}
 	}
 }

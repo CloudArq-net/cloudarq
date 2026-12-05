@@ -173,7 +173,7 @@ func howWords(g Grant, st Statement, term []Claim, principal []Leaf, conditionKe
 		if row.Constraint.Kind == kindUnknown {
 			c = append(c, Span{Text: " was not evaluated", Mark: "unknown", Note: row.Note})
 		} else {
-			c = append(c, row.Constraint.clause()...)
+			c = append(c, row.clause()...)
 		}
 		conditions = append(conditions, c)
 	}

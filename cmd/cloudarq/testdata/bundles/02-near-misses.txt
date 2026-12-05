@@ -13,7 +13,7 @@ lambda.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  lambda.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:lambda.amazonaws.com · service · unknown
 This role admits lambda.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
@@ -48,7 +48,7 @@ organizations.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · service · unknown
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
@@ -83,7 +83,7 @@ organizations.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · service · unknown
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
@@ -118,7 +118,7 @@ A named outsider can assume this role; so can a cloud service.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 
 aws-account/no-external-id · aws:111122223333 can assume this role and is not declared as yours. · c47a86733edc145f8e13d5c60a20f5e5559f990087e124b6bd575e20c26cde62
 
@@ -171,7 +171,7 @@ organizations.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · service · unknown
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
@@ -206,7 +206,7 @@ organizations.amazonaws.com can assume this role.
   ──
   Cloud services        unknown  grant 1  organizations.amazonaws.com can assume this role; who can make it act is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+This can narrow the rings and was not read: the organisation's resource control policies.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · service · unknown
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.

@@ -75,9 +75,14 @@ func admitsOnly(document []byte, service string) bool {
 	if err != nil {
 		return false
 	}
-	issuer := trust.IssuerRef(aws.ServiceIssuerPrefix + service)
+	return onlyServiceAdmits(r.grants, trust.IssuerRef(aws.ServiceIssuerPrefix+service))
+}
+
+// onlyServiceAdmits reports whether every grant that may admit is issuer's,
+// and one does, as admitsOnly says of a document's grants.
+func onlyServiceAdmits(grants []trust.Grant, issuer trust.IssuerRef) bool {
 	admits := false
-	for _, g := range r.grants {
+	for _, g := range grants {
 		switch {
 		case g.Effect == trust.Deny:
 		case g.Issuer != issuer:

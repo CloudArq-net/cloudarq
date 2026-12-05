@@ -23,9 +23,10 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 	// such policy, so the paste is not the role's. Nothing was read to place
 	// in a ring: the headline says who can assume the role is not known,
 	// and nothing after it is said, since an empty ring is a finding and a
-	// declaration has nothing here to move.
+	// declaration has nothing here to move; nor why a bound is not named,
+	// with none named.
 	if len(placed) == 0 {
-		a.Headline = sentence(noStatementWords())
+		a.Headline, a.RCPsDoNotApply = sentence(noStatementWords()), ""
 		return
 	}
 	var refused, nobody []int
@@ -76,7 +77,7 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 		a.Nobody = listing(nobody, nobodyWords(nobody))
 	}
 	a.Declarations = declarationsOf(declared, placed)
-	a.Bounds = boundsOf(placed)
+	a.Bounds = boundsOf(placed, a.RCPsDoNotApply)
 	a.Remarks = remarksOf(slices.Concat(rows, lines))
 }
 
@@ -430,27 +431,160 @@ func mayBeBy(pop ring.Population, d ring.Declaration, o ring.Owner) ring.Form {
 	return 0
 }
 
-// boundsOf is what was not read and can narrow the rings: the three every
-// answer carries, and, for each issuer that mints tokens to people with no
-// account, its own settings, each with its sentence, and the line that
-// names them all.
-func boundsOf(placed []placed) *Bounds {
+// boundsOf is what was not read and can narrow the rings, each where it can
+// narrow a grant the rings place, with its sentence, and the line that
+// names them all; nil where nothing can. rcps is why the organisation's
+// resource control policies cannot narrow them, as Answer.RCPsDoNotApply
+// says it, and empty where nothing read says so.
+//
+// The organisation's resource control policies, on every answer but one
+// whose rcps says why not: STS supports them, and they "apply to the
+// resources that are authorized as part of an operation request"
+// (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html),
+// which for sts:AssumeRole, sts:AssumeRoleWithSAML and
+// sts:AssumeRoleWithWebIdentity is the role
+// (https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecuritytokenservice.html).
+// The same page names three roles they do not reach. A service-linked
+// role: "RCPs also do not impact AWS services' ability to assume a
+// service-linked role; that is, the service-linked role's trust policy is
+// also not impacted by RCPs", which reaches only a role whose trust admits
+// its service and nobody else, as managedBy holds it. A role in the
+// management account: "RCPs affect only resources in member accounts in
+// the organization. They have no effect on resources in the management
+// account." A role of an account in no organization: "RCPs affect only
+// resources that are managed by accounts that are part of the organization
+// which has attached the RCPs. They don't affect resources from accounts
+// outside the organization." A trust policy says neither what made its
+// role nor where it is, so read alone the bound stays; a scan's bundle
+// says each (Bundle.rcpsDoNotApply).
+//
+// The calling accounts' service control policies, and each caller's own
+// policies, where a placed grant may admit an AWS principal: its issuer is
+// AWS's, or its principal is not modelled. "SCPs affect only IAM users and
+// roles that are managed by accounts that are part of the organization"
+// (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html),
+// never a token's holder or a service. A caller in another account is
+// allowed "only if both evaluations return a decision of Allow", its own
+// account's included
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic-cross-account.html),
+// and in any account an explicit deny in the identity-based policies,
+// permissions boundaries or session policies that apply to the request
+// refuses it
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-denyallow.html).
+//
+// This account's identity providers, where a placed grant may be read
+// through one, as needsAProvider says, an identity pool's only where it is
+// written as an OIDC provider's ARN, which names a provider of the account
+// the ARN names; and the identity providers of each identity pool's
+// account, where a placed grant is an identity pool's, as readByAPool says.
+//
+// The settings of each audience, for each issuer that mints tokens to
+// people with no account.
+func boundsOf(placed []placed, rcps string) *Bounds {
 	b := &Bounds{}
 	var names []string
 	add := func(id, issuer, platform string) {
 		b.Items = append(b.Items, Bound{Bound: id, Issuer: issuer, Sentence: withoutControls(boundWords(id, platform))})
 		names = append(names, boundName(id, platform))
 	}
-	for _, id := range []string{rcpBound, scpBound, providersBound} {
-		add(id, "", "")
+	awsPrincipals, providers, pools := false, false, false
+	for _, p := range placed {
+		if p.placement.Outcome == ring.Placed {
+			awsPrincipals = awsPrincipals || p.issuer == aws.AWSPrincipalIssuer || !p.facts.PrincipalModelled
+			pool := p.readByAPool()
+			pools = pools || pool
+			providers = providers || p.needsAProvider() && (!pool || strings.HasPrefix(p.principal, "arn:"))
+		}
+	}
+	if rcps == "" {
+		add(rcpBound, "", "")
+	}
+	if awsPrincipals {
+		add(scpBound, "", "")
+		add(callersBound, "", "")
+	}
+	if providers {
+		add(providersBound, "", "")
+	}
+	if pools {
+		add(poolProvidersBound, "", "")
 	}
 	for _, p := range placed {
 		if p.mintsWithoutAccounts() && !containsIssuer(b.Items, string(p.issuer)) {
 			add(settingsBound, string(p.issuer), p.platform)
 		}
 	}
+	if len(names) == 0 {
+		return nil
+	}
 	b.Sentence = withoutControls(boundsWords(names))
 	return b
+}
+
+// readWithoutAProvider are the identity providers AWS builds in whose
+// grants are read through none of the account's: "An OIDC federated
+// principal can represent an OIDC IDP in your AWS account, or the 4 built
+// in identity providers", each written by its name, while "When using a
+// OIDC provider you add to your account, such as GitHub, you specify the
+// provider's ARN"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html);
+// and "If you are using an OIDC identity provider from either Google,
+// Facebook, or Amazon Cognito, do not create a separate IAM identity
+// provider" (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html).
+// Amazon Cognito is built in and is not one of them: an identity pool reads
+// OIDC and SAML sign-ins through the IAM identity providers of its account,
+// "Choose an OIDC identity provider from the IAM IdPs in your AWS account"
+// (https://docs.aws.amazon.com/cognito/latest/developerguide/open-id.html),
+// and "Choose a SAML identity provider from the IAM IdPs in your AWS
+// account" (https://docs.aws.amazon.com/cognito/latest/developerguide/saml-identity-provider.html).
+var readWithoutAProvider = []string{"www.amazon.com", "graph.facebook.com", "accounts.google.com"}
+
+// cognitoIssuer is the issuer of every identity pool's tokens, normalised.
+const cognitoIssuer trust.IssuerRef = "https://cognito-identity.amazonaws.com"
+
+// needsAProvider reports whether a grant may be read through one of this
+// account's identity providers, an identity pool's grant aside, which
+// readByAPool answers for unless it is written as an OIDC provider's ARN:
+// one of a SAML provider, which "must be in the same
+// account that the role is in"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_saml.html);
+// one of an OIDC provider, unless the statement writes it by the name of
+// Login with Amazon, Facebook or Google, since no page says whether any
+// other name, as a host written alone, is read without a provider of the
+// account; the face of a "*" whose actions a token or a SAML sign-in may be
+// presented through; and one whose principal is not modelled, which may be
+// any.
+func (p placed) needsAProvider() bool {
+	switch {
+	case !p.facts.PrincipalModelled || aws.IsSAMLIssuer(p.issuer):
+		return true
+	case p.issuer == "":
+		return p.facts.Issuerless != aws.AWSServices
+	case strings.HasPrefix(string(p.issuer), "https://"):
+		return !slices.Contains(readWithoutAProvider, p.principal)
+	}
+	return false
+}
+
+// readByAPool reports whether the grant is an identity pool's, whose
+// sign-ins are read through the identity providers of the pool's own
+// account, which need not be the role's: "Enhanced-flow authentication
+// requires that the IAM role be in the same AWS account as the identity
+// pool. But in basic authentication, where your application composes the
+// AssumeRoleWithWebIdentity request, your application can request to
+// assume a role in a different account. Your cross-account assume role
+// request will fail, though, if the destination role has a legacy trust
+// policy that doesn't enforce the aud condition."
+// (https://docs.aws.amazon.com/cognito/latest/developerguide/iam-roles.html).
+// So a grant with no aud condition admits only pools of the role's own
+// account, whose providers the bound still names truly as each pool's.
+// The pool's account is never read as the role's: aud carries "the identity
+// pool ID", a region and an id, and the pool's account is in its token
+// alone, which "contains information about the originating AWS account of
+// the identity pool" (the same page); and the engine reads no pool, nor
+// which flow a pool uses.
+func (p placed) readByAPool() bool {
+	return p.issuer == cognitoIssuer
 }
 
 // mintsWithoutAccounts reports whether a term of the grant is placed with

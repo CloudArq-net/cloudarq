@@ -1,5 +1,108 @@
 # Changelog
 
+## v0.8.0
+
+AWS: `ForAnyValue:StringEquals` and `ForAnyValue:StringLike` on a condition key AWS documents as
+multivalued, as a Cognito identity pool's `amr`, and a pasted token's claim written as a list
+where its issuer's tokens may carry several values; what explain says of a grant of another kind
+than the caller; each bound named only where it can narrow a grant the rings place, an identity
+pool's providers named as its own account's, and resource control policies left out where a
+scan's bundle shows they do not apply; and a condition key's name in a pasted token, read as AWS
+reads it.
+
+- **ForAnyValue on a multivalued key.** The set is the values one of the request's values must
+  take, and a request without the key is outside it, in an Allow and in a Deny: AWS gives both
+  operators as "At least one condition key value in the request must match one of the values in
+  your policy". The grant's sentence and its way say `amr` includes the value, and the row reads
+  "one of its values:" before its words. Any other operator under `ForAnyValue`, `ForAnyValue` on
+  a key AWS does not document as multivalued, and two `ForAnyValue` conditions on one claim, each
+  of which a different value may meet, stay not evaluated, with a note that says which. A Deny
+  that shuts an identity pool's guests out on `amr` is now applied; the role's Allow stays at
+  anyone, unknown, since which providers a pool trusts and whether it admits guests is not read.
+- **A list in a token.** `--token` reads a claim written as a list of strings, on a claim the
+  census records the issuer's tokens may carry with several values, as the values it carries,
+  for a key read from `ForAnyValue`: one of them in the set meets the condition, and none misses
+  it. A token without the claim fails it, and explain says the grant requires one of its values
+  to be the value, as it says for a list that misses. A list on any other claim, an empty list,
+  one holding anything but strings, and a list under an operator without a set prefix stay not
+  evaluated. The token the admits view prints carries such a claim as a list of its one value,
+  as `"amr": ["unauthenticated"]`, and explain recognises it as the grant's own.
+- **A grant of another kind.** explain says what a grant trusts where the caller is of another
+  kind, and never a claim the caller cannot carry. A token that names its issuer, against a grant
+  of an AWS principal, a service or a SAML provider, read "grant 1 rejects it on iss", and reads
+  "grant 1 trusts only AWS principals". A token that names no issuer and carries
+  `aws:principalaccount`, `aws:principalarn` or `aws:principalorgid`, as the admits view's token
+  for an AWS principal's grant does, is read as an AWS principal's, which a grant of an identity
+  provider, a service or a SAML provider does not admit: it read "grant 2 rejects it on aud", and
+  a grant of a provider or a service with no condition admitted it; it reads "grant 2 trusts only
+  tokens from GitHub". The grant's heading says the same, and its sentence through which action
+  each assumes a role. A Deny of another kind does not refuse the caller, and no longer may.
+  `excludes` stays `iss` for a token, which carries one, and is null for an AWS principal's.
+- **Each bound where it can apply.** The line of bounds beside the rings named the organisation's
+  resource control policies, the calling accounts' service control policies and this account's
+  identity providers whatever the grants were, so a policy trusting only GitHub's provider named
+  service control policies, which affect only the principals of an organisation's accounts, and a
+  policy trusting only Google named this account's identity providers, which its grant is not read
+  through. Each is now named only where it can narrow a grant the rings place. Resource control
+  policies stay on every answer to a policy read alone: STS supports them, and they apply to the role an assumption
+  authorises. Service control policies, and a new bound, `caller-permissions`, "each caller's own
+  policies", are named where a grant may admit an AWS principal: a Deny in a caller's own policies
+  refuses it in any account, a permissions boundary or session policy that does not allow it
+  refuses a role named as a principal by its ARN, and a caller in another account, or one a grant
+  admits by naming its account, must also be allowed by its own identity-based policies, so
+  "admitted by grant 1" is true of the trust policy alone. This account's identity providers are
+  named where a grant trusts a SAML provider, an OIDC provider written as the account's, a `*` a
+  token or a SAML sign-in may be presented through, or a principal the parser does not model; a
+  grant of `accounts.google.com`, `graph.facebook.com` or `www.amazon.com`, providers AWS builds
+  in, written by its name, is read through none of them. A line of one bound reads "This can
+  narrow the rings and was not read:", in an Azure answer too.
+- **An identity pool's own account.** A grant of `cognito-identity.amazonaws.com` named this
+  account's identity providers, but a pool reads OIDC and SAML sign-ins through the IAM identity
+  providers of its own account, and a pool in another account can assume a role whose trust policy
+  enforces the `aud` condition: "in basic authentication, where your application composes the
+  `AssumeRoleWithWebIdentity` request, your application can request to assume a role in a different
+  account. Your cross-account assume role request will fail, though, if the destination role has a
+  legacy trust policy that doesn't enforce the `aud` condition"
+  (https://docs.aws.amazon.com/cognito/latest/developerguide/iam-roles.html). A pool id names a
+  region and no account, so the bound is now `pool-identity-providers`, "the identity providers of
+  each identity pool's account", named beside this account's only where another grant needs them
+  or the pool is written as an OIDC provider's ARN, which names a provider of the account the ARN
+  names.
+- **Resource control policies where a bundle shows they apply.** A scan's answer named the
+  organisation's resource control policies on every role, though AWS says they do not reach a
+  service-linked role ("the service-linked role's trust policy is also not impacted by RCPs"), a
+  resource in the management account ("They have no effect on resources in the management
+  account") or an account outside the organization (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html).
+  Where the bundle records the role as AWS's for one of its services, its account as the
+  Organization's management account, or its account as in no Organization, the answer says so in
+  a new field, `rcpsDoNotApply` (`service-linked-role`, `management-account`, `not-a-member`), and
+  its bounds no longer name them; the three service-linked roles of a scan answer with no line of
+  bounds at all. Where the bundle does not read the Organization, was refused it, or lists no path,
+  the bound stays. A re-mark says the bound again from the field it keeps, never from the bounds
+  kept. It declines an answer whose field is none of the three; one that says
+  `service-linked-role` beside a finding, or of grants that are not one service's alone with one
+  that admits; and one whose findings say otherwise of where the role is. Where an answer keeps no
+  finding, nothing in it shows where its role is, so `management-account` and `not-a-member` are
+  taken as kept, as is `service-linked-role` of a role at "/" trusting one service alone.
+- **A key's name in a token.** AWS reads a condition key's name without regard to case: "Context
+  key names are not case-sensitive". A payload that describes an AWS principal by
+  `aws:PrincipalAccount`, as policies write the key, read "Not admitted: one claim short of grant
+  1" against a grant to that account, was not refused by a Deny of the account, and was admitted
+  by a grant of GitHub's provider with no condition. It is now admitted by the account's grant,
+  refused by the Deny, and read as an AWS principal's, which the provider's grant does not admit.
+  A token's claim names are case-sensitive, and AWS does not say whether it reads a claim written
+  in another case, as `SUB` for `sub`. Such a claim, a key carried twice in two cases, as
+  `aws:PrincipalAccount` beside `AWS:principalaccount`, and a name that is the key only if a letter
+  outside ASCII folds onto another leave the key not evaluated where their values disagree, and
+  settle it where they agree; a key every one of them fails is rejected, and the sentence names
+  each. What kind of principal a token describes, and its issuer, are read the same way: a token
+  whose issuer is written `Iss`, or `ISS` beside `iss`, or whose `aws:PrincipalAccount` is written
+  only with a letter outside ASCII, was admitted, refused or rejected on its issuer or its kind
+  where a reading AWS may take decides otherwise. Its iss row is now not evaluated there, so an
+  Allow may admit it and a Deny may refuse it.
+- **The WebAssembly build** is 400,633 bytes brotli, built by `web/engine/build.sh` from its tag,
+  7,791 bytes more than v0.7.0's 392,842; its budget is 410,000 bytes brotli, where it was 400,000.
+
 ## v0.7.0
 
 Microsoft Entra: who can sign in as an application or a user-assigned managed identity through

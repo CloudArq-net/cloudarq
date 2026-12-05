@@ -10,7 +10,7 @@ Only tokens whose subject is exactly repo:acme/app:ref:refs/heads/main can assum
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
 github:acme: its name may pass to another owner.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "AudienceByOaud" · Allow · https://token.actions.githubusercontent.com · outsider · exact
 This role admits any token from token.actions.githubusercontent.com whose oaud is sts.amazonaws.com and whose sub is repo:acme/app:ref:refs/heads/main.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -21,8 +22,9 @@ const (
 	// write-all or read-all, at the top or in a job: every scope at once,
 	// id-token among them.
 	ruleBroadGrant = "broad-grant"
-	// A job holds a grant other than the one jobGrants names for it, or a
-	// job jobGrants names is not in the workflow.
+	// A job holds a grant other than the one jobGrants names for it (or,
+	// in a workflow outside the release tree, other than outsideGrant), or
+	// a job jobGrants names is not in the workflow.
 	ruleJobGrant = "job-grant"
 	// id-token: write in a workflow that an event outside idTokenEvents can
 	// start, where code or text from outside the repository can reach a job
@@ -65,6 +67,18 @@ var jobGrants = map[string]map[string]map[string]string{
 	},
 }
 
+// outsideGrant is the one grant other than nothing that a job may hold
+// without jobGrants naming it, and only in a workflow the release tree does
+// not hold: reading the repository's contents. A repository that publishes
+// only part of what it holds can keep a workflow of its own, and where that
+// repository is private, a token that holds nothing cannot clone it.
+// jobGrants cannot name such a workflow: this file is published, and would
+// then name a file the release tree does not hold and fail its own rule
+// that every workflow jobGrants names is there to be read. Every other rule
+// holds that workflow as it holds every other, and a workflow jobGrants
+// names keeps jobGrants' rule wherever it is.
+var outsideGrant = map[string]string{"contents": "read"}
+
 // idTokenEvents are the only events that may start a workflow that grants
 // id-token: write: a push, which needs write access to the repository, and a
 // run started by hand by someone who has it. Every other event (a pull
@@ -97,7 +111,9 @@ type examined struct {
 //   - the workflow grants its token nothing at the top (permissions: {}), and
 //     no job holds more than jobGrants names for it, never write-all or
 //     read-all, so a compromised step has no access it was not given on
-//     purpose;
+//     purpose; a job of a workflow the release tree does not hold, which
+//     jobGrants does not name, may also read the repository's contents
+//     (outsideGrant), and nothing more;
 //   - a workflow that can ask for a signing identity (id-token: write) starts
 //     only from a push or by hand;
 //   - every uses:, actions, reusable workflows and docker:// alike, is pinned
@@ -108,6 +124,7 @@ type examined struct {
 //   - every workflow jobGrants names is there to be read.
 func TestWorkflowsArePinnedAndHoldNoCredentials(t *testing.T) {
 	paths := workflowPaths(t)
+	outside, from := workflowsOutsideTheReleaseTree(t, moduleRoot(t))
 	var total examined
 	seen := map[string]bool{}
 	for _, path := range paths {
@@ -117,7 +134,7 @@ func TestWorkflowsArePinnedAndHoldNoCredentials(t *testing.T) {
 		}
 		name := filepath.Base(path)
 		seen[name] = true
-		read, found := checkWorkflow(name, string(raw))
+		read, found := checkWorkflow(name, string(raw), !outside[name])
 		for _, v := range found {
 			t.Errorf("%s:%s", name, v)
 		}
@@ -136,16 +153,98 @@ func TestWorkflowsArePinnedAndHoldNoCredentials(t *testing.T) {
 		t.Fatalf("%d events, %d jobs, %d actions and %d checkouts in %d workflows; this test examined too little",
 			total.events, total.jobs, total.actions, total.checkouts, len(paths))
 	}
-	t.Logf("read %d workflows: %d events, %d jobs, %d job grants, %d actions and %d checkouts",
-		len(paths), total.events, total.jobs, total.grants, total.actions, total.checkouts)
+	t.Logf("read %d workflows, %d of them outside the release tree (%s): %d events, %d jobs, %d job grants, %d actions and %d checkouts",
+		len(paths), len(outside), from, total.events, total.jobs, total.grants, total.actions, total.checkouts)
 }
 
-// workflowFixtures is every file under testdata/workflows: the name each is
-// read as (jobGrants keys on it), and the one rule it breaks, "" for a
-// control that breaks none. Each fixture passes every check but one, so
-// each rule is shown refusing on its own; those read as release.yml each
+// workflowsOutsideTheReleaseTree is the workflows, by name, that git tracks
+// under .github/workflows and the release tree (releaseTree) does not hold,
+// and how the release tree was found. Where every file git tracks is
+// published, or no git work tree holds root, there are none, and jobGrants
+// alone rules every job. A workflow git does not track is held as one the
+// release tree holds, to the stricter rule, so one written and not yet
+// added is never let off.
+func workflowsOutsideTheReleaseTree(t *testing.T, root string) (outside map[string]bool, from string) {
+	t.Helper()
+	tree, from := releaseTree(t, root)
+	outside = map[string]bool{}
+	if !gitTopLevel(root) {
+		return outside, from
+	}
+	published := map[string]bool{}
+	for _, p := range tree {
+		published[p] = true
+	}
+	for _, p := range gitFiles(t, root, ":(glob).github/workflows/*") {
+		if !published[p] {
+			outside[path.Base(p)] = true
+		}
+	}
+	return outside, from
+}
+
+// TestAWorkflowIsOutsideTheReleaseTreeOnlyWhereTheAllowlistLeavesItOut
+// holds workflowsOutsideTheReleaseTree to a git work tree of its own: with
+// an allowlist that names one of two tracked workflows, the other is
+// outside and a third, untracked, is not; without the allowlist, every
+// tracked file is the release tree and no workflow is outside it; and a
+// tree git does not hold has none outside.
+func TestAWorkflowIsOutsideTheReleaseTreeOnlyWhereTheAllowlistLeavesItOut(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, want ...string) {
+		t.Helper()
+		outside, from := workflowsOutsideTheReleaseTree(t, root)
+		if got := strings.Join(sortedKeys(outside), ","); got != strings.Join(want, ",") {
+			t.Errorf("%s (%s): outside the release tree %q; want %q", when, from, got, strings.Join(want, ","))
+		}
+	}
+
+	write("README.md", "a tree that is not a git work tree\n")
+	check("no git work tree")
+
+	git("init", "-q")
+	write(".github/workflows/published.yml", "name: published\n")
+	write(".github/workflows/kept.yml", "name: kept\n")
+	write(".github/workflows/not-added.yml", "name: not added\n")
+	// One line a string each: the projection reads a document's name after a quote, and would read
+	// one after an escaped newline as a name beginning with n.
+	write("lists/allowlist.txt", "# the release tree\n"+
+		"README.md\n"+
+		".github/workflows/published.yml\n")
+	git("add", "README.md", ".github/workflows/published.yml", ".github/workflows/kept.yml", "lists/allowlist.txt")
+	check("an allowlist naming published.yml", "kept.yml")
+
+	git("rm", "-q", "--cached", "lists/allowlist.txt")
+	check("no allowlist tracked")
+}
+
+// workflowFixture is a file under testdata/workflows, the name it is read
+// as (jobGrants keys on it), and the one rule it breaks, "" for a control
+// that breaks none.
+type workflowFixture struct{ file, as, rule string }
+
+// workflowFixtures are read as workflows the release tree holds, and
+// outsideFixtures as workflows it does not. Between them they are every
+// file under testdata/workflows. Each fixture passes every check but one,
+// so each rule is shown refusing on its own; those read as release.yml each
 // change one thing in release-shape.yml.
-var workflowFixtures = []struct{ file, as, rule string }{
+var workflowFixtures = []workflowFixture{
 	{"release-shape.yml", "release.yml", ""},
 	{"tag-pin.yml", "tag-pin.yml", rulePin},
 	{"short-sha.yml", "short-sha.yml", rulePin},
@@ -170,6 +269,14 @@ var workflowFixtures = []struct{ file, as, rule string }{
 	{"short-go-version.yml", "release.yml", ruleGoVersion},
 	{"setup-go-from-file.yml", "release.yml", ruleGoVersion},
 	{"setup-go-after-a-block-scalar-name.yml", "setup-go-after-a-block-scalar-name.yml", ruleGoVersion},
+	{"published-reads-contents.yml", "checks.yml", ruleJobGrant},
+}
+
+var outsideFixtures = []workflowFixture{
+	{"outside-reads-contents.yml", "checks.yml", ""},
+	{"outside-writes-contents.yml", "checks.yml", ruleJobGrant},
+	{"outside-writes-pull-requests.yml", "checks.yml", ruleJobGrant},
+	{"outside-release-reads-contents.yml", "release.yml", ruleJobGrant},
 }
 
 // fixtureToolchain is the Go every fixture's setup-go means to install. It
@@ -180,7 +287,8 @@ const fixtureToolchain = "1.27.1"
 // TestEachWorkflowFixtureIsRefusedForItsOwnReason holds the two checks to
 // the fixtures: each fixture breaks exactly the rule it is named for and no
 // other, across the workflow check and the toolchain check together, and
-// each control breaks none. Today's ci.yml is held as a control beside them.
+// each control breaks none, read as in the release tree or outside it as its
+// table says. Today's ci.yml is held as a control beside them.
 func TestEachWorkflowFixtureIsRefusedForItsOwnReason(t *testing.T) {
 	dir := filepath.Join("testdata", "workflows")
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
@@ -188,35 +296,56 @@ func TestEachWorkflowFixtureIsRefusedForItsOwnReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := map[string]bool{}
-	for _, f := range workflowFixtures {
+	for _, f := range append(append([]workflowFixture{}, workflowFixtures...), outsideFixtures...) {
 		listed[f.file] = true
 	}
 	for _, f := range files {
 		if !listed[filepath.Base(f)] {
-			t.Errorf("%s is under %s and not in workflowFixtures, so nothing holds it to a reason", filepath.Base(f), dir)
+			t.Errorf("%s is under %s and in neither workflowFixtures nor outsideFixtures, so nothing holds it to a reason", filepath.Base(f), dir)
 		}
 	}
 
 	refused := map[string]int{}
-	controls := 0
-	for _, f := range workflowFixtures {
-		raw, err := os.ReadFile(filepath.Join(dir, f.file))
-		if err != nil {
-			t.Errorf("%s: %v", f.file, err)
-			continue
+	controls, outsideControls, outsideRefused := 0, 0, 0
+	for _, table := range []struct {
+		fixtures  []workflowFixture
+		published bool
+		where     string
+	}{
+		{workflowFixtures, true, "in the release tree"},
+		{outsideFixtures, false, "outside the release tree"},
+	} {
+		for _, f := range table.fixtures {
+			raw, err := os.ReadFile(filepath.Join(dir, f.file))
+			if err != nil {
+				t.Errorf("%s: %v", f.file, err)
+				continue
+			}
+			_, lint := checkWorkflow(f.as, string(raw), table.published)
+			_, _, tool := checkGoVersions(string(raw), fixtureToolchain)
+			found := append(lint, tool...)
+			if got := rulesOf(found); got != f.rule {
+				t.Errorf("%s, read as %s %s: broke %q; want %q\n%s", f.file, f.as, table.where, got, f.rule, listViolations(found))
+				continue
+			}
+			switch {
+			case f.rule == "" && table.published:
+				controls++
+			case f.rule == "":
+				outsideControls++
+			case table.published:
+				refused[f.rule]++
+			default:
+				outsideRefused++
+			}
 		}
-		_, lint := checkWorkflow(f.as, string(raw))
-		_, _, tool := checkGoVersions(string(raw), fixtureToolchain)
-		found := append(lint, tool...)
-		if got := rulesOf(found); got != f.rule {
-			t.Errorf("%s, read as %s: broke %q; want %q\n%s", f.file, f.as, got, f.rule, listViolations(found))
-			continue
-		}
-		if f.rule == "" {
-			controls++
-		} else {
-			refused[f.rule]++
-		}
+	}
+	// Outside the release tree a job may read the repository's contents and
+	// hold nothing more: one fixture shows the reading accepted, and the
+	// others what is refused there all the same.
+	if outsideControls == 0 || outsideRefused == 0 {
+		t.Errorf("%d fixtures outside the release tree accepted and %d refused; each needs one, or nothing shows what a job there may hold",
+			outsideControls, outsideRefused)
 	}
 	// A missing or doubled top-level permissions line is shown by
 	// TestTheTopGrantIsExactlyNothing; every other rule by a fixture here.
@@ -231,12 +360,13 @@ func TestEachWorkflowFixtureIsRefusedForItsOwnReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, lint := checkWorkflow("ci.yml", string(ci))
+	_, lint := checkWorkflow("ci.yml", string(ci), true)
 	_, _, tool := checkGoVersions(string(ci), toolchainOf(t))
 	if found := append(lint, tool...); len(found) != 0 {
 		t.Errorf("ci.yml, the control, broke %q\n%s", rulesOf(found), listViolations(found))
 	}
-	t.Logf("%d fixtures (%d controls) and ci.yml; refused for each rule: %v", len(workflowFixtures), controls, refused)
+	t.Logf("%d fixtures in the release tree (%d controls) and ci.yml; refused for each rule: %v; %d fixtures outside it (%d controls, %d refused)",
+		len(workflowFixtures), controls, refused, len(outsideFixtures), outsideControls, outsideRefused)
 }
 
 // TestTheTopGrantIsExactlyNothing: a workflow whose top holds no
@@ -255,7 +385,7 @@ jobs:
         with:
           persist-credentials: false
 `
-	if _, found := checkWorkflow("top.yml", clean); len(found) != 0 {
+	if _, found := checkWorkflow("top.yml", clean, true); len(found) != 0 {
 		t.Fatalf("the starting workflow is not clean, so it shows nothing:\n%s", listViolations(found))
 	}
 	cases := map[string]string{
@@ -267,7 +397,7 @@ jobs:
 		if text == clean {
 			t.Fatalf("%s: the replacement changed nothing", name)
 		}
-		_, found := checkWorkflow("top.yml", text)
+		_, found := checkWorkflow("top.yml", text, true)
 		if got := rulesOf(found); got != ruleTopPermissions {
 			t.Errorf("%s: broke %q; want %q\n%s", name, got, ruleTopPermissions, listViolations(found))
 		}
@@ -296,7 +426,7 @@ jobs:
         with:
           go-version: '1.27.1'
 `
-	if _, found := checkWorkflow("check.yml", clean); len(found) != 0 {
+	if _, found := checkWorkflow("check.yml", clean, true); len(found) != 0 {
 		t.Fatalf("the starting workflow is not clean, so it shows nothing:\n%s", listViolations(found))
 	}
 	if _, _, found := checkGoVersions(clean, fixtureToolchain); len(found) != 0 {
@@ -314,7 +444,7 @@ jobs:
 		if text == clean {
 			t.Fatalf("%s: the replacement changed nothing", name)
 		}
-		_, lint := checkWorkflow("check.yml", text)
+		_, lint := checkWorkflow("check.yml", text, true)
 		if got := rulesOf(lint); got != ruleUnreadable {
 			t.Errorf("%s, by the workflow check: broke %q; want %q\n%s", name, got, ruleUnreadable, listViolations(lint))
 		}
@@ -325,7 +455,7 @@ jobs:
 	}
 	// A carriage return before a line feed ends one line, as the line feed
 	// alone does.
-	if _, found := checkWorkflow("check.yml", strings.ReplaceAll(clean, "\n", "\r\n")); len(found) != 0 {
+	if _, found := checkWorkflow("check.yml", strings.ReplaceAll(clean, "\n", "\r\n"), true); len(found) != 0 {
 		t.Errorf("the workflow with each line ended by a carriage return and a line feed:\n%s", listViolations(found))
 	}
 	keys := map[string][2]string{
@@ -338,7 +468,7 @@ jobs:
 		if text == clean {
 			t.Fatalf("%s: the replacement changed nothing", name)
 		}
-		if _, found := checkWorkflow("check.yml", text); rulesOf(found) != ruleUnreadable {
+		if _, found := checkWorkflow("check.yml", text, true); rulesOf(found) != ruleUnreadable {
 			t.Errorf("%s: broke %q; want %q\n%s", name, rulesOf(found), ruleUnreadable, listViolations(found))
 		}
 	}
@@ -377,8 +507,9 @@ func TestCIChecksTheCollectorsModule(t *testing.T) {
 // checkWorkflow reads one workflow and returns what it read and every rule
 // it breaks. It reads YAML line by line, by indentation, as workflows are
 // written; whatever it does not follow is a violation of its own
-// (ruleUnreadable), refused and never accepted.
-func checkWorkflow(name, text string) (read examined, found []violation) {
+// (ruleUnreadable), refused and never accepted. published says whether the
+// release tree holds the workflow.
+func checkWorkflow(name, text string, published bool) (read examined, found []violation) {
 	lines, unread := structure(text)
 	found = append(found, unread...)
 	add := func(line int, rule, format string, args ...any) {
@@ -462,12 +593,18 @@ func checkWorkflow(name, text string) (read examined, found []violation) {
 				idToken = grantAt
 			}
 			want := jobGrants[name][id]
-			if !sameGrant(grant, want) {
+			_, named := jobGrants[name]
+			mayRead := !published && !named
+			if !sameGrant(grant, want) && !(mayRead && sameGrant(grant, outsideGrant)) {
 				line := grantAt
 				if line == 0 {
 					line = body[j].n
 				}
-				add(line, ruleJobGrant, "job %s holds %s; want %s", id, grantString(grant), grantString(want))
+				wanted := grantString(want)
+				if mayRead {
+					wanted += " or " + grantString(outsideGrant)
+				}
+				add(line, ruleJobGrant, "job %s holds %s; want %s", id, grantString(grant), wanted)
 			}
 		}
 	}

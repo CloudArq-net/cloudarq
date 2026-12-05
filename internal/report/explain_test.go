@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -231,6 +232,165 @@ func TestATokenIsNotPresentedThroughAnotherPrincipal(t *testing.T) {
 		}
 		if checked != len(c.admitted) {
 			t.Errorf("%s: %d grants checked, %d expected", c.name, checked, len(c.admitted))
+		}
+	}
+}
+
+// TestAKeyIsReadByItsNameAsAWSReadsIt: "Condition key names are not
+// case-sensitive" (AWS's Condition element page), so a payload describing an
+// AWS principal by aws:PrincipalAccount, as policies write it, is read for
+// the key the parser files as aws:principalaccount, in every view: a grant
+// to the account admits it, a Deny of the account refuses it, and a grant
+// trusting another kind of principal is not one it reaches. A token's claim
+// names are case-sensitive (RFC 7519), and AWS does not say whether it reads
+// a claim whose name differs in case, nor which of two values it compares
+// when a payload carries a key twice in two cases, nor any folding of a
+// letter outside ASCII: each leaves the key open where the values disagree,
+// and settled where they agree.
+func TestAKeyIsReadByItsNameAsAWSReadsIt(t *testing.T) {
+	const (
+		partner   = `{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`
+		anyAWS    = `{"Sid":"AnyAWS","Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`
+		refused   = `{"Sid":"NotPartner","Effect":"Deny","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`
+		anyGitHub = `{"Sid":"AnyGitHub","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}`
+		main      = `{"Sid":"DeployFromMain","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+		pool      = `{"Sid":"SignedIn","Effect":"Allow","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":"us-east-1:12345678-abcd-abcd-abcd-123456789012"},"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"}}}`
+		github    = `"iss":"https://token.actions.githubusercontent.com"`
+		cognito   = `"iss":"https://cognito-identity.amazonaws.com","aud":"us-east-1:12345678-abcd-abcd-abcd-123456789012"`
+		onMain    = `"repo:acme/infra:ref:refs/heads/main"`
+		elsewhere = `"repo:another/infra:ref:refs/heads/main"`
+		reviewed  = `{"aws:PrincipalAccount":"111122223333"}`
+		twice     = `{"aws:PrincipalAccount":"111122223333","AWS:principalaccount":"444455556666"}`
+	)
+	for _, c := range []struct {
+		name, token string
+		policy      []byte
+		result      string
+		// sid is the grant read below, the first of that Sid; key is the
+		// claim whose row is read, with the result it must carry
+		sid, key, row string
+		admitted      bool
+		words         string
+	}{
+		{"the account as policies write its key", reviewed, policyOf(partner), "admitted", "Partner", "aws:principalaccount", satisfies, true, "Every claim grant 1 names is satisfied: aws:principalaccount."},
+		{"another account in capitals", `{"AWS:PRINCIPALACCOUNT":"444455556666"}`, policyOf(partner), "not admitted", "Partner", "aws:principalaccount", fails, false, "the token carries 444455556666; grant 1 admits only 111122223333"},
+		{"a grant of another kind beside it", reviewed, policyOf(partner, anyGitHub), "admitted", "AnyGitHub", "", "", false, "Grant 2's principal presents tokens from GitHub through sts:AssumeRoleWithWebIdentity, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."},
+		{"a Deny of the account", reviewed, policyOf(anyAWS, refused), "refused", "NotPartner", "aws:principalaccount", satisfies, true, "Every claim grant 3 names is satisfied: aws:principalaccount."},
+		{"the key twice, the values disagreeing", twice, policyOf(partner), "not proven", "Partner", "aws:principalaccount", notEvaluated, true, "the token carries aws:PrincipalAccount and AWS:principalaccount, which AWS reads for aws:principalaccount in any letter case; AWS does not say which of the two values it compares, so what AWS reads for aws:principalaccount is not known"},
+		{"the key twice, under a Deny", twice, policyOf(anyAWS, refused), "not proven", "NotPartner", "aws:principalaccount", notEvaluated, false, "AWS does not say which of the two values it compares"},
+		{"the key twice, the values agreeing", `{"aws:PrincipalAccount":"111122223333","AWS:principalaccount":"111122223333"}`, policyOf(partner), "admitted", "Partner", "aws:principalaccount", satisfies, true, "Every claim grant 1 names is satisfied: aws:principalaccount."},
+		{"the key twice, each value refused", `{"aws:PrincipalAccount":"444455556666","AWS:principalaccount":"555566667777"}`, policyOf(partner), "not admitted", "Partner", "aws:principalaccount", fails, false, "the token carries 444455556666; grant 1 admits only 111122223333; the token's AWS:principalaccount, which AWS reads as aws:principalaccount, fails grant 1 too"},
+		{"the key in another case before it", `{"AWS:principalaccount":"444455556666","aws:principalaccount":"111122223333"}`, policyOf(partner), "not proven", "Partner", "aws:principalaccount", notEvaluated, true, "the token carries aws:principalaccount and AWS:principalaccount, which AWS reads for aws:principalaccount in any letter case"},
+		{"the key in another case before it, each value refused", `{"AWS:principalaccount":"444455556666","aws:principalaccount":"555566667777"}`, policyOf(partner), "not admitted", "Partner", "aws:principalaccount", fails, false, "the token carries 555566667777; grant 1 admits only 111122223333; the token's AWS:principalaccount, which AWS reads as aws:principalaccount, fails grant 1 too"},
+		{"the key beyond ASCII before it in another case", `{"awſ:principalaccount":"444455556666","AWS:PrincipalAccount":"111122223333"}`, policyOf(partner), "not proven", "Partner", "aws:principalaccount", notEvaluated, true, "the token carries awſ:principalaccount, which AWS reads for aws:principalaccount only if a letter outside ASCII folds onto another"},
+		{"the key under a letter beyond ASCII", `{"awſ:principalaccount":"111122223333"}`, policyOf(partner), "not proven", "Partner", "aws:principalaccount", notEvaluated, true, "the token carries awſ:principalaccount, which AWS reads for aws:principalaccount only if a letter outside ASCII folds onto another; AWS documents no folding for it"},
+		{"a claim in capitals that matches", `{` + github + `,"aud":"sts.amazonaws.com","SUB":` + onMain + `}`, policyOf(main), "not proven", "DeployFromMain", "sub", notEvaluated, true, "the token carries SUB, which AWS reads for sub only if it reads a claim's name in other letter case; a token's claim names are case-sensitive, and AWS does not say whether it does, so what AWS reads for sub is not known"},
+		{"a claim in capitals that does not", `{` + github + `,"aud":"sts.amazonaws.com","SUB":` + elsewhere + `}`, policyOf(main), "not admitted", "DeployFromMain", "sub", fails, false, "the token carries no sub; grant 1 requires repo:acme/infra:ref:refs/heads/main; the token's SUB, which AWS may read for sub, fails grant 1 too"},
+		{"a claim beside its own name in another case", `{` + github + `,"aud":"sts.amazonaws.com","sub":` + onMain + `,"Sub":` + elsewhere + `}`, policyOf(main), "not proven", "DeployFromMain", "sub", notEvaluated, true, "the token carries Sub, which AWS reads for sub only if it reads a claim's name in other letter case"},
+		{"a claim after its own name in another case", `{` + github + `,"aud":"sts.amazonaws.com","Sub":` + elsewhere + `,"sub":` + onMain + `}`, policyOf(main), "not proven", "DeployFromMain", "sub", notEvaluated, true, "the token carries Sub, which AWS reads for sub only if it reads a claim's name in other letter case"},
+		{"the audience in capitals beside an empty azp", `{` + github + `,"azp":"","AUD":"sts.amazonaws.com","sub":` + onMain + `}`, policyOf(main), "not proven", "DeployFromMain", "aud", notEvaluated, true, "the token carries AUD, which AWS reads for aud only if it reads a claim's name in other letter case"},
+		{"azp in capitals", `{` + github + `,"AZP":"sts.amazonaws.com","aud":"api://another","sub":` + onMain + `}`, policyOf(main), "not proven", "DeployFromMain", "aud", notEvaluated, true, "the token carries AZP, which AWS reads for aud only if it reads a claim's name in other letter case; a token's claim names are case-sensitive, and AWS does not say whether it does, so what AWS reads for aud is not known"},
+		{"a list in capitals", `{` + cognito + `,"AMR":["authenticated","cognito-idp.us-east-1.amazonaws.com/us-east-1_abc"]}`, policyOf(pool), "not proven", "SignedIn", "amr", notEvaluated, true, "the token carries AMR, which AWS reads for amr only if it reads a claim's name in other letter case"},
+		{"a list beside its own name in another case", `{` + cognito + `,"amr":["authenticated"],"Amr":["unauthenticated"]}`, policyOf(pool), "not proven", "SignedIn", "amr", notEvaluated, true, "the token carries Amr, which AWS reads for amr only if it reads a claim's name in other letter case"},
+	} {
+		e := explanationFor(t, c.policy, []byte(c.token))
+		if e.Result != c.result {
+			t.Errorf("%s: result %q, want %q: %s", c.name, e.Result, c.result, e.Sentence)
+		}
+		at := slices.IndexFunc(e.Grants, func(o Outcome) bool { return o.Sid == c.sid })
+		if at < 0 {
+			t.Errorf("%s: no grant %s", c.name, c.sid)
+			continue
+		}
+		o := e.Grants[at]
+		if o.Admitted != c.admitted || !strings.Contains(o.Sentence, c.words) {
+			t.Errorf("%s: grant %d admitted %v, want %v; its sentence does not say %q:\n%s", c.name, o.Number, o.Admitted, c.admitted, c.words, o.Sentence)
+		}
+		if c.key == "" {
+			continue
+		}
+		if results(o)[c.key] != c.row {
+			t.Errorf("%s: %s is %q, want %q", c.name, c.key, results(o)[c.key], c.row)
+		}
+		// Every name the token carries the key under is read for the key,
+		// and none is said to be a claim the grant does not name.
+		for _, row := range o.Claims {
+			if row.Result == notNamed || row.ReadFrom != "" && strings.EqualFold(row.ReadFrom, row.Claim) {
+				t.Errorf("%s: grant %d has the row %+v", c.name, o.Number, row)
+			}
+		}
+	}
+}
+
+// TestWhatATokenIsIsReadAsAWSMayReadIt: the kind of principal a token
+// describes, and its issuer, are read from names AWS may read otherwise than
+// the engine does. iss is a claim of the token's, whose name AWS may read in
+// another case, as it may any claim's; aws:PrincipalAccount is a context
+// key, which AWS reads in any ASCII case and under no documented folding of
+// a letter outside ASCII. Where a reading AWS may take keeps the token out of
+// a grant, or lets it in, and another does not, the iss row is not
+// evaluated: an Allow may admit the token and a Deny may refuse it. Where
+// every reading decides the grant alike, it stays decided.
+func TestWhatATokenIsIsReadAsAWSMayReadIt(t *testing.T) {
+	const (
+		partner    = `{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`
+		anyGitHub  = `{"Sid":"AnyGitHub","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}`
+		denyGitHub = `{"Sid":"DenyGitHub","Effect":"Deny","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"}`
+		denyAWS    = `{"Sid":"DenyAWS","Effect":"Deny","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`
+		main       = `{"Sid":"DeployFromMain","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+		denyMain   = `{"Sid":"DenyGH","Effect":"Deny","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+		github     = `"https://token.actions.githubusercontent.com"`
+		claims     = `"aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main"`
+		otherCase  = "the token carries %s, which AWS reads for iss only if it reads a claim's name in other letter case; a token's claim names are case-sensitive, and AWS does not say whether it does, so what AWS reads for iss is not known"
+		beyond     = "the token carries awſ:principalaccount, which AWS reads for aws:principalaccount only if a letter outside ASCII folds onto another; AWS documents no folding for it, so what AWS reads for aws:principalaccount is not known, nor whether the token describes an AWS principal"
+	)
+	for _, c := range []struct {
+		name, token string
+		policy      []byte
+		result      string
+		// sid and issuer pick the grant read below; iss is the result its
+		// iss row carries, or empty for none
+		sid, issuer, iss string
+		admitted         bool
+		words            string
+	}{
+		{"iss in another case, against a Deny of every AWS principal", `{"Iss":` + github + `,` + claims + `}`, policyOf(main, denyAWS), "not proven", "DenyAWS", "aws:sts", notEvaluated, false, fmt.Sprintf(otherCase, "Iss")},
+		{"iss in another case, through the grant it names", `{"Iss":` + github + `,` + claims + `}`, policyOf(main, denyAWS), "not proven", "DeployFromMain", "", "", true, "Every claim grant 3 names is satisfied: aud and sub."},
+		{"iss as written, against a Deny of every AWS principal", `{"iss":` + github + `,` + claims + `}`, policyOf(main, denyAWS), "admitted", "DenyAWS", "aws:sts", fails, false, "a token is presented through sts:AssumeRoleWithWebIdentity"},
+		{"another issuer in another case", `{"Iss":"https://evil.example",` + claims + `}`, policyOf(main), "not proven", "DeployFromMain", "", notEvaluated, true, fmt.Sprintf(otherCase, "Iss")},
+		{"another issuer as written", `{"iss":"https://evil.example",` + claims + `}`, policyOf(main), "not admitted", "DeployFromMain", "", fails, false, "the token was issued by https://evil.example"},
+		{"another issuer in capitals beside the grant's", `{"iss":` + github + `,"ISS":"https://evil.example",` + claims + `}`, policyOf(main, denyMain), "not proven", "DenyGH", "", notEvaluated, false, fmt.Sprintf(otherCase, "ISS")},
+		{"another issuer in capitals, through the Allow", `{"iss":` + github + `,"ISS":"https://evil.example",` + claims + `}`, policyOf(main, denyMain), "not proven", "DeployFromMain", "", notEvaluated, true, fmt.Sprintf(otherCase, "ISS")},
+		{"the grant's issuer in capitals beside it", `{"iss":` + github + `,"ISS":` + github + `,` + claims + `}`, policyOf(main), "admitted", "DeployFromMain", "", satisfies, true, "Every claim grant 1 names is satisfied: aud and sub."},
+		{"two other issuers", `{"iss":"https://evil.example","ISS":"https://another.example",` + claims + `}`, policyOf(main), "not admitted", "DeployFromMain", "", fails, false, "the token was issued by https://evil.example"},
+		{"an account beyond ASCII, against a Deny of GitHub", `{"awſ:principalaccount":"111122223333"}`, policyOf(partner, denyGitHub), "not proven", "DenyGitHub", "", notEvaluated, false, beyond},
+		{"an account beyond ASCII, through its own grant", `{"awſ:principalaccount":"111122223333"}`, policyOf(partner, denyGitHub), "not proven", "Partner", "", "", true, "the token carries awſ:principalaccount, which AWS reads for aws:principalaccount only if a letter outside ASCII folds onto another"},
+		{"an account as written, against a Deny of GitHub", `{"aws:principalaccount":"111122223333"}`, policyOf(partner, denyGitHub), "admitted", "DenyGitHub", "", "", false, "the token describes an AWS principal"},
+		{"another account beyond ASCII, through any GitHub token", `{"awſ:principalaccount":"444455556666"}`, policyOf(partner, anyGitHub), "not proven", "AnyGitHub", "", notEvaluated, true, beyond},
+		{"another account as written, through any GitHub token", `{"aws:principalaccount":"444455556666"}`, policyOf(partner, anyGitHub), "not admitted", "AnyGitHub", "", "", false, "the token describes an AWS principal"},
+	} {
+		e := explanationFor(t, c.policy, []byte(c.token))
+		if e.Result != c.result {
+			t.Errorf("%s: result %q, want %q: %s", c.name, e.Result, c.result, e.Sentence)
+		}
+		at := slices.IndexFunc(e.Grants, func(o Outcome) bool { return o.Sid == c.sid && (c.issuer == "" || o.Issuer == c.issuer) })
+		if at < 0 {
+			t.Errorf("%s: no grant %s of %q", c.name, c.sid, c.issuer)
+			continue
+		}
+		o := e.Grants[at]
+		if o.Admitted != c.admitted || !strings.Contains(o.Sentence, c.words) {
+			t.Errorf("%s: grant %d admitted %v, want %v; its sentence does not say %q:\n%s", c.name, o.Number, o.Admitted, c.admitted, c.words, o.Sentence)
+		}
+		if got := results(o)["iss"]; got != c.iss {
+			t.Errorf("%s: grant %d's iss row is %q, want %q", c.name, o.Number, got, c.iss)
+		}
+		// A name that may be iss, where the iss row is open, is read for it,
+		// and is no claim the grant does not name.
+		for _, row := range o.Claims {
+			if c.iss == notEvaluated && row.Result == notNamed && strings.EqualFold(row.Claim, "iss") {
+				t.Errorf("%s: grant %d has the row %+v", c.name, o.Number, row)
+			}
 		}
 	}
 }
@@ -1157,5 +1317,178 @@ func TestTheIssuerNoTokenIsMintedByIsTheCensuss(t *testing.T) {
 	}
 	if len(named) < 9 || unread == 0 {
 		t.Fatalf("%d names, %d issuers unread; the test would examine too little", len(named), unread)
+	}
+}
+
+// TestAListOnAClaimOfSeveralValuesIsReadUnderForAnyValue: AWS gives
+// ForAnyValue:StringEquals and ForAnyValue:StringLike as "At least one
+// condition key value in the request must match one of the values in your
+// policy", and the census records a Cognito identity pool's tokens as
+// carrying amr with several values. A token that carries amr as a list of
+// strings is read as those values: one of them in the set meets the
+// condition and none misses it, in an Allow and in a Deny. A list that is
+// empty or holds anything but strings, a list on a claim the census does not
+// record as holding several values, and a list under an operator without a
+// set prefix stay not evaluated. The witness the admits view prints carries
+// amr as a list of its one value, and explain recognises it as the grant's
+// own.
+func TestAListOnAClaimOfSeveralValuesIsReadUnderForAnyValue(t *testing.T) {
+	const pool = "us-east-1:12345678-1234-1234-1234-123456789012"
+	statement := func(sid, effect, conditions string) string {
+		return `{"Sid":"` + sid + `","Effect":"` + effect + `","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{` + conditions + `}}`
+	}
+	policy := func(statements ...string) []byte {
+		return []byte(`{"Version":"2012-10-17","Statement":[` + strings.Join(statements, ",") + `]}`)
+	}
+	onPool := `"StringEquals":{"cognito-identity.amazonaws.com:aud":"` + pool + `"}`
+	guests := policy(statement("Guests", "Allow", onPool+`,"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"unauthenticated"}`))
+	facebook := policy(statement("Facebook", "Allow", onPool+`,"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"graph.*"}`))
+	noGuests := policy(statement("Pool", "Allow", onPool), statement("NoGuests", "Deny", `"ForAnyValue:StringEquals":{"cognito-identity.amazonaws.com:amr":"unauthenticated"}`))
+	plainOperator := policy(statement("Plain", "Allow", onPool+`,"StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"}`))
+	token := func(amr string) []byte {
+		return []byte(`{"iss":"https://cognito-identity.amazonaws.com","aud":"` + pool + `","sub":"us-east-1:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","amr":` + amr + `}`)
+	}
+	notEvaluatedAsAList := func(name string, e Explanation, claim string) {
+		t.Helper()
+		o := e.Grants[0]
+		why := "the token carries " + claim + " as a list, not a string, and AWS documents no rule for what a string condition compares in such a claim, so what AWS reads for " + claim + " is not known"
+		if results(o)[claim] != notEvaluated || o.Excludes != nil || !strings.Contains(o.Sentence, why) {
+			t.Errorf("%s: %s is %s, excludes %+v, sentence %q; want it not evaluated because %s", name, claim, results(o)[claim], o.Excludes, o.Sentence, why)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		policy []byte
+		amr    string
+		result string
+	}{
+		{"a guest", guests, `["unauthenticated"]`, admittedResult},
+		{"a guest written as a string", guests, `"unauthenticated"`, admittedResult},
+		{"a Facebook user", facebook, `["authenticated","graph.facebook.com"]`, admittedResult},
+		{"a Facebook user against a Deny on guests", noGuests, `["authenticated","graph.facebook.com"]`, admittedResult},
+		{"a guest against a Deny on guests", noGuests, `["unauthenticated"]`, refusedResult},
+		{"a list holding a guest's value against a Deny on guests", noGuests, `["authenticated","unauthenticated"]`, refusedResult},
+	} {
+		e := explanationFor(t, c.policy, token(c.amr))
+		if e.Result != c.result {
+			t.Errorf("%s, amr %s: result %q, %q; want %s", c.name, c.amr, e.Result, plain(e.Heading), c.result)
+		}
+		if o := e.Grants[len(e.Grants)-1]; results(o)["amr"] != satisfies && results(o)["amr"] != fails {
+			t.Errorf("%s, amr %s: amr is %s; want it evaluated", c.name, c.amr, results(o)["amr"])
+		}
+	}
+	for _, c := range []struct {
+		policy   []byte
+		amr      string
+		admitted string
+	}{
+		{guests, `["authenticated","graph.facebook.com"]`, "unauthenticated"},
+		{facebook, `["unauthenticated"]`, "graph.*"},
+	} {
+		e := explanationFor(t, c.policy, token(c.amr))
+		o := e.Grants[0]
+		why := "the token carries " + strings.ReplaceAll(c.amr, " ", "") + "; grant 1 requires one of its values to be "
+		if e.Result != notAdmittedResult || o.Admitted || o.Excludes == nil || o.Excludes.Claim != "amr" || results(o)["amr"] != fails || !strings.Contains(o.Sentence, why) {
+			t.Errorf("amr %s: result %q, excludes %+v, amr %s, sentence %q; want amr to fail because %s…", c.amr, e.Result, o.Excludes, results(o)["amr"], o.Sentence, why)
+		}
+	}
+	notEvaluatedAsAList("an empty list", explanationFor(t, guests, token(`[]`)), "amr")
+	notEvaluatedAsAList("a list of a string and a number", explanationFor(t, guests, token(`["unauthenticated",1]`)), "amr")
+	notEvaluatedAsAList("a list of a sub", explanationFor(t, policy(statement("Identity", "Allow", `"StringEquals":{"cognito-identity.amazonaws.com:aud":"`+pool+`","cognito-identity.amazonaws.com:sub":"us-east-1:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"authenticated"}`)),
+		[]byte(`{"iss":"https://cognito-identity.amazonaws.com","aud":"`+pool+`","sub":["us-east-1:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"],"amr":["authenticated"]}`)), "sub")
+	github := []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},"ForAnyValue:StringEquals":{"token.actions.githubusercontent.com:amr":"pwd"}}}]}`)
+	notEvaluatedAsAList("a list of amr from an issuer whose tokens carry one", explanationFor(t, github, []byte(`{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main","amr":["pwd"]}`)), "amr")
+	if o := explanationFor(t, plainOperator, token(`["authenticated"]`)).Grants[0]; results(o)["amr"] != notEvaluated || o.Excludes != nil {
+		t.Errorf("a list under StringLike: amr is %s, excludes %+v; want it not evaluated", results(o)["amr"], o.Excludes)
+	}
+	g := answerFor(t, guests).Grants[0]
+	if !strings.Contains(g.Witness, `"amr": ["unauthenticated"]`) {
+		t.Errorf("the guests' witness is %s; want amr as a list of its one value", g.Witness)
+	}
+	if o := explanationFor(t, guests, []byte(g.Witness)).Grants[0]; !o.Admitted || !o.Witness {
+		t.Errorf("explain does not admit the guests' own witness: admitted=%v witness=%v", o.Admitted, o.Witness)
+	}
+}
+
+// TestATokenWithoutAClaimOfSeveralValuesIsWordedAsOneOfItsValues: a token
+// that carries no amr fails a ForAnyValue condition on it, which AWS gives
+// as "At least one condition key value in the request must match one of the
+// values in your policy", adding "For no matching context key or if the key
+// does not exist, the condition returns false". What the grant requires is
+// worded as it is for a token carrying amr as a list: one of its values.
+func TestATokenWithoutAClaimOfSeveralValuesIsWordedAsOneOfItsValues(t *testing.T) {
+	const pool = "us-east-1:12345678-1234-1234-1234-123456789012"
+	guests := []byte(`{"Version":"2012-10-17","Statement":[{"Sid":"Guests","Effect":"Allow","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":"` + pool + `"},"ForAnyValue:StringLike":{"cognito-identity.amazonaws.com:amr":"unauthenticated"}}}]}`)
+	e := explanationFor(t, guests, []byte(`{"iss":"https://cognito-identity.amazonaws.com","aud":"`+pool+`","sub":"us-east-1:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}`))
+	o := e.Grants[0]
+	why := "the token carries no amr; grant 1 requires one of its values to be unauthenticated"
+	if e.Result != notAdmittedResult || o.Excludes == nil || o.Excludes.Claim != "amr" || results(o)["amr"] != fails || !strings.Contains(o.Sentence, why) {
+		t.Errorf("a token without amr: result %q, excludes %+v, amr %s, sentence %q; want amr to fail because %s", e.Result, o.Excludes, results(o)["amr"], o.Sentence, why)
+	}
+}
+
+// TestAGrantOfAnotherKindSaysWhatItTrusts: a token an identity provider
+// issued is presented through sts:AssumeRoleWithWebIdentity, and an AWS
+// principal, which a payload naming no issuer describes in its own keys,
+// assumes a role through sts:AssumeRole. Neither gets in through a grant of
+// the other kind, and no claim is what keeps it out: the roll call and the
+// grant's own words say what the grant trusts, from the one fact, and never
+// a claim the caller cannot carry. A Deny of the other kind does not refuse
+// it, nor may it, whatever that Deny's conditions leave unread, and a
+// statement whose effect could not be read does not match it.
+func TestAGrantOfAnotherKindSaysWhatItTrusts(t *testing.T) {
+	const (
+		ci     = `{"Sid":"CI","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:role/ci"},"Action":"sts:AssumeRole"}`
+		github = `{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"}`
+	)
+	deploy := `{"Sid":"Deploy","Effect":"Allow","Principal":` + github + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
+	guard := `{"Sid":"OnlyAcme","Effect":"Deny","Principal":` + github + `,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringNotLike":{"token.actions.githubusercontent.com:sub":"repo:acme/*"}}}`
+	kinds := policyOf(
+		`{"Effect":"Allow","Principal":`+github+`,"Action":"sts:AssumeRoleWithWebIdentity"}`,
+		`{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}`,
+		`{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:saml-provider/Okta"},"Action":"sts:AssumeRoleWithSAML","Condition":{"StringEquals":{"SAML:aud":"https://signin.aws.amazon.com/saml"}}}`,
+		`{"Effect":"Allow","Principal":{"Federated":"cognito-identity.amazonaws.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":"us-east-1:12345678-1234-1234-1234-123456789012"}}}`)
+	token := []byte(`{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main"}`)
+	role := []byte(`{"aws:principalaccount":"111122223333","aws:principalarn":"arn:aws:iam::111122223333:role/ci"}`)
+	// the words of each grant the caller is of another kind than, by number
+	type words struct{ heading, sentence string }
+	for _, c := range []struct {
+		name                      string
+		policy, caller            []byte
+		result, heading, sentence string
+		other                     map[int]words
+		excludesIss               bool
+	}{
+		{"a token against an AWS principal's grant", policyOf(ci, deploy), token, admittedResult, "Admitted by grant 2.", "Grant 1 trusts only AWS principals; grant 2 admits it.",
+			map[int]words{1: {"Not admitted: grant 1 trusts only AWS principals.", "Grant 1's principal is an AWS principal, which assumes a role through sts:AssumeRole, and a token is presented through sts:AssumeRoleWithWebIdentity."}}, true},
+		{"an AWS role against a GitHub provider's grant", policyOf(ci, deploy), role, admittedResult, "Admitted by grant 1.", "Grant 1 admits it; grant 2 trusts only tokens from GitHub.",
+			map[int]words{2: {"Not admitted: grant 2 trusts only tokens from GitHub.", "Grant 2's principal presents tokens from GitHub through sts:AssumeRoleWithWebIdentity, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."}}, false},
+		{"an AWS role against a Deny of a GitHub provider it does not apply", policyOf(ci, guard), role, admittedResult, "Admitted by grant 1.", "Grant 1 admits it; grant 2 does not refuse it.",
+			map[int]words{2: {"Not refused: grant 2 refuses only tokens from GitHub.", "Grant 2's principal presents tokens from GitHub through sts:AssumeRoleWithWebIdentity, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."}}, false},
+		{"a token against an AWS principal's statement whose effect could not be read", policyOf(strings.Replace(ci, `"Allow"`, `"Maybe"`, 1), deploy), token, admittedResult, "Admitted by grant 2.", "Grant 1 does not match it; grant 2 admits it.",
+			map[int]words{1: {"Not matched: grant 1 names only AWS principals.", "Grant 1's principal is an AWS principal, which assumes a role through sts:AssumeRole, and a token is presented through sts:AssumeRoleWithWebIdentity."}}, true},
+		{"an AWS role against grants of every other kind", kinds, role, notAdmittedResult, "Not admitted by any grant.", "Grant 1 trusts only the SAML provider Okta; grant 2 trusts only the service ec2.amazonaws.com; grant 3 trusts only tokens from cognito-identity.amazonaws.com; grant 4 trusts only tokens from GitHub.",
+			map[int]words{
+				1: {"Not admitted: grant 1 trusts only the SAML provider Okta.", "Grant 1's principal is the SAML provider Okta, whose sign-ins assume a role through sts:AssumeRoleWithSAML, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."},
+				2: {"Not admitted: grant 2 trusts only the service ec2.amazonaws.com.", "Grant 2's principal is the service ec2.amazonaws.com, which assumes a role through sts:AssumeRole, and the token describes an AWS principal, not a service."},
+				3: {"Not admitted: grant 3 trusts only tokens from cognito-identity.amazonaws.com.", "Grant 3's principal presents tokens from cognito-identity.amazonaws.com through sts:AssumeRoleWithWebIdentity, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."},
+				4: {"Not admitted: grant 4 trusts only tokens from GitHub.", "Grant 4's principal presents tokens from GitHub through sts:AssumeRoleWithWebIdentity, and the token describes an AWS principal, which assumes a role through sts:AssumeRole."},
+			}, false},
+	} {
+		e := explanationFor(t, c.policy, c.caller)
+		if e.Result != c.result || plain(e.Heading) != c.heading || e.Sentence != c.sentence {
+			t.Errorf("%s: result %q, heading %q, sentence %q; want %q, %q, %q", c.name, e.Result, plain(e.Heading), e.Sentence, c.result, c.heading, c.sentence)
+		}
+		for n, want := range c.other {
+			o := e.Grants[n-1]
+			if o.Admitted || plain(o.Heading) != want.heading || o.Sentence != want.sentence {
+				t.Errorf("%s: grant %d admitted %v, heading %q, sentence %q; want %q, %q", c.name, n, o.Admitted, plain(o.Heading), o.Sentence, want.heading, want.sentence)
+			}
+			// the token carries iss, which the grant's issuer is not; an AWS
+			// principal carries no claim the grant's term names
+			if iss := o.Excludes != nil && o.Excludes.Claim == "iss" && o.Excludes.Constraint == o.Issuer; iss != c.excludesIss || !c.excludesIss && o.Excludes != nil {
+				t.Errorf("%s: grant %d excludes %+v", c.name, n, o.Excludes)
+			}
+		}
 	}
 }

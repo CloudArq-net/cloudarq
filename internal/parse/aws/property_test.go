@@ -417,9 +417,14 @@ func multivaluedKeyOf(principal string) string {
 // statement, never narrow what it admits: an Allow admits every token it
 // admitted before, and is empty only if it was. AWS does not document what
 // an operator without a set prefix does on such a key, so no reading of one
-// may take a token away, and the one a set prefix gives is not modelled
-// either. A Deny with such a condition is not applied at all, and refuses no
-// token: refusing one would rest on a comparison AWS does not document. That
+// may take a token away. ForAnyValue with StringEquals or StringLike is the
+// one that may: AWS gives it as "At least one condition key value in the
+// request must match one of the values in your policy", so a token it
+// refuses is one with no value it lists, a token without the key among
+// them; tokens carry amr half the time, so that both sides are drawn. A
+// Deny with a condition AWS leaves undocumented is not applied at all, and
+// refuses no token: refusing one would rest on a comparison AWS does not
+// document. That
 // a Deny refuses no more than it did before the condition was added cannot
 // see the defect, since a Deny applied with one more condition refuses a
 // subset of what it refused. The Denies the addition withdrew are counted,
@@ -428,9 +433,17 @@ func multivaluedKeyOf(principal string) string {
 // held to the same, a cluster's aud standing for it. The census's keys that
 // may hold several values, GitHub's and Google's amr and a cluster's aud,
 // must each have been read as such, or the property examined only keys the
-// parser never reads.
+// parser never reads, and a ForAnyValue condition must have refused a
+// token, or the clause allowing it examined nothing.
 func TestConditionsOnAMultivaluedKeyNeverNarrow(t *testing.T) {
+	// A run of a hundred draws refuses no token by ForAnyValue now and
+	// then, the refusals coming in clusters, so up to three more runs are
+	// added before the guard reads the counts; a parser that never reads
+	// ForAnyValue refuses none in any.
 	examined := checkConditionsOnAMultivaluedKey(t, censusVocabulary)
+	for runs := 1; runs < 4 && !examined.everyCase(); runs++ {
+		examined = examined.plus(checkConditionsOnAMultivaluedKey(t, censusVocabulary))
+	}
 	if !examined.everyCase() {
 		t.Fatalf("%s; every count must be positive", examined)
 	}
@@ -456,16 +469,17 @@ func TestTheMultivaluedGuardRefusesARunThatExaminedNothing(t *testing.T) {
 	if unread.everyCase() {
 		t.Errorf("over a vocabulary that knows no issuer, %s passes the guard", unread)
 	}
-	if every := (multivaluedCounts{1, 1, 1, 1, 1, 1}); !every.everyCase() {
+	if every := (multivaluedCounts{1, 1, 1, 1, 1, 1, 1}); !every.everyCase() {
 		t.Errorf("%s is refused", every)
 	}
 	for _, one := range []multivaluedCounts{
-		{0, 1, 1, 1, 1, 1},
-		{1, 0, 1, 1, 1, 1},
-		{1, 1, 0, 1, 1, 1},
-		{1, 1, 1, 0, 1, 1},
-		{1, 1, 1, 1, 0, 1},
-		{1, 1, 1, 1, 1, 0},
+		{0, 1, 1, 1, 1, 1, 1},
+		{1, 0, 1, 1, 1, 1, 1},
+		{1, 1, 0, 1, 1, 1, 1},
+		{1, 1, 1, 0, 1, 1, 1},
+		{1, 1, 1, 1, 0, 1, 1},
+		{1, 1, 1, 1, 1, 0, 1},
+		{1, 1, 1, 1, 1, 1, 0},
 	} {
 		if one.everyCase() {
 			t.Errorf("%s passes the guard", one)
@@ -475,22 +489,29 @@ func TestTheMultivaluedGuardRefusesARunThatExaminedNothing(t *testing.T) {
 
 // multivaluedCounts is what the property examined: the tokens an Allow
 // admitted before the conditions were added, the Allows that admitted
-// nobody before them, the Denies they withdrew, and for GitHub, Google and
-// a cluster the grants whose key was read as holding several values.
+// nobody before them, the Denies they withdrew, for GitHub, Google and a
+// cluster the grants whose key was read as holding several values, and the
+// tokens a ForAnyValue condition refused.
 type multivaluedCounts struct {
 	exercised, emptied, withdrawn int
 	github, google, cluster       int
+	refused                       int
 }
 
 // everyCase is the property's guard: a run in which any count is zero held
 // without ever drawing that case, and says nothing of it.
 func (c multivaluedCounts) everyCase() bool {
-	return c.exercised > 0 && c.emptied > 0 && c.withdrawn > 0 && c.github > 0 && c.google > 0 && c.cluster > 0
+	return c.exercised > 0 && c.emptied > 0 && c.withdrawn > 0 && c.github > 0 && c.google > 0 && c.cluster > 0 && c.refused > 0
+}
+
+// plus is the counts of two runs together.
+func (c multivaluedCounts) plus(d multivaluedCounts) multivaluedCounts {
+	return multivaluedCounts{c.exercised + d.exercised, c.emptied + d.emptied, c.withdrawn + d.withdrawn, c.github + d.github, c.google + d.google, c.cluster + d.cluster, c.refused + d.refused}
 }
 
 func (c multivaluedCounts) String() string {
-	return fmt.Sprintf("exercised=%d emptied=%d withdrawn=%d multivalued on GitHub=%d on Google=%d on a cluster=%d",
-		c.exercised, c.emptied, c.withdrawn, c.github, c.google, c.cluster)
+	return fmt.Sprintf("exercised=%d emptied=%d withdrawn=%d multivalued on GitHub=%d on Google=%d on a cluster=%d refused by ForAnyValue=%d",
+		c.exercised, c.emptied, c.withdrawn, c.github, c.google, c.cluster, c.refused)
 }
 
 // checkConditionsOnAMultivaluedKey is the property, with the statements'
@@ -505,7 +526,8 @@ func checkConditionsOnAMultivaluedKey(t *testing.T, v ClaimVocabulary) multivalu
 		}
 		key := multivaluedKeyOf(s.principal)
 		added := rapid.SliceOfNDistinct(rapid.Custom(func(t *rapid.T) constraintShape {
-			return constraintShape{operator: genOperator().Draw(t, "operator"), key: recase(t, key), values: rapid.SliceOfN(genValue(), 1, 2).Draw(t, "values")}
+			operator := rapid.OneOf(genOperator(), rapid.SampledFrom([]string{"ForAnyValue:StringEquals", "ForAnyValue:StringLike"})).Draw(t, "operator")
+			return constraintShape{operator: operator, key: recase(t, key), values: rapid.SliceOfN(genValue(), 1, 2).Draw(t, "values")}
 		}), 1, 3, func(c constraintShape) string { return c.operator }).Draw(t, "added")
 		more := s
 		more.constraints = slices.Concat(s.constraints, added)
@@ -525,6 +547,11 @@ func checkConditionsOnAMultivaluedKey(t *testing.T, v ClaimVocabulary) multivalu
 				readAsMultivalued[after[k].Issuer]++
 			}
 			tokens := rapid.SliceOfN(genToken(), 1, 8).Draw(t, "tokens")
+			for _, tok := range tokens {
+				if rapid.Bool().Draw(t, "with amr") {
+					tok["amr"] = genValue().Draw(t, "amr")
+				}
+			}
 			switch before[k].Effect {
 			case trust.Allow:
 				if !before[k].Admits.IsEmpty() && after[k].Admits.IsEmpty() {
@@ -536,9 +563,13 @@ func checkConditionsOnAMultivaluedKey(t *testing.T, v ClaimVocabulary) multivalu
 				for _, tok := range tokens {
 					if before[k].Admits.Admits(tok) {
 						examined.exercised++
-						if !after[k].Admits.Admits(tok) {
+						if after[k].Admits.Admits(tok) {
+							continue
+						}
+						if !slices.ContainsFunc(added, func(c constraintShape) bool { return refusesByAnyValue(c, before[k].Issuer, tok) }) {
 							t.Fatalf("adding %+v narrowed the grant on %q: %s admits %v, %s does not", added, before[k].Issuer, before[k].Admits, tok, after[k].Admits)
 						}
+						examined.refused++
 					}
 				}
 			case trust.Deny:
@@ -556,6 +587,30 @@ func checkConditionsOnAMultivaluedKey(t *testing.T, v ClaimVocabulary) multivalu
 	})
 	examined.github, examined.google, examined.cluster = readAsMultivalued[githubIssuer], readAsMultivalued[googleIssuer], readAsMultivalued[clusterIssuer]
 	return examined
+}
+
+// refusesByAnyValue reports whether c, a condition added on the key
+// multivaluedKeyOf names, is a ForAnyValue condition the parser reads that
+// tok fails: StringEquals or StringLike on amr, which AWS documents as
+// multivalued for GitHub's and Google's tokens, where tok holds no amr or
+// one that none of its values matches, compared as AWS's operators table
+// gives them. A cluster's aud is read from a claim of several values, not
+// documented as multivalued, and is not read under ForAnyValue.
+func refusesByAnyValue(c constraintShape, issuer trust.IssuerRef, tok token) bool {
+	if issuer != githubIssuer && issuer != googleIssuer {
+		return false
+	}
+	like := c.operator == "ForAnyValue:StringLike"
+	if !like && c.operator != "ForAnyValue:StringEquals" {
+		return false
+	}
+	value, present := tok["amr"]
+	return !present || !slices.ContainsFunc(c.values, func(v string) bool {
+		if like {
+			return eval.Glob(v).Contains(value)
+		}
+		return v == value
+	})
 }
 
 // plainOperator reports whether a drawn condition's operator has no set

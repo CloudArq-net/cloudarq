@@ -9,7 +9,7 @@ A named outsider can assume this role.
   Your pipelines        exact               No grant is confined to owners declared as yours.
   Your people           exact               No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 
 grant 1 of 2 · statement[0] · Allow · aws:sts · outsider · exact
 This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose sts:externalid is 3f1c9a7e2b8d4c6fa0e5d1b7c9f2a4e8.

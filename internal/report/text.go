@@ -133,7 +133,7 @@ func (x Explanation) Text(o Options) string {
 		return t.String()
 	}
 	t.token(x)
-	t.boundsAndDeclarations(x.Bounds, x.Declarations)
+	t.boundsAndDeclarations(t.b.Len(), x.Bounds, x.Declarations)
 	for i := range x.Grants {
 		// With one grant the policy's answer is that grant's own, and the
 		// engine composes it once for exactly that reason; printing it
@@ -322,6 +322,7 @@ func (t *text) rings(a Answer) {
 		t.line("  ", line)
 	}
 	t.block()
+	before := t.b.Len()
 	for _, l := range []*Listing{a.Refused, a.Nobody} {
 		if l != nil {
 			t.line(t.paint(l.Spans))
@@ -330,7 +331,7 @@ func (t *text) rings(a Answer) {
 	for _, r := range a.Remarks {
 		t.line(withoutControls(r))
 	}
-	t.boundsAndDeclarations(a.Bounds, a.Declarations)
+	t.boundsAndDeclarations(before, a.Bounds, a.Declarations)
 }
 
 // findings is one line for each finding of the answer, as one block, in the
@@ -364,13 +365,17 @@ func (t *text) findings(grants []Grant) {
 // boundsAndDeclarations is what every view that prints a ring prints with
 // it, as one block: the line naming what was not read that could narrow the
 // rings, since a ring printed as exact is exact for the document read and no
-// more, and the owners the rings were placed with.
-func (t *text) boundsAndDeclarations(b *Bounds, d *Declarations) {
+// more, and the owners the rings were placed with. They end the block
+// begun when the rendering stood at before, lines above them in it
+// included; with nothing in it, there is no block.
+func (t *text) boundsAndDeclarations(before int, b *Bounds, d *Declarations) {
 	if b != nil {
 		t.line(withoutControls(b.Sentence))
 	}
 	t.declarations(d)
-	t.block()
+	if t.b.Len() > before {
+		t.block()
+	}
 }
 
 // grantNumbers lists a row's grants by number, and nothing for none: the

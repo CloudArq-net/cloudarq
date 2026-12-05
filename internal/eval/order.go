@@ -16,7 +16,7 @@ import (
 // is written once, over two functions that compare and swap by index, and
 // each element type adds only the two small closures that index its slice:
 // the engine's own sorts moved here took 30,729 bytes off the WebAssembly
-// module, 10,555 once compressed with brotli, against a budget of 400,000
+// module, 10,555 once compressed with brotli, against a budget of 410,000
 // compressed. The closures do not outlive the call, so the native build
 // keeps them on the stack and a sort allocates nothing.
 //

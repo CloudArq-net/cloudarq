@@ -21,6 +21,11 @@ declares the same account. Three roles at `/`:
   recognised, so it is never asked about.
 - No answer echoes `aws:111122223333` as unmatched, though two roles pin nothing to it: it is yours
   whatever is declared, and declaring it as well moves nothing either way.
+- Every answer says `"rcpsDoNotApply": "management-account"`, and its line of bounds names the
+  calling accounts' service control policies and each caller's own policies, never the
+  organisation's resource control policies: AWS says "RCPs affect only resources in member
+  accounts in the organization. They have no effect on resources in the management account." —
+  https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html · read 2026-12-05
 
 **Why.** Recognising the account read and declaring it place it alike, through the one classifier;
 the answer keeps them apart only in its marks and words. An owner declared that is also recognised

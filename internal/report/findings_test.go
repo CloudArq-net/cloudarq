@@ -169,8 +169,11 @@ func hexOf(b []byte) string {
 // the account the bundle was read from recognised: none of these roles is
 // pinned to it, so the answer is AdmitsFor's but for the echo that names
 // it, and a policy that is not read, which echoes nothing, is AdmitsFor's
-// whole.
+// whole. The service-linked role's says, in place of the one bound its
+// policy read alone names, that the resource control policies do not
+// apply to it.
 func TestEachRoleIsAnsweredAsAdmitsForAnswersItsPolicyAlone(t *testing.T) {
+	rcpsOnly := []byte(`"bounds":{"sentence":"This can narrow the rings and was not read: the organisation's resource control policies.","items":[{"bound":"resource-control-policies","sentence":"The organisation's resource control policies can narrow who assumes this role, and were not read."}]}`)
 	bundle := bundleOf(t, nil, testRole{"deploy", githubTrust}, testRole{"worker", serviceTrust}, testRole{"broken", "not json"},
 		testRole{"aws-service-role/lambda.amazonaws.com/AWSServiceRoleForLambda", serviceTrust})
 	for _, owners := range []string{"", "github:acme"} {
@@ -181,6 +184,12 @@ func TestEachRoleIsAnsweredAsAdmitsForAnswersItsPolicyAlone(t *testing.T) {
 		for i, document := range []string{githubTrust, serviceTrust, "not json", serviceTrust} {
 			role := f.Roles[i]
 			want := AdmitsFor([]byte(document), []byte(owners))
+			if i == 3 {
+				if bytes.Count(want, rcpsOnly) != 1 {
+					t.Fatalf("the service's policy read alone does not name the resource control policies alone:\n%s", want)
+				}
+				want = bytes.Replace(want, rcpsOnly, []byte(`"rcpsDoNotApply":"service-linked-role"`), 1)
+			}
 			if got := bytes.Replace(role.Answer, []byte(recognitionEchoed), nil, 1); !bytes.Equal(got, want) {
 				t.Errorf("owners %+q, %s: the answer is not AdmitsFor's\n got %s\nwant %s", owners, role.Name, role.Answer, want)
 			}
@@ -1101,11 +1110,46 @@ func oneRoleBundle(t fataler, policy []byte, account, management, id string) []b
 
 // located is the answer a bundle that names no Organization gives a role,
 // with each finding saying where the role is as a bundle naming one says
-// it, management: the one fact an Organization adds to a role's answer.
-// Inside a string of the answer a quote is escaped, so the bytes replaced
-// are a finding's input and nothing else.
+// it, management: the one fact an Organization adds to a role's answer
+// but for the management account's, whose resource control policies do
+// not apply (rcpsLifted). Inside a string of the answer a quote is
+// escaped, so the bytes replaced are a finding's input and nothing else.
 func located(answer []byte, management string) []byte {
-	return bytes.ReplaceAll(answer, []byte(`"management":"not-known"`), []byte(`"management":`+strconv.Quote(management)))
+	answer = bytes.ReplaceAll(answer, []byte(`"management":"not-known"`), []byte(`"management":`+strconv.Quote(management)))
+	if management != inputYes {
+		return answer
+	}
+	return rcpsLifted(answer, rcpsManagement)
+}
+
+// rcpsLifted is an answer whose bounds open on the organisation's resource
+// control policies, as a bundle that records why they do not apply gives
+// it: saying why, and its bounds naming the rest, or absent where they
+// were the only one. An answer that names no bounds is as it was.
+func rcpsLifted(answer []byte, why string) []byte {
+	var a Answer
+	if json.Unmarshal(answer, &a) != nil || a.Bounds == nil || a.Bounds.Items[0].Bound != rcpBound {
+		return answer
+	}
+	encoded := func(b *Bounds) []byte {
+		e := &encoder{n: 1}
+		e.bounds(b)
+		return e.b
+	}
+	var rest *Bounds
+	if len(a.Bounds.Items) > 1 {
+		_, list, _ := strings.Cut(strings.TrimSuffix(a.Bounds.Sentence, "."), ": ")
+		names, ok := strings.CutPrefix(list, boundName(rcpBound, "")+", ")
+		if !ok {
+			names, _ = strings.CutPrefix(list, boundName(rcpBound, "")+" and ")
+		}
+		sentence := strings.Replace(a.Bounds.Sentence, list, names, 1)
+		if len(a.Bounds.Items) == 2 {
+			sentence = boundsWords([]string{names})
+		}
+		rest = &Bounds{Sentence: sentence, Items: a.Bounds.Items[1:]}
+	}
+	return bytes.Replace(answer, encoded(a.Bounds), append([]byte(`,"rcpsDoNotApply":`+strconv.Quote(why)), encoded(rest)...), 1)
 }
 
 // oneRoleFindings are the findings of a bundle of one role, which must read.

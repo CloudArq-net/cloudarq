@@ -4,7 +4,11 @@
 // An answer is a set: the tokens a condition admits. Two types express it.
 // StringSet is the set of values one claim may take, built from Exact,
 // Glob, Any, None and Unknown, with Meet and Join as intersection and
-// union; ShapeOf reads one back as the node it is, and LiteralPrefix says
+// union, and OneOfItsValues marks one as the values one of a claim's
+// several values must take, which meets another such set, where Within
+// proves one's values among the other's, as that one, and in Unknown every
+// other set that is neither empty nor every string; ShapeOf reads one back as
+// the node it is, and LiteralPrefix says
 // what every match of a pattern begins with, for a layer that reasons
 // about how a constraint is written. AdmittedSet is the set of whole tokens
 // a condition admits: a union of Terms, each Term a conjunction of

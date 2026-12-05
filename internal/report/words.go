@@ -104,6 +104,38 @@ func (c Constraint) clause() []Span {
 	return []Span{{Text: " is unconstrained"}}
 }
 
+// readsAnyValue reports whether a set the parser reads on key, for the
+// issuer's tokens, is what one of the token's values must take: AWS
+// documents the key as multivalued, and the one condition the parser reads
+// on such a key is ForAnyValue with StringEquals or StringLike, which AWS
+// gives as "At least one condition key value in the request must match one
+// of the values in your policy".
+func readsAnyValue(issuer trust.IssuerRef, key trust.ClaimKey) bool {
+	_, reading := vocabulary(issuer, string(key))
+	return reading == aws.MultivaluedRead
+}
+
+// anyValueWords prefixes the row's words for a claim whose set is what one
+// of the token's values must take.
+const anyValueWords = "one of its values: "
+
+// clause is the row's constraint as a sentence says it after the claim: a
+// claim whose set is what one of the token's values must take includes the
+// value, as one value among the token's, where any other claim is it.
+func (row Claim) clause() []Span {
+	c := row.Constraint
+	if !row.anyValue {
+		return c.clause()
+	}
+	switch c.Kind {
+	case kindExact, kindAnycase:
+		return append([]Span{{Text: " includes "}}, c.clause()[1:]...)
+	case kindUnion:
+		return append([]Span{{Text: " includes one of "}}, c.clause()[1:]...)
+	}
+	return append([]Span{{Text: " includes a value that"}}, c.clause()...)
+}
+
 // alternative is one member of a union as the sentence lists it: a value
 // as itself, a pattern or an intersection as what matches it.
 func (c Constraint) alternative() []Span {
@@ -285,7 +317,7 @@ func clausesOf(term []Claim, of []Span) []Span {
 			s = append(s, Span{Text: " was not evaluated", Mark: "unknown", Note: row.Note})
 			continue
 		}
-		s = append(s, row.Constraint.clause()...)
+		s = append(s, row.clause()...)
 	}
 	return s
 }
@@ -518,6 +550,42 @@ func unsettledSpans(key string, r keyRead) []Span {
 	return spans(Span{Text: "the token sets "}, preferred, Span{Text: " to " + value + "; AWS reads "}, Span{Text: key, Mark: "code"}, Span{Text: " from "}, preferred, Span{Text: ", or from "}, instead, Span{Text: " when a token sets no "}, preferred, Span{Text: ", and does not say whether " + value + " is a value, so which it reads is not decided here"})
 }
 
+// spelledWhy says why key is not evaluated when the token carries it under
+// two names whose values disagree on the grant's constraint: held is the
+// name of the reading AWS certainly takes, which the token may carry, and
+// other the other name, which stands to the name AWS reads as as says. AWS
+// reads a context key's name without regard to case and does not say which
+// of two such values it compares; a token's claim names are case-sensitive,
+// and AWS does not say whether it reads a claim whose name differs in case;
+// and it documents no folding of a letter outside ASCII. token.go's claim
+// cites each page. Like every reason a row gives, it is plain words, with
+// each control character in a name named.
+func spelledWhy(key, held, other string, as naming) string {
+	names, why := other, " only if a letter outside ASCII folds onto another; AWS documents no folding for it"
+	switch as {
+	case nameInAnyCase:
+		names, why = held+" and "+other, anyLetterCase+"; AWS does not say which of the two values it compares"
+	case nameInOtherCase:
+		why = " only if it reads a claim's name in other letter case; a token's claim names are case-sensitive, and AWS does not say whether it does"
+	}
+	return withoutControls("the token carries " + names + ", which AWS reads for " + key + why + ", so what AWS reads for " + key + " is not known")
+}
+
+// alsoFailsSpans names, after why claim fails grant number, each of the
+// token's other names for it, others, which fails the grant as well: the
+// claim fails under every reading AWS may take, and a reader who sees those
+// names in the token is told the grant was read against them too.
+func alsoFailsSpans(claim string, others []keyRead, number int) (s []Span) {
+	for i := range others {
+		reads := ", which AWS may read for "
+		if others[i].as == nameInAnyCase {
+			reads = ", which AWS reads as "
+		}
+		s = append(s, Span{Text: "; the token's "}, Span{Text: others[i].claim, Mark: "code"}, Span{Text: reads}, Span{Text: claim, Mark: "code"}, Span{Text: ", fails grant " + strconv.Itoa(number) + " too"})
+	}
+	return s
+}
+
 // undocumentedFoldSpans says why a claim is not evaluated against a value
 // matched ignoring case: the token's value holds a letter outside ASCII
 // with case variants of its own, and no AWS page says what it folds onto.
@@ -550,11 +618,44 @@ func noTokenSpans(n string, issuer trust.IssuerRef) []Span {
 	who, through := "an AWS principal, which assumes a role", "sts:AssumeRole"
 	switch {
 	case strings.HasPrefix(string(issuer), aws.ServiceIssuerPrefix):
-		who = "the service " + strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix) + ", which assumes a role"
+		who = trusted(issuer) + ", which assumes a role"
 	case aws.IsSAMLIssuer(issuer):
-		who, through = "the SAML provider "+providerName(string(issuer))+", whose sign-ins assume a role", "sts:AssumeRoleWithSAML"
+		who, through = trusted(issuer)+", whose sign-ins assume a role", "sts:AssumeRoleWithSAML"
 	}
 	return spans(Span{Text: n + "'s principal is " + who + " through "}, Span{Text: through, Mark: "code"}, Span{Text: ", and a token is presented through "}, Span{Text: "sts:AssumeRoleWithWebIdentity", Mark: "code"})
+}
+
+// notAnAWSPrincipalsSpans says why the principal of a grant, n, filed under
+// issuer, is not the AWS principal a token describes: what assumes the role
+// through it, and through which action. A service assumes a role through
+// the action an AWS principal does, and is another principal.
+func notAnAWSPrincipalsSpans(n string, issuer trust.IssuerRef) []Span {
+	var who, through string
+	switch {
+	case strings.HasPrefix(string(issuer), aws.ServiceIssuerPrefix):
+		return spans(Span{Text: n + "'s principal is " + trusted(issuer) + ", which assumes a role through "}, Span{Text: "sts:AssumeRole", Mark: "code"}, Span{Text: ", and the token describes an AWS principal, not a service"})
+	case aws.IsSAMLIssuer(issuer):
+		who, through = "is "+trusted(issuer)+", whose sign-ins assume a role through ", "sts:AssumeRoleWithSAML"
+	default:
+		who, through = "presents "+trusted(issuer)+" through ", "sts:AssumeRoleWithWebIdentity"
+	}
+	return spans(Span{Text: n + "'s principal " + who}, Span{Text: through, Mark: "code"}, Span{Text: ", and the token describes an AWS principal, which assumes a role through "}, Span{Text: "sts:AssumeRole", Mark: "code"})
+}
+
+// trusted names the one kind of principal a grant filed under issuer
+// trusts: AWS principals, a service, a SAML provider, or the tokens of an
+// identity provider, named as a ring's label names its platform.
+func trusted(issuer trust.IssuerRef) string {
+	switch {
+	case issuer == aws.AWSPrincipalIssuer:
+		return "AWS principals"
+	case strings.HasPrefix(string(issuer), aws.ServiceIssuerPrefix):
+		return "the service " + strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	case aws.IsSAMLIssuer(issuer):
+		return "the SAML provider " + providerName(string(issuer))
+	}
+	_, names := registry.Facts(issuer)
+	return "tokens from " + platformName(issuer, names)
 }
 
 // tokenCell is what the token carries for a claim, as the explanation's
@@ -1833,10 +1934,12 @@ func lowered(s string) string {
 // by each audience its tokens carry, as an identity pool, named in aud, is
 // for Amazon Cognito's: the settings are the audience's, never the issuer's.
 const (
-	rcpBound       = "resource-control-policies"
-	scpBound       = "service-control-policies"
-	providersBound = "identity-providers"
-	settingsBound  = "audience-settings"
+	rcpBound           = "resource-control-policies"
+	scpBound           = "service-control-policies"
+	callersBound       = "caller-permissions"
+	providersBound     = "identity-providers"
+	poolProvidersBound = "pool-identity-providers"
+	settingsBound      = "audience-settings"
 )
 
 // boundWords is one bound's sentence; platform names the issuer whose
@@ -1847,8 +1950,17 @@ func boundWords(id, platform string) string {
 		return "The organisation's resource control policies can narrow who assumes this role, and were not read."
 	case scpBound:
 		return "For AWS principals, the calling accounts' service control policies can narrow who assumes this role, and were not read."
-	case providersBound:
-		return "Whether this account's identity providers exist, and which audiences they accept, can narrow who assumes this role, and was not read."
+	case callersBound:
+		// Within one account, "Resource-based policies that grant
+		// permissions to an IAM role ARN are limited by an implicit deny in
+		// a permissions boundary or session policy"
+		// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-denyallow.html),
+		// and naming an account "delegates authority to the account"
+		// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html),
+		// whose identity-based policies then allow the caller or do not.
+		return "For AWS principals, each caller's own policies can narrow who assumes this role, and were not read: a Deny in them refuses it in any account, a permissions boundary or session policy that does not allow it refuses a role named as a principal by its ARN, and a caller in another account, or one a grant admits by naming its account, must also be allowed by its own identity-based policies."
+	case providersBound, poolProvidersBound:
+		return "Whether " + boundName(id, platform) + " exist, and which audiences they accept, can narrow who assumes this role, and was not read."
 	}
 	return "The settings of " + audiencesOf(platform) + ", such as whether it admits guests, can narrow who assumes this role, and were not read."
 }
@@ -1860,8 +1972,15 @@ func boundName(id, platform string) string {
 		return "the organisation's resource control policies"
 	case scpBound:
 		return "the calling accounts' service control policies"
+	case callersBound:
+		return "each caller's own policies"
 	case providersBound:
 		return "this account's identity providers"
+	case poolProvidersBound:
+		// No account is named: a pool id, as AWS's example
+		// "us-west-2:abcdefg-1234-5678-910a-0e8443553f95", is a region and
+		// an id, and the engine reads no pool, as readByAPool says.
+		return "the identity providers of each identity pool's account"
 	}
 	return "the settings of " + audiencesOf(platform)
 }
@@ -1874,6 +1993,9 @@ func audiencesOf(platform string) string {
 // boundsWords names every bound on one line, which a view printing the
 // rings prints beside them.
 func boundsWords(names []string) string {
+	if len(names) == 1 {
+		return "This can narrow the rings and was not read: " + names[0] + "."
+	}
 	return "Each of these can narrow the rings and was not read: " + prose(names) + "."
 }
 

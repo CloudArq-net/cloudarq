@@ -15,7 +15,6 @@ package report
 import (
 	"cmp"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -112,6 +111,16 @@ type Answer struct {
 	// Declarations echoes the declaration the rings were placed with, so
 	// that owners a caller declared on the reader's behalf are shown.
 	Declarations *Declarations `json:"declarations,omitempty"`
+	// RCPsDoNotApply is why the organisation's resource control policies
+	// cannot narrow who assumes the role, as a scan's bundle records it of
+	// the role the answer is of, so that Bounds does not name them: AWS
+	// made the role for one of its services (managed.go), it is in the
+	// management account of its AWS Organization, or its account is in
+	// none. Absent where the bundle records none of these or does not say,
+	// from the answer to a policy read alone, which says none of them, and
+	// from one that names no bounds, having read no statement.
+	// Values: service-linked-role, management-account, not-a-member.
+	RCPsDoNotApply string `json:"rcpsDoNotApply,omitempty"`
 	// Bounds is what can narrow the rings and was not read: a ring printed
 	// as exact is exact for the document read, and no more.
 	Bounds *Bounds `json:"bounds,omitempty"`
@@ -400,17 +409,21 @@ type Bounds struct {
 // in, and never what they reach once in.
 type Bound struct {
 	// Bound is which: the organisation's resource control policies, the
-	// calling accounts' service control policies, the account's identity
-	// providers, the settings of each audience the role accepts from the
-	// issuer Issuer names, or, in an Azure answer, the Conditional Access
+	// calling accounts' service control policies, each calling AWS
+	// principal's own policies, the account's identity providers, those of
+	// the account of each identity pool a grant trusts, the settings of
+	// each audience the role accepts from the issuer Issuer
+	// names, or, in an Azure answer, the Conditional Access
 	// policies for workload identities, which can refuse an application's
 	// token requests; in a Google Cloud answer, whether a pool is disabled
 	// or deleted, which stops it exchanging tokens, and the deny policies
 	// and Principal Access Boundary policies that can keep a pool's
-	// principals from a service account. Values: resource-control-policies,
-	// service-control-policies, identity-providers, audience-settings,
-	// conditional-access, pool-state, provider-state, account-state, deny-policies,
-	// principal-access-boundary-policies.
+	// principals from a service account. An AWS answer names each only
+	// where it can narrow a grant the rings place. Values:
+	// resource-control-policies, service-control-policies,
+	// caller-permissions, identity-providers, pool-identity-providers,
+	// audience-settings, conditional-access, pool-state, provider-state,
+	// account-state, deny-policies, principal-access-boundary-policies.
 	Bound    string `json:"bound"`
 	Issuer   string `json:"issuer,omitempty"`
 	Sentence string `json:"sentence"`
@@ -520,6 +533,9 @@ type Claim struct {
 	// Note numbers the caveat on this claim, when there is one.
 	Note    int       `json:"note,omitempty"`
 	Written []Written `json:"written"`
+	// anyValue is set when the claim's set is what one of the token's
+	// values must take, as readsAnyValue says, and not the value it is.
+	anyValue bool
 }
 
 // Written is a place in the document: a line, and the operator the key
@@ -601,7 +617,7 @@ func admits(policy, owners []byte) Answer { return admitsRecognising(policy, own
 // recognised as the reader's without a declaration, which the classifier
 // places alike and the answer keeps apart.
 func admitsRecognising(policy, owners []byte, recognised []ring.Declaration) Answer {
-	a, _ := answerPlaced(policy, owners, recognised)
+	a, _ := answerPlaced(policy, owners, recognised, "")
 	return a
 }
 
@@ -609,7 +625,7 @@ func admitsRecognising(policy, owners []byte, recognised []ring.Declaration) Ans
 // from, nil when the policy or the owners were not read and nothing was
 // placed. A scan's findings place the same grants again with each owner
 // they ask about, so they take both and read the policy once.
-func answerPlaced(policy, owners []byte, recognised []ring.Declaration) (Answer, *placing) {
+func answerPlaced(policy, owners []byte, recognised []ring.Declaration, rcps string) (Answer, *placing) {
 	a := Answer{V: Version, Grants: []Grant{}}
 	r, err := readPolicy(policy)
 	if err != nil {
@@ -623,7 +639,7 @@ func answerPlaced(policy, owners []byte, recognised []ring.Declaration) (Answer,
 		// about its dialect.
 		return Answer{V: Version, Error: overrunWords(*declared.Overrun), Grants: []Grant{}, beyondABound: true}, nil
 	}
-	a.Document = r.document()
+	a.Document, a.RCPsDoNotApply = r.document(), rcps
 	p := &placing{read: r, declared: declared, recognised: recognised, placed: r.place(declared.Owners, recognised...)}
 	refusals := deniesOf(r.grants)
 	for i := range r.grants {
@@ -844,10 +860,25 @@ func readPolicyAfter(policy []byte, prior *aws.Reading) (reading, error) {
 // a bound refusal never reached.
 type bounded struct{ error }
 
-// beyondABound reports whether a refusal is one of the engine's bounds.
+// beyondABound reports whether a refusal is one of the engine's bounds: a
+// bounded error, or an error that wraps one. It walks the wrapping as
+// errors.As would, since no error a refusal wraps has an As method of its
+// own; errors.As, which nothing else in the WebAssembly module calls, made
+// the module 335 bytes larger, 101 once compressed with brotli.
 func beyondABound(err error) bool {
-	var b bounded
-	return errors.As(err, &b)
+	switch e := err.(type) {
+	case bounded:
+		return true
+	case interface{ Unwrap() error }:
+		return beyondABound(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			if beyondABound(inner) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // statementOf finds the statement a grant came from. The engine sorts its
@@ -973,6 +1004,9 @@ func rowsOf(term eval.Term, at statementLayout, notes []Note, issuer trust.Issue
 		}
 		if c.Kind == kindUnknown {
 			row.Note = noteOn(notes, string(k))
+		}
+		if row.anyValue = c.Kind != kindUnknown && c.Kind != kindAny && readsAnyValue(issuer, k); row.anyValue {
+			row.Words = anyValueWords + row.Words
 		}
 		if len(row.Written) == 0 {
 			row.Words += " · from Principal"
@@ -1224,7 +1258,7 @@ func witnessOf(g trust.Grant, terms [][]Claim) (witness string, unset []leftOut)
 			continue
 		}
 		if tok, unset, ok := tokenFor(g.Issuer, values); ok && tok.heldBy(g) {
-			return payload(g.Issuer, tok.values), unset
+			return payload(g.Issuer, tok.values, tok.lists), unset
 		}
 	}
 	return "", nil
@@ -1239,16 +1273,27 @@ type leftOut struct{ claim, key string }
 // another when the token sets none of the first, as aud from azp, or from
 // aud, takes the second while it is free, which is how a token of GitHub's
 // carries its audience, and the first is left out; where the second holds
-// another key's value, the key takes the first. ok is false when AWS reads a
-// key from what is no claim, or when one claim would hold two values.
+// another key's value, the key takes the first. A key whose set is what one
+// of the token's values must take, read from a claim the census records the
+// issuer's tokens may carry with several values, is carried as a list of its
+// one value, as such a token carries it. ok is false when AWS reads a key
+// from what is no claim, or when one claim would hold two values.
 func tokenFor(issuer trust.IssuerRef, values map[trust.ClaimKey]string) (tok token, unset []leftOut, ok bool) {
-	tok = token{values: map[trust.ClaimKey]string{}, null: map[trust.ClaimKey]bool{}}
-	put := func(claim, value string) bool {
+	tok = token{values: map[trust.ClaimKey]string{}, null: map[trust.ClaimKey]bool{}, shapes: map[trust.ClaimKey]string{}, lists: map[trust.ClaimKey][]string{}}
+	put := func(key trust.ClaimKey, claim, value string) bool {
 		held, taken := tok.values[trust.ClaimKey(claim)]
 		if _, named := trust.Claim(claim); !named || taken && held != value {
 			return false
 		}
+		if !taken {
+			// A claim is read from the token by its name in the token's
+			// order, which a witness keeps as a payload does.
+			tok.order = append(tok.order, claim)
+		}
 		tok.values[trust.ClaimKey(claim)] = value
+		if readsAnyValue(issuer, key) && registry.CarriesSeveralValues(issuer, claim) {
+			tok.shapes[trust.ClaimKey(claim)], tok.lists[trust.ClaimKey(claim)] = "a list", []string{value}
+		}
 		return true
 	}
 	type either struct{ key, claim, fallback, value string }
@@ -1263,7 +1308,7 @@ func tokenFor(issuer trust.IssuerRef, values map[trust.ClaimKey]string) (tok tok
 			eithers = append(eithers, either{string(k), claim, read.Fallback, values[k]})
 			continue
 		}
-		if !put(claim, values[k]) {
+		if !put(k, claim, values[k]) {
 			return token{}, nil, false
 		}
 	}
@@ -1274,7 +1319,7 @@ func tokenFor(issuer trust.IssuerRef, values map[trust.ClaimKey]string) (tok tok
 		if !preferred && (!taken || held == e.value) {
 			target = e.fallback
 		}
-		if !put(target, e.value) {
+		if !put(trust.ClaimKey(e.key), target, e.value) {
 			return token{}, nil, false
 		}
 	}
@@ -1299,8 +1344,9 @@ func (tok token) heldBy(g trust.Grant) bool {
 }
 
 // payload renders a token's claims as a decoded payload: iss first when
-// the issuer is a URL, then aud and sub, then the rest in claim order.
-func payload(issuer trust.IssuerRef, claims map[trust.ClaimKey]string) string {
+// the issuer is a URL, then aud and sub, then the rest in claim order. A
+// claim lists holds is rendered as the list of its members.
+func payload(issuer trust.IssuerRef, claims map[trust.ClaimKey]string, lists map[trust.ClaimKey][]string) string {
 	ordered := map[trust.ClaimKey]string{}
 	maps.Copy(ordered, claims)
 	if strings.HasPrefix(string(issuer), "https://") {
@@ -1323,7 +1369,15 @@ func payload(issuer trust.IssuerRef, claims map[trust.ClaimKey]string) string {
 	}
 	lines := make([]string, len(keys))
 	for i, k := range keys {
-		lines[i] = "  " + quote(string(k)) + ": " + quote(ordered[k])
+		value := quote(ordered[k])
+		if members, ok := lists[k]; ok {
+			quoted := make([]string, len(members))
+			for j, m := range members {
+				quoted[j] = quote(m)
+			}
+			value = "[" + strings.Join(quoted, ", ") + "]"
+		}
+		lines[i] = "  " + quote(string(k)) + ": " + value
 	}
 	return "{\n" + strings.Join(lines, ",\n") + "\n}"
 }

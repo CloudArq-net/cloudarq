@@ -3,10 +3,12 @@ package registry
 import (
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/CloudArq-net/issuers/tenancy"
 
@@ -809,6 +811,97 @@ func TestKeyLookupsAboutOneIssuerMatchTheCensusOnce(t *testing.T) {
 			t.Errorf("%s: four lookups about the issuer asked about last made %v allocations; the census was matched again", issuer, allocations)
 		}
 	}
+}
+
+// TestKeyLookupsCompareAKeyWithoutCopyingIt: the census's own matcher
+// lower-cases a copy of the key asked about and of every key it records of
+// the same length, copies the Go compiler keeps on the stack and TinyGo,
+// which builds the WebAssembly engine, puts on the heap, so that in the
+// engine every lookup about a key allocated. The lookups compare keys in
+// place, and allocate nothing whichever compiler built them. The count is
+// the runtime's own, because TinyGo's testing.AllocsPerRun counts nothing.
+func TestKeyLookupsCompareAKeyWithoutCopyingIt(t *testing.T) {
+	for _, key := range []string{"sub", "aud", "amr", "repository_id", "Repository_ID", "job_workflow_ref"} {
+		AWSDocumentsConditionKey(github, key)
+		allocations := mallocs(func() {
+			AWSDocumentsConditionKey(github, key)
+			AWSDocumentsMultivalued(github, key)
+			AWSReadsAMultiValuedClaim(github, key)
+			AWSConditionKeyClaim(github, key)
+		})
+		if allocations != 0 {
+			t.Errorf("four lookups of %q about %s made %d allocations in 100 runs; a key was copied to be compared", key, github, allocations)
+		}
+	}
+}
+
+// TestKeysCompareAsTheCensusComparesThem: the lookups compare keys in place
+// rather than through the census's matcher, and find what it finds, for
+// every entry and every key any entry records: as spelled, upper-cased,
+// with its first letter upper-cased, one byte longer, with a Kelvin sign for
+// each k and a long s for each s, and with the bytes on either side of A to
+// Z and a to z in its first place. An entry that records no keys is not
+// known.
+//
+// The Kelvin sign and the long s are the only characters that Unicode's
+// simple case folding, the folding strings.EqualFold applies, folds onto
+// ASCII letters, and ASCII folding leaves them alone. Each is longer in
+// UTF-8 than the letter it folds to, so a key spelled with one is refused by
+// its length alone, in the census and here. Under that folding a key of the
+// same length could match a recorded one only if the recorded key were not
+// ASCII, so every recorded key is held to be ASCII: a census that records
+// another would need a case these do not reach.
+func TestKeysCompareAsTheCensusComparesThem(t *testing.T) {
+	var keys []string
+	for _, e := range tenancy.All() {
+		for _, c := range e.AWSConditionKeys {
+			if i := strings.IndexFunc(c.Key, func(r rune) bool { return r >= utf8.RuneSelf }); i >= 0 {
+				t.Errorf("%s records the key %q, whose byte %d is not ASCII: a key of its length could fold to it under Unicode alone", e.Name, c.Key, i)
+			}
+			keys = append(keys, c.Key, strings.ToUpper(c.Key), c.Key+"x", strings.ReplaceAll(c.Key, "k", "\u212a"), strings.ReplaceAll(c.Key, "s", "\u017f"))
+			if i := strings.IndexFunc(c.Key, func(r rune) bool { return 'a' <= r && r <= 'z' }); i >= 0 {
+				keys = append(keys, c.Key[:i]+string(c.Key[i]-'a'+'A')+c.Key[i+1:])
+			}
+			for _, b := range []string{"@", "[", "`", "{"} {
+				keys = append(keys, b+c.Key[1:])
+			}
+		}
+	}
+	entries := append(tenancy.All(), tenancy.Issuer{})
+	compared, found := 0, 0
+	for _, e := range entries {
+		for _, key := range keys {
+			record, ok := conditionKey(e, key)
+			if want, wantOK := e.AWSConditionKey(key); ok != wantOK || !reflect.DeepEqual(record, want) {
+				t.Errorf("%s, %q: %+v, %v; the census finds %+v, %v", e.Name, key, record, ok, want, wantOK)
+			}
+			mapped, known := mapsConditionKey(e, key)
+			if wantMapped, wantKnown := e.AWSMapsConditionKey(key); mapped != wantMapped || known != wantKnown {
+				t.Errorf("%s, %q: mapped %v, known %v; the census says %v, %v", e.Name, key, mapped, known, wantMapped, wantKnown)
+			}
+			compared++
+			if ok {
+				found++
+			}
+		}
+	}
+	if found == 0 || found == compared {
+		t.Fatalf("%d of %d comparisons found a key; the comparison did not tell found from not found", found, compared)
+	}
+	t.Logf("%d comparisons, %d of them found a key", compared, found)
+}
+
+// mallocs is the number of heap allocations 100 runs of f make, read from
+// the runtime's counter on one processor, as testing.AllocsPerRun reads it.
+func mallocs(f func()) uint64 {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range 100 {
+		f()
+	}
+	runtime.ReadMemStats(&after)
+	return after.Mallocs - before.Mallocs
 }
 
 // TestATenancyClaimIsReadThroughTheKeyOfItsName: the classifier reads a

@@ -48,7 +48,9 @@ const (
 	// "The key is multivalued, meaning that you test it in a policy using
 	// condition set operators." A request may carry several values for it,
 	// and what an operator without a set prefix does on such a key AWS does
-	// not document.
+	// not document. The one condition this parser reads on such a key is
+	// ForAnyValue with StringEquals or StringLike, so a set it reads there
+	// is the values one of the request's values must take.
 	MultivaluedRead
 	// MultiValuedClaimRead: ClaimRead, and the issuer's tokens may carry
 	// several values in the claim AWS reads the key from, as a Kubernetes

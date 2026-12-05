@@ -13,6 +13,14 @@ Organization, nothing names `111122223333` but the trust policy, and an account 
 an outsider. The command exits 0 and says nothing on standard error: an account in no Organization
 is a whole read.
 
+Each answer says `"rcpsDoNotApply": "not-a-member"`, and its line of bounds names the calling
+accounts' service control policies and each caller's own policies, never the organisation's resource
+control policies, which reach no account outside an organization:
+
+> "RCPs affect only resources that are managed by accounts that are part of the organization which
+> has attached the RCPs. They don't affect resources from accounts outside the organization." —
+> https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html · read 2026-12-05
+
 **Why.** It is its own state, not a refusal and not an Organization unread. AWS answers it with
 an error of its own:
 

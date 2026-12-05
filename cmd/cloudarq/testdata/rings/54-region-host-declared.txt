@@ -9,7 +9,7 @@ A named outsider can assume this role.
   Your pipelines        exact           No grant is confined to owners declared as yours.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 owners declared  issuer:https://oidc.eks.us-east-1.amazonaws.com
 owner unmatched  issuer:https://oidc.eks.us-east-1.amazonaws.com · no grant that admits is pinned to it, so declaring it moves nothing
 

@@ -193,8 +193,10 @@ memory grew past a bound, so the next call meets a live engine. `answer.ts` hold
 the JSON. `wasm_exec.js` is TinyGo 0.42.0's, vendored unchanged below a first line that records
 its digest.
 
-`web/engine/build.sh` builds the module and checks it: its size against a budget of 400,000
+`web/engine/build.sh` builds the module and checks it: its size against a budget of 410,000
 bytes compressed with brotli, the loader's tests, and a differential that runs the policies
 under `testdata/policies` and `testdata/grants` and a set of generated documents through the
 WebAssembly engine and the native one and requires the same bytes from both, for `admits` and
-for `explain`. It needs TinyGo, Binaryen's `wasm-opt`, `brotli` and Node.
+for `explain`. It also builds the tests of `internal/registry` with TinyGo for wasip1 and runs
+them under Node's WASI, since a lookup the native build keeps on the stack can allocate on the
+WebAssembly heap. It needs TinyGo, Binaryen's `wasm-opt`, `brotli` and Node.

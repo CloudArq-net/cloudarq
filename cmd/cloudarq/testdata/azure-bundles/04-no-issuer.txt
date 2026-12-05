@@ -13,7 +13,7 @@ Anyone could sign in as this application through these credentials.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: Conditional Access policies for workload identities.
+This can narrow the rings and was not read: Conditional Access policies for workload identities.
 
 grant 1 of 1 · credential[0] "github-main-no-issuer" · Allow · anyone · unknown
 This application admits any token whose aud is api://AzureADTokenExchange and whose sub is repo:acme/app:ref:refs/heads/main, from an issuer that was not read.

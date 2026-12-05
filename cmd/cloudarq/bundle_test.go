@@ -398,8 +398,10 @@ func matchesGolden(t *testing.T, golden, got string) {
 
 // A role AWS made for one of its services is said to be AWS's under its
 // name, in the findings' own words, before its answer, which is the answer
-// its trust policy gives alone.
+// its trust policy gives alone but for the line naming the organisation's
+// resource control policies, which do not apply to a service-linked role.
 func TestARoleAWSMadeIsSaidToBeAWSsUnderItsName(t *testing.T) {
+	const rcps = "This can narrow the rings and was not read: the organisation's resource control policies.\n\n"
 	path := filepath.Join(bundleCases, "01-aws-service-linked-roles", "bundle.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -416,8 +418,12 @@ func TestARoleAWSMadeIsSaidToBeAWSsUnderItsName(t *testing.T) {
 			continue
 		}
 		explained++
+		alone := report.AnswerOf(role.Document).Text(report.Options{})
+		if strings.Count(alone, rcps) != 1 {
+			t.Fatalf("%s: its trust policy read alone does not name the resource control policies alone:\n%s", role.Name, alone)
+		}
 		want := strconv.QuoteToASCII(role.Name) + "  " + strconv.QuoteToASCII(role.Arn) + "\n\n" +
-			role.Managed.Sentence + "\n" + role.Managed.Caption + "\n\n" + report.AnswerOf(role.Document).Text(report.Options{})
+			role.Managed.Sentence + "\n" + role.Managed.Caption + "\n\n" + strings.Replace(alone, rcps, "", 1)
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("%s is not printed as\n%s\n--- got ---\n%s", role.Name, want, got.stdout)
 		}
@@ -511,6 +517,41 @@ func TestTheAccountReadIsStillRecognisedWithItsOrganizationDeclared(t *testing.T
 			if len(o) != 1 || o[0].Declaration != "aws:"+c.account || o[0].Declared || !o[0].Recognised {
 				t.Errorf("%s, %v: break-glass's owner is %+v, want aws:%s recognised and not declared", c.name, owners, o, c.account)
 			}
+		}
+	}
+}
+
+// TestBundlesNameTheRCPBoundOnlyWhereItCanApply: AWS's resource control
+// policies do not apply to a service-linked role, to the management account
+// of an AWS Organization, or to an account in none, and the cases whose
+// bundles record one of those for every role name them nowhere, in the text
+// or the JSON; a bundle that records none of them, or does not say, names
+// them for every role.
+func TestBundlesNameTheRCPBoundOnlyWhereItCanApply(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		names bool
+	}{
+		{"01-aws-service-linked-roles", false},
+		{"05-management-account-declared", false},
+		{"06-not-a-member", false},
+		{"04-member-account", true},
+		{"09-no-organization", true},
+	} {
+		path, owners := bundleCase(t, c.name)
+		text := ask(t, append(append([]string{}, owners...), "--bundle", path)...)
+		asJSON := ask(t, append(append([]string{"--json"}, owners...), "--bundle", path)...)
+		if text.code != exitAnswered || asJSON.code != exitAnswered {
+			t.Fatalf("%s: exit %d and %d", c.name, text.code, asJSON.code)
+		}
+		roles := strings.Count(asJSON.stdout, `"document_sha256"`)
+		inText := strings.Count(text.stdout, "the organisation's resource control policies")
+		inJSON := strings.Count(asJSON.stdout, `"bound":"resource-control-policies"`)
+		if roles == 0 {
+			t.Fatalf("%s: no role read", c.name)
+		}
+		if want := map[bool]int{true: roles, false: 0}[c.names]; inText != want || inJSON != want {
+			t.Errorf("%s: %d roles, the resource control policies named in the text %d times and in the JSON %d; want %d each", c.name, roles, inText, inJSON, want)
 		}
 	}
 }

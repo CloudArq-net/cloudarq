@@ -11,7 +11,7 @@ Nothing outside your company can assume this role.
   Your AWS accounts     exact  grant 1  aws:111122223333, declared as yours, can assume this role.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the calling accounts' service control policies and each caller's own policies.
 owners declared  aws:111122223333
 
 grant 1 of 1 · statement[0] · Allow · aws:sts · yours · exact
@@ -43,7 +43,7 @@ A named outsider can assume this role.
   Your pipelines        exact           No grant is confined to owners declared as yours.
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the calling accounts' service control policies and each caller's own policies.
 owners declared  aws:111122223333
 
 aws-account/no-external-id · aws:123456789012 can assume this role and is not declared as yours. · 863b8c38ff6b63e0a52349cd010bbe634302e122f67feffb93782530888bd51a
@@ -82,7 +82,7 @@ Not ruled out: a named outsider; cloud services can assume it.
   ──
   Cloud services        unknown  grant 1  Any cloud service can assume this role; which ones, and for whom, is not read.
 
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the calling accounts' service control policies and each caller's own policies.
 owners declared  aws:111122223333
 
 grant 1 of 2 · statement[0] · Allow · service · unknown

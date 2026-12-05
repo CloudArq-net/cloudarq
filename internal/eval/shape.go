@@ -61,9 +61,13 @@ const (
 // ShapeOf reads the node s is. A StringSet this package did not build is
 // read as ShapeUnknown, as is the Unknown it builds: neither exposes a
 // structure the view could vouch for, and Unknown is the kind that claims
-// nothing a caller could narrow on.
+// nothing a caller could narrow on. A set of one of a claim's values is
+// read as the node its values are, as it renders: whether the claim holds
+// several values is its key's, which the caller reading the claim knows.
 func ShapeOf(s StringSet) Shape {
 	switch n := s.(type) {
+	case oneOf:
+		return ShapeOf(n.values)
 	case exact:
 		return Shape{Kind: ShapeExact, Text: n.v}
 	case glob:

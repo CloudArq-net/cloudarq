@@ -135,6 +135,34 @@ func IsUnknown(s StringSet) bool {
 	return ok
 }
 
+// OneOfItsValues is the set a condition reads on a claim that may hold
+// several values when it asks only that one of them be among values, as
+// AWS's ForAnyValue:StringEquals and ForAnyValue:StringLike do: "At least
+// one condition key value in the request must match one of the values in
+// your policy". A token holding the claim with one value v is in it exactly
+// when values holds v, so Contains and Decide read values. Met with
+// another such set whose values Within proves among its own, or its own
+// among the other's, it is the set whose values are among the other's,
+// exactly: each of its tokens holds one of those values, which is one of
+// the other's. It meets every other set that is neither empty nor every
+// string in Unknown, another such set among them: a token may meet each
+// with a different value, as a Facebook user's amr holds authenticated and
+// graph.facebook.com, so no one value need be in both, and met as the
+// claim's one value the two would admit fewer tokens than meet both. A
+// values that is empty or every string,
+// Unknown among them, is returned as it is, since no value meets the one
+// and every value the other, and a set already of one of a claim's values
+// is returned as it is.
+func OneOfItsValues(values StringSet) StringSet {
+	if o, ok := values.(oneOf); ok {
+		return o
+	}
+	if values.IsEmpty() || values.IsTop() {
+		return values
+	}
+	return oneOf{values}
+}
+
 // exact is the singleton set.
 type exact struct{ v string }
 
@@ -372,6 +400,51 @@ func (i inter) Meet(o StringSet) StringSet { return meet(i, o) }
 func (i inter) Join(o StringSet) StringSet { return join(i, o) }
 func (i inter) String() string             { return renderMembers(i.members, " & ") }
 
+// oneOf is the set of tokens one of whose values for the claim values
+// holds. See OneOfItsValues.
+type oneOf struct {
+	values StringSet // neither empty nor top, and not itself a oneOf
+}
+
+// Contains and decide read a token holding the claim with the one value v.
+func (o oneOf) Contains(v string) bool     { return o.values.Contains(v) }
+func (o oneOf) decide(v string) Membership { return Decide(o.values, v) }
+
+// IsEmpty and IsTop are false: values holds some value, which a token may
+// hold, and refuses some value, which may be the token's only one.
+func (oneOf) IsEmpty() bool { return false }
+func (oneOf) IsTop() bool   { return false }
+
+func (o oneOf) Meet(x StringSet) StringSet { return meet(o, x) }
+func (o oneOf) Join(x StringSet) StringSet { return join(o, x) }
+
+// String is the rendering of values, so it is the one rendering two sets
+// share: the join and the report read a constraint back from a rendering,
+// and each knows from the claim's key whether the claim holds several
+// values, so each reads this set as the values it words. AdmittedSet tells
+// a Term holding it from a Term holding values by more than the rendering.
+func (o oneOf) String() string { return o.values.String() }
+
+// meetOneOf is the meet of two sets neither empty nor top, at least one of
+// them of one of a claim's values. Where both are, and Within proves the
+// values of one among the other's, it is that one, as OneOfItsValues says;
+// where it proves each among the other's, the two render alike, so the
+// meet is the same either way. Anywhere else it is Unknown, with the two
+// renderings in order so that the meet is the same either way.
+func meetOneOf(a, b StringSet) StringSet {
+	oa, aOne := a.(oneOf)
+	ob, bOne := b.(oneOf)
+	switch {
+	case aOne && bOne && Within(oa.values, ob.values):
+		return oa
+	case aOne && bOne && Within(ob.values, oa.values):
+		return ob
+	}
+	pair := []string{a.String(), b.String()}
+	SortOrdered(pair)
+	return Unknown("the claim may hold several values, and a token may meet " + pair[0] + " with one of them and " + pair[1] + " with another, so which tokens meet both is not known")
+}
+
 // meet implements Meet for every node.
 //
 // The rules are applied in an order that matters. None wins over Unknown,
@@ -399,6 +472,9 @@ func meet(a, b StringSet) StringSet {
 	if b.IsTop() {
 		return a
 	}
+	if severalValued(a, b) {
+		return meetOneOf(a, b)
+	}
 	// Both sides are now unions of terms. Intersection distributes over
 	// union, and each pairwise Meet of terms is either decided outright or
 	// becomes an intersection node. The pairs are joined once, all
@@ -417,13 +493,13 @@ func meet(a, b StringSet) StringSet {
 
 // Pairs is how many pairs of terms s.Meet(o) meets one by one: the
 // product of the two sets' members, a set that is not a union being one,
-// and none where either set is empty, everything or Unknown, which Meet
-// decides whole. Each pair is a member of the meet that it renders and
-// sorts, and that every reader of the set reads in turn, so it is the
-// measure a caller bounds a meet by before making it, the same for the
-// same sets on every run.
+// and none where either set is empty, everything, Unknown or of one of a
+// claim's values, which Meet decides whole. Each pair is a member of the
+// meet that it renders and sorts, and that every reader of the set reads
+// in turn, so it is the measure a caller bounds a meet by before making
+// it, the same for the same sets on every run.
 func Pairs(s, o StringSet) int {
-	if s.IsEmpty() || o.IsEmpty() || s.IsTop() || o.IsTop() {
+	if s.IsEmpty() || o.IsEmpty() || s.IsTop() || o.IsTop() || severalValued(s, o) {
 		return 0
 	}
 	return len(terms(s)) * len(terms(o))
@@ -481,9 +557,22 @@ func meetExact(e exact, o StringSet) StringSet {
 // against the values of o by looking it up, and the answer is no at the
 // first pair whose meet is not a member of s, nor a value a pattern of s
 // holds, nor nothing.
+//
+// A set of one of a claim's values is within another such set exactly
+// where Within answers its values within the other's: every token one of
+// whose values is among the first's values has one among the second's, and
+// a token whose one value is among the first's and not the second's is in
+// the first set alone. Beside a set of the claim's one value it is within
+// it, or holds it, only where one of the two is empty or every string:
+// anywhere else their meet is Unknown, which renders as neither.
 func Within(s, o StringSet) bool {
 	if s.IsEmpty() || o.IsEmpty() || s.IsTop() || o.IsTop() {
 		return s.Meet(o).String() == s.String()
+	}
+	if severalValued(s, o) {
+		vs, sOne := s.(oneOf)
+		vo, oOne := o.(oneOf)
+		return sOne && oOne && Within(vs.values, vo.values)
 	}
 	members := terms(s)
 	made := make(map[string]bool, len(members))
@@ -588,6 +677,10 @@ func comparePatterns(a, b StringSet) int {
 // Unknown absorbs everything, including None: an unevaluated branch could
 // admit anything, so the union could admit anything. Any absorbs the rest,
 // None contributes nothing, and whatever remains is flattened into one union.
+// Two sets of one of a claim's values join as one of the claim's values
+// among either's, which is the tokens one of whose values the one or the
+// other holds; such a set and a set of the claim's one value are not one
+// set this package builds, and join in Unknown.
 func join(a, b StringSet) StringSet {
 	ua, aUnknown := a.(unknown)
 	ub, bUnknown := b.(unknown)
@@ -608,7 +701,24 @@ func join(a, b StringSet) StringSet {
 	if b.IsEmpty() {
 		return a
 	}
+	if severalValued(a, b) {
+		oa, aOne := a.(oneOf)
+		ob, bOne := b.(oneOf)
+		if aOne && bOne {
+			return oneOf{oa.values.Join(ob.values)}
+		}
+		pair := []string{a.String(), b.String()}
+		SortOrdered(pair)
+		return Unknown("the claim may hold several values, and of " + pair[0] + " and " + pair[1] + " one asks only that one of them be among it and the other that the claim's one value be, which together are not one set this package builds")
+	}
 	return newUnion(slices.Concat(terms(a), terms(b)))
+}
+
+// severalValued reports whether either set is of one of a claim's values.
+func severalValued(a, b StringSet) bool {
+	_, aOne := a.(oneOf)
+	_, bOne := b.(oneOf)
+	return aOne || bOne
 }
 
 // joinEvery is the join of the pairs meet makes, each the meet of two

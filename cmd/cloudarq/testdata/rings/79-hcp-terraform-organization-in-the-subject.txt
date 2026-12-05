@@ -10,7 +10,7 @@ Only tokens whose subject begins organization:acme:project:Default Project:works
   Your people           exact           No grant trusts a SAML provider declared as yours.
 
 Owner acme: its name may pass to another owner.
-Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and this account's identity providers.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
 grant 1 of 1 · statement[0] "HCPTerraformWorkspace" · Allow · https://app.terraform.io · outsider · exact
 This role admits any token from app.terraform.io whose aud is aws.workload.identity and whose sub matches organization:acme:project:Default Project:workspace:prod:run_phase:*.

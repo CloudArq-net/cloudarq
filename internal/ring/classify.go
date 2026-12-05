@@ -2229,7 +2229,7 @@ func distinct(owners []Owner) []Owner {
 // sortOwners is a merge sort by compareOwners. It is written out because
 // slices.SortFunc in its place, instantiated for Owner, measured 10,565
 // bytes more of the WebAssembly engine, 3,107 once compressed with brotli,
-// against a whole budget of 400,000 compressed; and an insertion sort would
+// against a whole budget of 410,000 compressed; and an insertion sort would
 // be quadratic in a union a 256 KiB document can hold thousands of owners
 // in. The left half is copied out, so the merge writes each owner back
 // before the right half's next unread one.

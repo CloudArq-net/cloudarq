@@ -289,6 +289,13 @@ export interface Answer {
 	stopped?: boolean;
 	document?: DocumentReport;
 	grants: Grant[];
+	/** Why the organisation's resource control policies cannot narrow who
+	 *  assumes the role, as a scan's bundle records it, so that the bounds
+	 *  do not name them: service-linked-role, management-account or
+	 *  not-a-member. Absent where the bundle records none of these or does
+	 *  not say, from the answer to a policy read alone, and from one that
+	 *  read no statement. */
+	rcpsDoNotApply?: string;
 	/** What the answer remarks of the recyclable owners of a platform the
 	 *  rings' populations are pinned to: one sentence for each owner, once,
 	 *  in the order of the rows and then of their owners, as "github:acme:
