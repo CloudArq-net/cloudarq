@@ -1891,7 +1891,7 @@ func bindingsAnswer(of door, r bindingsRead, err error, owners []byte) GCPAnswer
 	for k, g := range r.grants {
 		grants[k] = g.grant
 	}
-	placed := placeParts(grants, numbered(len(grants)), declared.Owners, nil)
+	placed := placeParts(grants, numbered(len(grants)), declared, nil)
 	r.unsettle(placed, numbered(len(grants)))
 	for k := range r.grants {
 		grant, err := r.grant(k, placed[k].placement)
@@ -1900,7 +1900,7 @@ func bindingsAnswer(of door, r bindingsRead, err error, owners []byte) GCPAnswer
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = placed[k].landed()
 		st := a.Document.Statements[r.grants[k].part]
-		partWays(placed[k], &grant, st, r.writesAConstraint(k), of)
+		partWays(&placed[k], &grant, st, r.writesAConstraint(k), of)
 		r.ways(k, &grant, st)
 		a.Grants = append(a.Grants, grant)
 		out.Bindings = append(out.Bindings, r.binding(k))

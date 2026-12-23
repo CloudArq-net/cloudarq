@@ -401,7 +401,7 @@ func TestPrincipalShapes(t *testing.T) {
 	if len(service) != 1 || service[0].Issuer != "aws:service:ec2.amazonaws.com" || !service[0].Admits.IsTop() || !service[0].Exact() {
 		t.Errorf("service grant = %+v; want the service's own pseudo-issuer", service)
 	}
-	if a, ok := findAnomaly(service[0], ServicePrincipal, "Service"); !ok || a.Message != "ec2.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read" {
+	if a, ok := findAnomaly(service[0], ServicePrincipal, "Service"); !ok || a.Message != "ec2.amazonaws.com can assume a role for instances in this account; which ones, and who can make them act, is not read" {
 		t.Errorf("service anomaly = %+v, %v", a, ok)
 	}
 
@@ -1005,8 +1005,8 @@ func TestDeterminism(t *testing.T) {
 			t.Errorf("%s rendered no grants; the comparison examined nothing", e.Name())
 		}
 	}
-	if examined != 26 {
-		t.Fatalf("examined %d golden documents, want the 26 under testdata/policies", examined)
+	if examined != 29 {
+		t.Fatalf("examined %d golden documents, want the 29 under testdata/policies", examined)
 	}
 	t.Logf("examined %d golden documents twice each", examined)
 }
@@ -1035,7 +1035,11 @@ func TestAServiceSaysWhoItActsFor(t *testing.T) {
 		{"transfer.amazonaws.com", "transfer.amazonaws.com can assume a role for the users of a Transfer Family server, and act with its session for them, among other uses; who can make it act, or receives its session, is not read"},
 		{"RolesAnywhere.amazonaws.com", "RolesAnywhere.amazonaws.com can assume a role for workloads that hold a certificate a trust anchor in the account accepts, and pass them its session; who they are is not read"},
 		{"sns.amazonaws.com", "sns.amazonaws.com" + neutral},
-		{"EC2.amazonaws.com", "EC2.amazonaws.com" + neutral},
+		{"events.amazonaws.com", "events.amazonaws.com" + neutral},
+		{"EC2.amazonaws.com", "EC2.amazonaws.com can assume a role for instances in this account; which ones, and who can make them act, is not read"},
+		{"ecs-tasks.amazonaws.com", "ecs-tasks.amazonaws.com" + neutral},
+		{"ecs-tasks.amazonaws.com.cn", "ecs-tasks.amazonaws.com.cn" + neutral},
+		{"ecs.amazonaws.com", "ecs.amazonaws.com" + neutral},
 	}
 	for _, c := range cases {
 		for _, statementOf := range []string{
@@ -1072,8 +1076,10 @@ func TestEveryAnomalyKindHasASentence(t *testing.T) {
 			"StringEquals on sub has a value that is a number (123) where a string or a list of strings is expected, so the claim is not constrained"},
 		{AnyPrincipal, "Principal", statement(`"Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRole"`),
 			"the statement applies to every principal, including anonymous ones"},
+		{ServicePrincipal, "Service", statement(`"Effect": "Allow", "Principal": {"Service": "events.amazonaws.com"}, "Action": "sts:AssumeRole"`),
+			"events.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read"},
 		{ServicePrincipal, "Service", statement(`"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"`),
-			"lambda.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read"},
+			"lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read"},
 		{NotAnAssumeAction, "Action", statement(`"Effect": "Allow", "Principal": {"Federated": "` + githubProvider + `"}, "Action": "sts:GetCallerIdentity"`),
 			"the actions do not include sts:AssumeRoleWithWebIdentity, so this statement lets nobody assume the role through this principal"},
 		{VariableIsLiteral, "${aws:username}", `{"Statement": [{"Effect": "Allow", "Principal": {"Federated": "` + githubProvider + `"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"` + gh("sub") + `": "${aws:username}"}}}]}`,

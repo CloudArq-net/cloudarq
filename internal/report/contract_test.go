@@ -40,7 +40,8 @@ var sameNameAlready = map[string][]string{
 
 // contractSamples is every answer and explanation the contract tests read,
 // as JSON: each case of testdata/rings with its own declaration, then with
-// lines the engine refuses added to it, and explained for a token; every
+// lines the engine refuses added to it, and explained for a token, and
+// read with no owner and re-marked with its own declaration; every
 // document of the grants and policy corpora; a document and a token that
 // cannot be read; a declaration past its bound; the answers a scan's
 // findings keep for roles trusting the account the scan read, which it
@@ -60,9 +61,13 @@ func contractSamples(t *testing.T) [][]byte {
 		doc, owners := ringsCase(t, name)
 		add(doc, owners)
 		add(doc, append(append([]byte{}, owners...), "gitlab:x\nnope\ngithub:acme/infra\n"...))
+		again := remarkNow(Admits(doc), string(owners))
+		if _, declined := declinedOf(again); !declined {
+			out = append(out, again)
+		}
 	}
 	var paths []string
-	for _, pattern := range []string{"../../testdata/grants/*/aws.json", "../../testdata/policies/*.json", "testdata/escapes.json"} {
+	for _, pattern := range []string{"../../testdata/grants/*/aws.json", "../../testdata/policies/*.json", "testdata/escapes.json", "../../testdata/given/*"} {
 		found, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
@@ -86,6 +91,18 @@ func contractSamples(t *testing.T) [][]byte {
 		Explain(doc, []byte("not a token")),
 		AdmitsFor(doc, []byte(strings.Repeat("github:o\n", ring.MaxDeclarationLines+1))),
 	)
+	// and the answers to a No, one taken beside an Organization declared
+	// and one refused beside a yes on the same owner
+	out = append(out,
+		AdmitsFor([]byte(strangerTrust), []byte("aws:"+orgID+"\nnot:aws:444455556666")),
+		AdmitsFor([]byte(strangerTrust), []byte("aws:444455556666\nnot:aws:444455556666")),
+	)
+	// and the readings of aws:PrincipalOrgPaths a grant keeps, which no
+	// document under testdata writes a condition on: pins, a start left
+	// open, and an organisation named beside a pin
+	for _, r := range byPaths {
+		out = append(out, AdmitsFor([]byte(r.document), nil))
+	}
 	bundle := bundleOf(t, nil, testRole{"admin", ownAccountTrust}, testRole{"both", ownAndManaging})
 	for _, owners := range []string{"", "aws:" + management} {
 		for i := range findingsOf(t, bundle, owners).Roles {
@@ -362,11 +379,11 @@ func enumerated() map[string][]string {
 		"Explanation.result":     {refusedResult, admittedResult, notProvenResult, notAdmittedResult, notKnownResult},
 		// a finding's rule, its inputs, and the kinds it names its callers
 		// by: a closed set each, as a consumer keys on them
-		"Finding.rule":           {RuleOwnerLeftOpen, RuleNoOwner, RuleNoExternalID, RuleAnyAccount},
-		"Caller.kind":            {"platform", "aws-account"},
+		"Finding.rule":           {RuleOwnerLeftOpen, RuleNoOwner, RuleNoExternalID, RuleAnyAccount, wantAnyRepository, wantAnyBranch, wantBranchPattern},
+		"Caller.kind":            {"platform", "aws-account", "github-owner", "github-repository"},
 		"Inputs.noSecret":        {inputYes, inputNo},
 		"Inputs.externalId":      {externalIDRequired, externalIDAbsent, inputNotApplicable, inputNotKnown},
-		"Inputs.refs":            {inputNotRead},
+		"Inputs.refs":            {"any-branch", "branch-pattern", inputNotKnown, inputNotRead},
 		"Inputs.management":      {inputYes, inputNo, inputNotKnown},
 		"Inputs.registrableName": {inputNotChecked},
 		"Inputs.danglingIssuer":  {inputNotChecked},

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,21 @@ func readVersionScript(t *testing.T) versionScriptFile {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS == "windows" {
+		// Windows keeps no executable bit. The release workflow runs the
+		// script from a checkout on Linux, which takes its mode from git.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "git", "ls-files", "--stage", "--", versionScript)
+		cmd.Dir = moduleRoot(t)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git ls-files --stage %s: %v", versionScript, err)
+		}
+		if fields := strings.Fields(string(out)); len(fields) == 0 || fields[0] != "100755" {
+			t.Fatalf("git holds %s as %q, not executable (100755); the release workflow runs it as a command", versionScript, strings.TrimSpace(string(out)))
+		}
+	} else if info.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("%s is not executable (%v); the release workflow runs it as a command", versionScript, info.Mode().Perm())
 	}
 	raw, err := os.ReadFile(path)
@@ -199,6 +214,15 @@ func newVersionDir(t *testing.T, script versionScriptFile) *versionRepo {
 	}
 	if tmp := os.Getenv("TMPDIR"); tmp != "" {
 		env = append(env, "TMPDIR="+tmp)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows' own programs, git and the bash that comes with it among
+		// them, need these to start.
+		for _, name := range []string{"SYSTEMROOT", "TEMP", "TMP"} {
+			if v := os.Getenv(name); v != "" {
+				env = append(env, name+"="+v)
+			}
+		}
 	}
 	r := &versionRepo{t: t, dir: dir, env: env}
 	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
@@ -274,7 +298,13 @@ func (r *versionRepo) version(t *testing.T) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(r.dir, filepath.FromSlash(versionScript)))
+	script := filepath.Join(r.dir, filepath.FromSlash(versionScript))
+	cmd := exec.CommandContext(ctx, script)
+	if runtime.GOOS == "windows" {
+		// Windows runs no script by its first line; the bash that comes with
+		// git for Windows runs it, given the path as it writes paths.
+		cmd = exec.CommandContext(ctx, "bash", filepath.ToSlash(script))
+	}
 	cmd.Dir = r.dir
 	cmd.Env = r.env
 	var stderr strings.Builder

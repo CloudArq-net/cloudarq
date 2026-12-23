@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
@@ -118,7 +119,7 @@ func readToken(text []byte) (token, error) {
 	if err := nesting(trimmed, MaxTokenNesting, "token"); err != nil {
 		return token{}, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec := jsonread.NewDecoder(trimmed)
 	dec.UseNumber()
 	open, err := dec.Token()
 	if err != nil || open != json.Delim('{') {
@@ -174,7 +175,7 @@ func jwtPayload(text []byte) ([]byte, bool) {
 // compacted.
 func claimText(raw json.RawMessage) string {
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := jsonread.Unmarshal(raw, &s); err == nil {
 		return s
 	}
 	return compacted(raw)
@@ -211,12 +212,12 @@ func compacted(raw []byte) string {
 // AWS reads from either is not documented.
 func claimMembers(raw json.RawMessage) ([]string, bool) {
 	var items []json.RawMessage
-	if json.Unmarshal(raw, &items) != nil || len(items) == 0 {
+	if jsonread.Unmarshal(raw, &items) != nil || len(items) == 0 {
 		return nil, false
 	}
 	members := make([]string, len(items))
 	for i, item := range items {
-		if bytes.TrimSpace(item)[0] != '"' || json.Unmarshal(item, &members[i]) != nil {
+		if bytes.TrimSpace(item)[0] != '"' || jsonread.Unmarshal(item, &members[i]) != nil {
 			return nil, false
 		}
 	}

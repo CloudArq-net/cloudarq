@@ -322,8 +322,8 @@ func TestNoAWSFixtureIsRefusedForAMembersCase(t *testing.T) {
 			t.Errorf("%s: refused with %v", dir.Name(), err)
 		}
 	}
-	if len(dirs) < 10 {
-		t.Fatalf("read %d bundles under testdata/bundles; want the 10 it holds", len(dirs))
+	if len(dirs) < 13 {
+		t.Fatalf("read %d bundles under testdata/bundles; want the 13 it holds", len(dirs))
 	}
 }
 
@@ -450,7 +450,7 @@ func TestTheAWSCaseWalkFoldsAsTheDecoderDoes(t *testing.T) {
 			t.Fatal(err)
 		}
 		if decoded.Partition != "aws" || decoded.Organization.Status != orgMember || len(decoded.Limits) != 0 || decoded.Refused[0].Message != "not authorized" ||
-			*decoded.Pages[0].Roles[0].AssumeRolePolicyDocument != githubTrust {
+			*(*decoded.Pages[0].Roles)[0].AssumeRolePolicyDocument != githubTrust {
 			t.Errorf("%s: the decoder reads %s as %s, which it does not fold to", c.said, c.member, c.of)
 		}
 		if _, err := ReadBundle(raw); err != nil {

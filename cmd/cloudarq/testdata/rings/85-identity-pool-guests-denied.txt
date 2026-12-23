@@ -9,7 +9,7 @@ Not ruled out: anyone.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
 
-Grant 2 refuses, so it is in no ring; the rings do not subtract it.
+Grant 2 refuses, so it is in no ring; the rings may be wider than what it leaves, never narrower.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
 
 grant 1 of 2 · statement[0] "IdentityPool" · Allow · https://cognito-identity.amazonaws.com · anyone · unknown

@@ -3,7 +3,7 @@ sha256 d83edd32fa789a4e5ff74413bc582847f4935030ad78055ecf7eb9781ed24c9f
 
 Not ruled out: anyone on AWS; cloud services can assume it.
 
-  Anyone            unknown           No grant is placed with people who have no account anywhere.
+  Anyone            unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on AWS     unknown  grant 2  Anyone on AWS could assume this role; one of its conditions was not read.
   A named outsider  exact             No grant is placed with a named outsider.
   Your pipelines    exact             No grant is confined to owners declared as yours.
@@ -15,7 +15,7 @@ Each of these can narrow the rings and was not read: the organisation's resource
 
 grant 1 of 2 · statement[0] "AnyoneFromOneSourceAccount" · Allow · service · unknown
 Who this statement admits is not known: the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; the statement applies to every principal, and which AWS services it covers through sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it

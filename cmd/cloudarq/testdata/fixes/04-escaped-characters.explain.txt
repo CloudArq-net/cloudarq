@@ -12,9 +12,9 @@ cloudarq admits, who and how:
     ask  aws:111122223333 · Is aws:111122223333 yours?
     fix  In statement 1 ("Partnér"), lines 4-9, remove "arn:aws:iam::111122223333:r\u006fot" from Principal.AWS.
          Grant 1 is taken out, and no grant left lets aws:111122223333 in by name.
-         after it: Nothing outside your company can assume this role.
+         after it: Not ruled out: anyone, through role deploy.
          sha256 of the policy after it: 79ebbc7a2fbfa37109428c71102509514394bb029d50621a1e3c15e5c6862abe
   grant 2
-    who  aws:444455556666, declared as yours, can assume this role.
+    who  Anyone could assume this role: it trusts role deploy of aws:444455556666, declared as yours; who can assume that role is not followed.
          written arn:aws:iam::444455556666:role/deploy at line 7 Principal.AWS
     how  Statement 1 ("Partnér"), lines 4-9, names this principal, with no condition.

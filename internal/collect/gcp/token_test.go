@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,12 @@ const (
 // print-access-token in that mode, checking it was asked exactly that, and
 // runs no test.
 const fakeGcloudMode = "CLOUDARQ_TEST_GCLOUD_MODE"
+
+// fakeGcloudHeld names the file the fake gcloud writes the process id of
+// the process it leaves holding its output to, so that the test ends that
+// process rather than leave it running past the test: Windows keeps a
+// program that is running from being deleted.
+const fakeGcloudHeld = "CLOUDARQ_TEST_GCLOUD_HELD"
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(fakeGcloudMode); mode != "" {
@@ -73,6 +81,11 @@ func fakeGcloud(mode string, args []string) int {
 		held.Stdout = os.Stdout
 		if err := held.Start(); err != nil {
 			return 4
+		}
+		if path := os.Getenv(fakeGcloudHeld); path != "" {
+			if err := os.WriteFile(path, []byte(strconv.Itoa(held.Process.Pid)), 0o600); err != nil {
+				return 4
+			}
 		}
 		fmt.Println(plantedToken)
 		if mode == "holds-output-unfinished" {
@@ -161,6 +174,9 @@ func TestAProcessGcloudLeavesDoesNotHoldTheCollector(t *testing.T) {
 	} {
 		t.Run(c.mode, func(t *testing.T) {
 			t.Setenv(fakeGcloudMode, c.mode)
+			held := filepath.Join(t.TempDir(), "held")
+			t.Setenv(fakeGcloudHeld, held)
+			t.Cleanup(func() { endHeld(t, held) })
 			ctx, cancel := context.WithTimeout(context.Background(), c.bound)
 			defer cancel()
 			start := time.Now()
@@ -173,6 +189,28 @@ func TestAProcessGcloudLeavesDoesNotHoldTheCollector(t *testing.T) {
 			}
 		})
 	}
+}
+
+// endHeld ends the process whose id the fake gcloud wrote to path, and
+// waits for it where the system lets a process other than its parent wait.
+func endHeld(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Errorf("the fake gcloud named no process it left: %v", err)
+		return
+	}
+	pid, err := strconv.Atoi(string(raw))
+	if err != nil {
+		t.Errorf("the fake gcloud named the process %q", raw)
+		return
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return
+	}
+	_ = p.Kill()
+	_, _ = p.Wait()
 }
 
 func TestGcloudThatIsNotThereIsNamed(t *testing.T) {

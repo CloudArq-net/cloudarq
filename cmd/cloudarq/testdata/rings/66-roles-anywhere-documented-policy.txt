@@ -3,7 +3,7 @@ sha256 4b007763da2da5958a24c7dfa30cf033302c4973182d350e3da09bdf19860a76
 
 rolesanywhere.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -15,7 +15,7 @@ This can narrow the rings and was not read: the organisation's resource control 
 
 grant 1 of 1 · statement[0] · Allow · aws:service:rolesanywhere.amazonaws.com · service · unknown
 Who this statement admits is not known: the condition key "aws:PrincipalTag/x509Subject/CN" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; operator ArnEquals on aws:sourcearn is not modelled by this parser, so the claim is not constrained; the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it

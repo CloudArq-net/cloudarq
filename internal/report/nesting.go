@@ -17,9 +17,19 @@ import "fmt"
 // token's claim trapped at 1162 levels for arrays, objects and arrays
 // holding objects alike. Each bound is under half its shallowest trap, and
 // the IAM grammar nests six levels.
+//
+// MaxBundleNesting bounds a whole bundle, refused before any reader sees a
+// byte of it, as a document and a token are. A bundle's readers recurse
+// once per level too: unbounded, the WebAssembly build trapped on a bundle
+// nested about 1,325 levels deep (measured 2026-12-10), while native read
+// one up to the decoder's own 10,000, so the two disagreed on such a file.
+// The bound is under half that trap, as the others are, and far above what
+// cloudarq-collect writes: its bundles nest a handful of levels, a trust
+// policy being a string in them.
 const (
 	MaxDocumentNesting = 1000
 	MaxTokenNesting    = 500
+	MaxBundleNesting   = 500
 )
 
 // nesting refuses text nested deeper than limit, naming what it is. The

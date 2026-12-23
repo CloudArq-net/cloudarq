@@ -724,7 +724,7 @@ func TestAProofOverACredentialThatReadsOtherwiseIsNotOffered(t *testing.T) {
 		t.Fatalf("differs %d over %d grants", differs, len(again))
 	}
 	declared := ring.ReadDeclarations("")
-	p := &azurePlacing{read: r, door: workloadIdentity, declared: declared, placed: placeParts(r.grants, numbered(len(r.grants)), nil, nil)}
+	p := &azurePlacing{read: r, door: workloadIdentity, declared: declared, placed: placeParts(r.grants, numbered(len(r.grants)), ring.Declarations{}, nil)}
 	f := p.prove(2, p.placed[2].placement.Populations[0], Statement{Index: 2, Sid: "other", FirstLine: 4, LastLine: 4}, again, differs)
 	if f.Status != fixUnproven || f.Check != checkGrants {
 		t.Errorf("%+v", f)

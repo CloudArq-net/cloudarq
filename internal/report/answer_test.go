@@ -18,7 +18,9 @@ import (
 	"testing"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
+	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 	"github.com/CloudArq-net/issuers/tenancy"
 )
@@ -146,6 +148,8 @@ func TestEveryWitnessIsAdmittedByItsGrant(t *testing.T) {
 			t.Fatalf("%s: %v", path, err)
 		}
 		a := answerFor(t, raw)
+		// a grant is read by every name its callers may have as it is placed
+		r.place(ring.Declarations{}, "")
 		for _, g := range a.Grants {
 			engine := r.grants[g.Number-1]
 			if g.Witness == "" {
@@ -163,7 +167,12 @@ func TestEveryWitnessIsAdmittedByItsGrant(t *testing.T) {
 				// a grant placed with nobody admits no token its issuer mints,
 				// so none is offered as one it admits
 				nobody := slices.Equal(g.Placement, []string{"nobody"})
-				if !engine.Admits.IsEmpty() && !nobody && !slices.ContainsFunc(slices.Concat(g.Terms...), func(c Claim) bool { return c.Constraint.Kind == kindIntersection || unnamed(c) }) {
+				// and a service that assumes the role holds no token at all
+				service := strings.HasPrefix(g.Issuer, aws.ServiceIssuerPrefix)
+				// and a token the grant holds may be one the Denies of its
+				// policy refuse, which its sentence says
+				held := g.Issuer == string(aws.AWSPrincipalIssuer) && strings.HasPrefix(g.Sentence, "This statement names ")
+				if !engine.Admits.IsEmpty() && !nobody && !service && !held && !slices.ContainsFunc(slices.Concat(g.Terms...), func(c Claim) bool { return c.Constraint.Kind == kindIntersection || unnamed(c) }) {
 					t.Errorf("%s grant %d: no witness for a set that admits something: %s", path, g.Number, g.Admits)
 				}
 				continue
@@ -476,7 +485,7 @@ func TestWhatCannotBeReadIsAnswered(t *testing.T) {
 		"":           "parse trust policy: empty input",
 		"{":          "parse trust policy: unexpected EOF",
 		"[1]":        "parse trust policy: the document is a list, not an object",
-		"{} {}":      "parse trust policy: after the document: a second value",
+		"{} {}":      "This is more than one JSON value, one after another. A trust policy is one JSON object alone, so none of them is read. Paste one policy by itself, or the output of aws iam get-role --role-name <name>.",
 		`{"a": tru}`: "parse trust policy: invalid character '}' in literal true (expecting 'e')",
 		`{"Action": "` + "\ufb05" + `s:AssumeRole"}`: "parse trust policy: U+FB05 at byte 12 is a character AWS refuses in a policy document, which may hold only tab, line feed, carriage return and U+0020 to U+00FF",
 	}
@@ -1009,7 +1018,13 @@ func TestADocumentBeyondTheBoundIsAnsweredNotRead(t *testing.T) {
 // and the bound in the sentence, and the engine answers the next document.
 func TestADocumentNestedTooDeepIsRefused(t *testing.T) {
 	objects := func(n int) []byte { return []byte(strings.Repeat(`{"a":`, n-1) + "{" + strings.Repeat("}", n)) }
-	if a := answerFor(t, objects(MaxDocumentNesting)); a.Error != "" || len(a.Grants) != 1 {
+	// At the bound itself the document is read; it writes a Statement
+	// member, an empty list, so that it is read as a policy rather than
+	// named as no policy at all (given.go), and its one other member is
+	// the grant.
+	atTheBound := append([]byte(`{"Statement":[],"a":`), objects(MaxDocumentNesting-1)...)
+	atTheBound = append(atTheBound, '}')
+	if a := answerFor(t, atTheBound); a.Error != "" || len(a.Grants) != 1 {
 		t.Errorf("%d levels of objects, the bound itself: %+v", MaxDocumentNesting, a.Error)
 	}
 	too := objects(MaxDocumentNesting + 1)

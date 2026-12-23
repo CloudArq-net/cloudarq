@@ -44,7 +44,7 @@ var fixesExpected = map[string][]expectedFix{
 	"02-one-of-several":                     {{"arn:aws:iam::111122223333:root", "proven", "", "principal"}, {"777788889999", "proven", "", "principal"}},
 	"03-array-and-string":                   {{"arn:aws:iam::111122223333:root", "proven", "", "member"}, {"777788889999", "proven", "", "member"}},
 	"04-escaped-characters":                 {{"arn:aws:iam::111122223333:root", "proven", "", "principal"}, {"arn:aws:iam::444455556666:role/deploy", "proven", "", "principal"}},
-	"05-deny-names-the-outsider":            {{"arn:aws:iam::111122223333:root", "proven", "", "principal"}, {"444455556666", "proven", "", "principal"}},
+	"05-deny-names-the-outsider":            {{"444455556666", "proven", "", "principal"}},
 	"06-notprincipal":                       {},
 	"07-statement-holding-your-own-account": {{"arn:aws:iam::111122223333:root", "proven", "", "principal"}, {"arn:aws:iam::444455556666:root", "proven", "", "principal"}},
 	"08-condition-scoped-leaf":              {{"arn:aws:iam::111122223333:root", "proven", "", "principal"}, {"444455556666", "proven", "", "principal"}},
@@ -128,6 +128,9 @@ func TestFixesGoldens(t *testing.T) {
 		if !listed {
 			t.Errorf("%s says nothing of its fixes in fixesExpected", name)
 		}
+		// The path is given with forward slashes, which every system reads,
+		// so --explain names the file in the goldens' words on each.
+		path = filepath.ToSlash(path)
 		answer := ask(t, append(append([]string{"--json"}, owners...), path)...)
 		explained := ask(t, append(append([]string{"--explain"}, owners...), path)...)
 		if answer.code != 0 || explained.code != 0 {

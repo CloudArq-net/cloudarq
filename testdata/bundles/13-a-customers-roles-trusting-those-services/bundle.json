@@ -1,0 +1,45 @@
+{
+ "format": "cloudarq.collect/v1",
+ "provider": "aws",
+ "account": "123456789012",
+ "partition": "aws",
+ "alias": null,
+ "collected_at": "2026-12-19T00:00:00Z",
+ "collector": "cloudarq-collect 0.2.0",
+ "pages": [
+  {
+   "Roles": [
+    {
+     "Path": "/",
+     "RoleName": "ecs-service-role",
+     "RoleId": "AROAEXAMPLEECSSERVICEROLE",
+     "Arn": "arn:aws:iam::123456789012:role/ecs-service-role",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/service-role/",
+     "RoleName": "elb-service-role",
+     "RoleId": "AROAEXAMPLEELBSERVICEROLE",
+     "Arn": "arn:aws:iam::123456789012:role/service-role/elb-service-role",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"elasticloadbalancing.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/",
+     "RoleName": "support-access",
+     "RoleId": "AROAEXAMPLESUPPORTACCESS",
+     "Arn": "arn:aws:iam::123456789012:role/support-access",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"support.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    }
+   ],
+   "IsTruncated": false
+  }
+ ],
+ "refused": [],
+ "limits": []
+}

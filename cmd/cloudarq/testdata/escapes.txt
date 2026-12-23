@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 931 bytes · 29 lines · 2 statements
 sha256 0768bad79ba1bb28dbe6e509a98e245d95bac8a24bb8d85ec0d86b2ad918f099
 
-Not ruled out: anyone on GitHub.
+A named outsider can assume this role; others are not ruled out.
 
   Anyone            exact             No grant is placed with people who have no account anywhere.
   Anyone on GitHub  unknown  grant 2  Anyone on GitHub could assume this role; one of its conditions was not read.

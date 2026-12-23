@@ -16,7 +16,9 @@ import (
 // ARN is arn with the principal written at [start, end) of it removed, or,
 // where that would leave it no statement, the policy that lets no one in
 // which replaces it, as the role's answer with the owners declared, one a
-// line, proves that edit,
+// line, proves that edit; where the role's document holds the policy
+// inside the output of aws iam get-role, that output with the edit made,
+// which is the text the edit's offsets and digest are of,
 // and returns the extended buffer: {"v":1,"policy":…,"sha256":…}, the
 // policy as text and its digest, which is the digest the fix names. Where
 // the bundle or the role is not one the engine reads, no grant is read from
@@ -50,7 +52,7 @@ func fixedPolicy(bundle, owners []byte, arn string, start, end int) ([]byte, err
 		return nil, fmt.Errorf("no role of this bundle has the ARN %+q", arn)
 	}
 	document := b.Roles[at].Document
-	answer, p := answerPlaced(document, owners, b.recognised(), b.rcpsDoNotApply(b.Roles[at]))
+	answer, p := answerPlacedIn(document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(b.Roles[at]), b.inNoOrganisation(), b.following(owners))
 	if answer.Error != "" {
 		return nil, errors.New(answer.Error)
 	}
@@ -76,7 +78,10 @@ func fixedPolicy(bundle, owners []byte, arn string, start, end int) ([]byte, err
 	case fix == nil || fix.Status != fixProven:
 		return nil, fmt.Errorf("the engine proves no edit that removes the principal written at bytes %d-%d of the role's trust policy", start, end)
 	}
-	edited, _, err := p.read.edit(read)
+	edited, removed, err := p.read.edit(read)
+	if err == nil {
+		edited = p.read.asGiven(edited, removed == removedPolicy)
+	}
 	if err != nil || digest(edited) != fix.Edit.SHA256 {
 		return nil, fmt.Errorf("the policy made again does not have the digest the fix names, so it is not given")
 	}

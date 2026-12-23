@@ -588,6 +588,9 @@ func ReadAzureBundle(raw []byte) (AzureBundle, error) {
 	if len(raw) > MaxBundleBytes {
 		return AzureBundle{}, fmt.Errorf("this file is larger than %d MB, the most the engine reads of a bundle", MaxBundleBytes>>20)
 	}
+	if err := nesting(raw, MaxBundleNesting, "bundle"); err != nil {
+		return AzureBundle{}, err
+	}
 	var c collectedAzure
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return AzureBundle{}, fmt.Errorf("this file is not a CloudArq bundle (%v); give the engine the file cloudarq-collect writes", err)
@@ -905,20 +908,6 @@ func isGUID(s string) bool {
 		}
 	}
 	return true
-}
-
-// foldASCII lower-cases the ASCII letters of s byte by byte, leaving every
-// other byte as it is, so that two IDs fold alike exactly when ARM would
-// read them as one: its IDs are compared without regard to ASCII case, and
-// a byte beyond ASCII, valid or not, is its own.
-func foldASCII(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
-			b[i] = c + 'a' - 'A'
-		}
-	}
-	return string(b)
 }
 
 func equalFoldASCII(a, b string) bool { return foldASCII(a) == foldASCII(b) }
@@ -1330,4 +1319,36 @@ func nameUpTo(name string) string {
 // full, at a version that shows each whole, and are none.
 func noneListedWords(d door) []Span {
 	return spans(Span{Text: "Nobody", Mark: "exact"}, Span{Text: " can sign in as this " + d.noun() + " through a federated identity credential: Microsoft listed none on it."})
+}
+
+// DoorsNotWhole reports whether the tenant's list of applications, or of
+// its service principals, which holds the vendors' applications, or of
+// the subscriptions or a subscription's user-assigned managed identities,
+// was refused or read in part, or a bundle holds no list of service
+// principals, so that a door of the tenant, which could admit anyone, may
+// be missing from the bundle. That the subscriptions listed are only those
+// the sign-in was granted access to, which every bundle says, is not
+// counted here, nor a list of subscriptions capped or refused after its
+// first page, which stays partial.
+func (b AzureBundle) DoorsNotWhole() bool {
+	if b.Applications != "read" || b.ServicePrincipals.Status != "read" || b.Subscriptions.Status == "refused" {
+		return true
+	}
+	for _, s := range b.Subscriptions.Items {
+		if s.Identities != "read" {
+			return true
+		}
+	}
+	return false
+}
+
+// Verdict is the tenant's verdict, with the owners declared, as a gate
+// reads the whole bundle: every door's answer's verdict held together,
+// and the bundle's own (ofBundle).
+func (b AzureBundle) Verdict(owners []byte) Verdict {
+	var v Verdict
+	for _, door := range b.Doors {
+		v = v.join(door.Answer(owners).bundled())
+	}
+	return v.ofBundle(len(b.Refused) > 0 || len(b.Limits) > 0, b.DoorsNotWhole())
 }

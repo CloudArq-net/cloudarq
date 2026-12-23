@@ -3,7 +3,8 @@
 A trap: a service principal whose trust no source condition bounds.
 
 **Expected.** `ServiceAssumes` → **cloud services**, unknown. The ring of anyone holds no grant and is
-unknown beside the line; its sentence says only that no grant is placed there.
+unknown beside the line; its sentence says that no grant is placed there and that whether
+a cloud service or sign-in provider the role trusts lets in people with no account anywhere is not read.
 
 **Why.** A service acts for accounts, and which accounts a service trust admits is not read here:
 the source conditions that would bound it are request context, and the engine does not read

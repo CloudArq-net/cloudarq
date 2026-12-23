@@ -17,6 +17,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
@@ -31,10 +32,16 @@ const (
 	wantOwnerLeftOpen = "web-identity/owner-left-open"
 	wantNoExternalID  = "aws-account/no-external-id"
 	wantAnyAccount    = "aws-account/any-account"
+	wantAnyRepository = "github/any-repository"
+	wantAnyBranch     = "github/any-branch"
+	wantBranchPattern = "github/branch-pattern"
 )
 
 // wantRules are the rules the engine names, each spelt out above.
-var wantRules = []string{wantNoOwner, wantOwnerLeftOpen, wantNoExternalID, wantAnyAccount}
+var wantRules = []string{wantNoOwner, wantOwnerLeftOpen, wantNoExternalID, wantAnyAccount, wantAnyRepository, wantAnyBranch, wantBranchPattern}
+
+// githubRules are the rules about GitHub's subject.
+var githubRules = []string{wantAnyRepository, wantAnyBranch, wantBranchPattern}
 
 // findingsAnswer is the part of an answer the rules are read from.
 type findingsAnswer struct {
@@ -87,6 +94,8 @@ func rulesRead(t *testing.T, answer []byte) map[string]populationRead {
 // listed meets none.
 var ringsRules = map[string]map[string]string{
 	"01-branch-pin-and-owner-prefix":       {"2/0": wantOwnerLeftOpen},
+	"02-owner-name-and-id":                 {"1/0": wantAnyRepository},
+	"04-owner-name-legacy-form":            {"1/0": wantAnyRepository},
 	"06-owner-id-after-a-wildcard":         {"1/0": wantNoOwner},
 	"09-anyone-on-every-sts-action":        {"2/0": wantAnyAccount},
 	"10-anyone-on-assume-role":             {"2/0": wantAnyAccount},
@@ -98,14 +107,16 @@ var ringsRules = map[string]map[string]string{
 	"32-default-with-acme-declared":        {"2/0": wantOwnerLeftOpen},
 	"33-declared-in-another-case":          {"2/0": wantOwnerLeftOpen},
 	"34-aws-account":                       {"1/0": wantNoExternalID},
-	"40-principal-arn-patterns":            {"3/0": wantAnyAccount, "4/0": wantNoExternalID},
+	"40-principal-arn-patterns":            {"4/0": wantNoExternalID},
+	"41-union-of-owners":                   {"1/0": wantAnyRepository},
 	"48-enterprise-claim-by-name":          {"1/0": wantNoOwner},
 	"61-aws-account-near-miss-declared":    {"1/0": wantNoExternalID},
+	"90-aws-account-answered-not-yours":    {"2/0": wantNoExternalID},
 }
 
 // ringsCaseCount is how many cases testdata/rings holds: a case added or
 // lost changes what the rules were held over, and must be named above.
-const ringsCaseCount = 86
+const ringsCaseCount = 90
 
 // trustOne is a trust policy of one Allow statement: its principal, its
 // action and its Condition, as JSON, with no Condition when it is "".
@@ -199,9 +210,11 @@ var ruleFixtures = []struct {
 	// The account named by a condition under "*" is named all the same.
 	{"account-in-a-condition", trustOne("Allow", anyAWS, "sts:AssumeRole", `{"StringEquals":{"aws:PrincipalAccount":"444455556666"}}`), "",
 		map[string]populationRead{"1/0": {"unknown", "-"}, "2/0": {"exact", wantNoExternalID}}},
-	// The account declared is the reader's own, and no outsider.
+	// The account declared is the reader's own, and no outsider, so no
+	// rule fires; who can assume its role is not read, so the population
+	// is not known.
 	{"account-declared", trustOne("Allow", vendorRole, "sts:AssumeRole", ""), "aws:444455556666\n",
-		map[string]populationRead{"1/0": {"exact", "-"}}},
+		map[string]populationRead{"1/0": {"unknown", "-"}}},
 	// Every AWS account, read exactly and not: a key of the request the
 	// engine does not read may narrow it.
 	{"any-account", trustOne("Allow", anyAWS, "sts:AssumeRole", ""), "",
@@ -230,6 +243,12 @@ var ruleFixtures = []struct {
 		map[string]populationRead{"1/0": {"unknown", "-"}}},
 	{"outside-account-effect-not-read", trustOne("allow", vendorRoot, "sts:AssumeRole", ""), "",
 		map[string]populationRead{"1/0": {"unknown", "-"}}},
+	// GitHub, one repository's every branch, and a branch pattern of it:
+	// each is placed exactly with the owner it names, and meets its rule.
+	{"github-any-branch", githubLike(`"repo:acme/app:ref:refs/heads/*"`), "",
+		map[string]populationRead{"1/0": {"exact", wantAnyBranch}}},
+	{"github-branch-pattern", githubLike(`"repo:acme/app:ref:refs/heads/release/*"`), "github:acme\n",
+		map[string]populationRead{"1/0": {"exact", wantBranchPattern}}},
 }
 
 // TestRulesOverRings: over every case of testdata/rings, read with its own
@@ -309,33 +328,35 @@ func TestRulesOverRings(t *testing.T) {
 // TestRulesFollowWhoIsYours: an outside account becomes the reader's when
 // declared, or when a scan recognises it as the account it read, and then
 // meets no rule; an answer marked again with the declaration withdrawn
-// meets it again, as the answer read afresh does.
+// meets it again, as the answer read afresh does. Who can act as the
+// principals of an account of the reader's is not read, so once theirs the
+// population is not known, and still meets no rule.
 func TestRulesFollowWhoIsYours(t *testing.T) {
 	doc := []byte(trustOne("Allow", vendorRoot, "sts:AssumeRole", ""))
 	for _, c := range []struct {
-		name   string
-		answer []byte
-		want   string
+		name        string
+		answer      []byte
+		state, want string
 	}{
-		{"read with no owner", AdmitsFor(doc, nil), wantNoExternalID},
-		{"read with the account declared", AdmitsFor(doc, []byte("aws:444455556666\n")), "-"},
-		{"declared, then withdrawn", remarkNow(AdmitsFor(doc, []byte("aws:444455556666\n")), ""), wantNoExternalID},
-		{"read with no owner, then declared", remarkNow(AdmitsFor(doc, nil), "aws:444455556666\n"), "-"},
+		{"read with no owner", AdmitsFor(doc, nil), "exact", wantNoExternalID},
+		{"read with the account declared", AdmitsFor(doc, []byte("aws:444455556666\n")), "unknown", "-"},
+		{"declared, then withdrawn", remarkNow(AdmitsFor(doc, []byte("aws:444455556666\n")), ""), "exact", wantNoExternalID},
+		{"read with no owner, then declared", remarkNow(AdmitsFor(doc, nil), "aws:444455556666\n"), "unknown", "-"},
 	} {
-		if got := rulesRead(t, c.answer)["1/0"]; got.state != "exact" || got.rule != c.want {
-			t.Errorf("%s: %+v, want exact and %s", c.name, got, c.want)
+		if got := rulesRead(t, c.answer)["1/0"]; got.state != c.state || got.rule != c.want {
+			t.Errorf("%s: %+v, want %s and %s", c.name, got, c.state, c.want)
 		}
 	}
 	bundle := bundleOf(t, nil, testRole{"own", ownAccountTrust}, testRole{"stranger", strangerTrust})
-	want := map[string]string{"own": "-", "stranger": wantNoExternalID}
+	want := map[string]populationRead{"own": {"unknown", "-"}, "stranger": {"exact", wantNoExternalID}}
 	f := findingsOf(t, bundle, "")
 	if len(f.Roles) != len(want) {
 		t.Fatalf("%d roles, want %d", len(f.Roles), len(want))
 	}
 	for _, role := range f.Roles {
 		got := rulesRead(t, role.Answer)["1/0"]
-		if got.state != "exact" || got.rule != want[role.Name] {
-			t.Errorf("the role %s: %+v, want exact and %s", role.Name, got, want[role.Name])
+		if got.state != want[role.Name].state || got.rule != want[role.Name].rule {
+			t.Errorf("the role %s: %+v, want %+v", role.Name, got, want[role.Name])
 		}
 	}
 	if !strings.Contains(string(f.Roles[0].Answer)+string(f.Roles[1].Answer), `"recognised":true`) {
@@ -349,12 +370,61 @@ func githubSubject(subject string) string {
 	return trustOne("Allow", githubIssuer, "sts:AssumeRoleWithWebIdentity", `{"StringEquals":{`+githubAud+`},"StringLike":{"token.actions.githubusercontent.com:sub":`+subject+`}}`)
 }
 
+// githubLike is githubSubject, its subject given as JSON, made by a JSON
+// encoder from the value that JSON decodes to, so that a subject written
+// wrong fails here rather than reaching the policy spliced by hand.
+func githubLike(subject string) string {
+	var v any
+	if err := json.Unmarshal([]byte(subject), &v); err != nil {
+		panic(fmt.Sprintf("the subject %s is not JSON: %v", subject, err))
+	}
+	return githubPolicy(githubCondition{"StringEquals": {githubKey + "aud": "sts.amazonaws.com"}, "StringLike": {githubKey + "sub": v}})
+}
+
+// githubKey is what every key of GitHub's claims begins with in a
+// condition.
+const githubKey = "token.actions.githubusercontent.com:"
+
+// githubCondition is a statement's Condition: each operator, and the
+// value of each key under it.
+type githubCondition map[string]map[string]any
+
+// githubStatement is one Allow statement admitting GitHub's tokens, with
+// a Sid where sid is not "".
+func githubStatement(sid string, condition githubCondition) map[string]any {
+	s := map[string]any{
+		"Effect":    "Allow",
+		"Principal": map[string]any{"Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},
+		"Action":    "sts:AssumeRoleWithWebIdentity",
+		"Condition": condition,
+	}
+	if sid != "" {
+		s["Sid"] = sid
+	}
+	return s
+}
+
+// githubPolicy is a trust policy of one statement for each condition,
+// written by encoding/json.
+func githubPolicy(conditions ...githubCondition) string {
+	var statements []any
+	for _, c := range conditions {
+		statements = append(statements, githubStatement("", c))
+	}
+	raw, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": statements})
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
 // TestOwnerLeftOpen: a subject that writes the start of an owner's name and
 // leaves the rest to a wildcard, "*" or "?", admits whoever registers a
 // name that begins with it, and meets the rule that says so rather than
 // the one for a subject that names no owner at all; so does a list of
 // patterns each writing a start, the same or another. A subject that
-// closes the owner's name pins that owner, and meets neither.
+// closes the owner's name pins that owner, and meets neither: it meets the
+// rule about every repository of that owner.
 func TestOwnerLeftOpen(t *testing.T) {
 	for _, c := range []struct {
 		subject string
@@ -363,7 +433,7 @@ func TestOwnerLeftOpen(t *testing.T) {
 		{`"repo:acme*"`, populationRead{"exact", wantOwnerLeftOpen}},
 		{`"repo:acm?/x"`, populationRead{"exact", wantOwnerLeftOpen}},
 		{`["repo:acme*","repo:acme/x"]`, populationRead{"exact", wantOwnerLeftOpen}},
-		{`"repo:acme/*"`, populationRead{"exact", "-"}},
+		{`"repo:acme/*"`, populationRead{"exact", wantAnyRepository}},
 		{`"repo:*"`, populationRead{"exact", wantNoOwner}},
 		{`["repo:acme*","repo:*"]`, populationRead{"exact", wantNoOwner}},
 		{`"repo:acme*:ref:refs/heads/main"`, populationRead{"exact", wantOwnerLeftOpen}},
@@ -444,10 +514,10 @@ func rulesByOwner(t *testing.T, answer []byte) map[string]string {
 }
 
 // TestDenyRefusesTheWayIn: a way in that a Deny of the same policy, read
-// exactly, provably refuses whole is no way in, and meets no rule, though
-// the Allow still places it. A Deny that refuses only part of it, one on
-// another action, or one the engine could not read and left unapplied,
-// refuses it not provably, and the rule still names it.
+// exactly, provably refuses whole is no way in: the rings leave it out, and
+// it meets no rule. A Deny that refuses only part of it, one on another
+// action, or one the engine could not read and left unapplied, refuses it
+// not provably, and the rule still names it.
 func TestDenyRefusesTheWayIn(t *testing.T) {
 	const partner = "111122223333"
 	fixture := func(name string) string {
@@ -465,11 +535,11 @@ func TestDenyRefusesTheWayIn(t *testing.T) {
 		want                   map[string]string
 	}{
 		{"the Deny names the outsider the Allow names", fixture("05-deny-names-the-outsider"), "aws:444455556666\n",
-			map[string]string{partner: "-", "444455556666": "-"}},
+			map[string]string{"444455556666": "-"}},
 		{"the Deny names the outsider, nobody declared", fixture("05-deny-names-the-outsider"), "",
-			map[string]string{partner: "-", "444455556666": wantNoExternalID}},
+			map[string]string{"444455556666": wantNoExternalID}},
 		{"the Deny names every AWS principal", allowAndDeny(`{"Effect":"Deny","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`), "",
-			map[string]string{partner: "-"}},
+			map[string]string{}},
 		{"the Deny names one role in the account", allowAndDeny(`{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::` + partner + `:role/x"},"Action":"sts:AssumeRole"}`), "",
 			map[string]string{partner: wantNoExternalID}},
 		{"the Deny is on another action", allowAndDeny(`{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::` + partner + `:root"},"Action":"sts:TagSession"}`), "",
@@ -496,7 +566,9 @@ func TestDenyRefusesTheWayIn(t *testing.T) {
 // token the Allow admits holds one of the Allow's values in amr, so where
 // each is among the Deny's values the Deny denies every such token, and
 // the report reads the way in as refused. Where one is not, a token whose
-// amr holds only it is admitted, and the way in is not refused.
+// amr holds only it is admitted, and the way in is not refused. A way in
+// refused so is left out of the rings, and the Allow, left with none, is
+// placed with nobody.
 func TestADenyOnOneOfAmrsValuesRefusesAnAllowOnThem(t *testing.T) {
 	const cognito = `{"Federated":"cognito-identity.amazonaws.com"}`
 	policy := func(allow, deny string) string {
@@ -525,13 +597,16 @@ func TestADenyOnOneOfAmrsValuesRefusesAnAllowOnThem(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		refusals := deniesOf(r.grants)
-		placed := r.place(nil)
-		if len(r.grants) != 2 || r.grants[0].Effect != trust.Allow || len(refusals) != 1 || len(placed[0].placement.Populations) == 0 {
-			t.Fatalf("%s: %d grants, %d Denies read exactly, the Allow placed as %v; want an Allow placed and a Deny read exactly", c.name, len(r.grants), len(refusals), placed[0].placement)
+		placed := r.place(ring.Declarations{}, "")
+		if len(r.grants) != 2 || r.grants[0].Effect != trust.Allow || len(refusals) != 1 || !refusals[0].Exact() {
+			t.Fatalf("%s: %d grants, %d Denies, the first read exactly %t; want an Allow and a Deny read exactly", c.name, len(r.grants), len(refusals), len(refusals) == 1 && refusals[0].Exact())
+		}
+		if got := placed[0].placement.Denied; got != c.want {
+			t.Errorf("%s: the Allow %s beside the Deny %s is placed %v, refused whole %t, want %t", c.name, r.grants[0].Admits, refusals[0].Admits, placed[0].placement, got, c.want)
 		}
 		for _, pop := range placed[0].placement.Populations {
-			if got := refused(wayIn{grant: r.grants[0], pop: pop, refusals: refusals}); got != c.want {
-				t.Errorf("%s: the way in of %s beside the Deny %s is refused %t, want %t", c.name, r.grants[0].Admits, refusals[0].Admits, got, c.want)
+			if refused(&wayIn{grant: r.grants[0], pop: pop, refusals: refusals}) {
+				t.Errorf("%s: the way in of %s, placed beside the Deny %s, is refused", c.name, r.grants[0].Admits, refusals[0].Admits)
 			}
 		}
 	}
@@ -569,6 +644,9 @@ func denyListOf(n int, format string) []string {
 // subject weighed against a Deny's 41 took six seconds, and 60 against
 // 60 twenty-seven, though neither is refused.
 func TestADenyIsWeighedInTimeOfItsLists(t *testing.T) {
+	// refusedWhole is a way in the Deny refuses whole, which the rings leave
+	// out: no way in is read
+	const refusedWhole = ""
 	const (
 		bound  = 500 * time.Millisecond
 		memory = 100 << 20
@@ -597,11 +675,11 @@ func TestADenyIsWeighedInTimeOfItsLists(t *testing.T) {
 		{"60 patterns against the same 60",
 			denyLists(aud, "StringLike", denyListOf(60, "a%d*"), "StringLike", denyListOf(60, "a%d*")), wantNoOwner},
 		{"60 values against the same 60",
-			denyLists(aud, "StringEquals", denyListOf(60, "a%d"), "StringEquals", denyListOf(60, "a%d")), "-"},
+			denyLists(aud, "StringEquals", denyListOf(60, "a%d"), "StringEquals", denyListOf(60, "a%d")), refusedWhole},
 		{"60 values against 59 of them",
 			denyLists(aud, "StringEquals", denyListOf(60, "a%d"), "StringEquals", denyListOf(59, "a%d")), wantNoOwner},
 		{"60 values against 60 patterns holding each",
-			denyLists(aud, "StringEquals", denyListOf(60, "a%dx"), "StringLike", denyListOf(60, "a%d*")), "-"},
+			denyLists(aud, "StringEquals", denyListOf(60, "a%dx"), "StringLike", denyListOf(60, "a%d*")), refusedWhole},
 		{"60 values and patterns against 60 others",
 			denyLists(aud, "StringLike", mixed(60, "a%d*", "b%d"), "StringLike", mixed(60, "a%d*x", "c%d")), wantNoOwner},
 		{"60 values in any case against the same 60",
@@ -635,8 +713,12 @@ func TestADenyIsWeighedInTimeOfItsLists(t *testing.T) {
 			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > memory {
 				t.Errorf("%s: %d bytes allocated %d MB", c.name, len(c.document), allocated>>20)
 			}
-			if got := rulesRead(t, answer); !maps.Equal(got, map[string]populationRead{"1/0": {"exact", c.want}}) {
-				t.Errorf("%s: %v, want the way in exact and %s", c.name, got, c.want)
+			want := map[string]populationRead{"1/0": {"exact", c.want}}
+			if c.want == refusedWhole {
+				want = map[string]populationRead{}
+			}
+			if got := rulesRead(t, answer); !maps.Equal(got, want) {
+				t.Errorf("%s: %v, want %v", c.name, got, want)
 			}
 			t.Logf("%s: %d bytes in %s", c.name, len(c.document), took.Round(time.Microsecond))
 		}
@@ -1050,7 +1132,7 @@ var inputValues = map[string][]string{
 	"noSecret":        {"yes", "no"},
 	"ownerLeftOpen":   nil,
 	"externalId":      {"required", "absent", "not-applicable", "not-known"},
-	"refs":            {"not-read"},
+	"refs":            {"any-branch", "branch-pattern", "not-known", "not-read"},
 	"management":      {"yes", "no", "not-known"},
 	"registrableName": {"not-checked"},
 	"danglingIssuer":  {"not-checked"},
@@ -1135,7 +1217,8 @@ func inputsHold(t *testing.T, where string, f inputsRead) {
 			t.Errorf("%s: the finding %s has an input %s nobody named", where, f.rule, name)
 		}
 	}
-	webIdentity := f.rule == wantNoOwner || f.rule == wantOwnerLeftOpen
+	github := slices.Contains(githubRules, f.rule)
+	webIdentity := f.rule == wantNoOwner || f.rule == wantOwnerLeftOpen || github
 	var starts []string
 	if raw, ok := f.inputs["ownerLeftOpen"]; ok {
 		if err := json.Unmarshal(raw, &starts); err != nil || starts == nil || slices.Contains(starts, "") {
@@ -1152,7 +1235,7 @@ func inputsHold(t *testing.T, where string, f inputsRead) {
 			}
 		}
 	}
-	if anyone := (webIdentity || f.rule == wantAnyAccount) && value["externalId"] != "required"; (value["noSecret"] == "yes") != anyone {
+	if anyone := (f.rule == wantNoOwner || f.rule == wantOwnerLeftOpen || f.rule == wantAnyAccount) && value["externalId"] != "required"; (value["noSecret"] == "yes") != anyone {
 		t.Errorf("%s: the finding %s has noSecret %q and externalId %q", where, f.rule, value["noSecret"], value["externalId"])
 	}
 	if value["noSecret"] == "yes" && value["externalId"] != "absent" && value["externalId"] != "not-applicable" {
@@ -1161,6 +1244,20 @@ func inputsHold(t *testing.T, where string, f inputsRead) {
 	if (value["externalId"] == "not-applicable") != webIdentity || f.rule == wantNoExternalID && value["externalId"] != "absent" {
 		t.Errorf("%s: the finding %s has externalId %q", where, f.rule, value["externalId"])
 	}
+	// the refs are read of a way in that meets a rule about GitHub's
+	// subject, and of no other; one that meets the rule about a
+	// repository's every branch, or about a branch pattern, admits those
+	// refs
+	refs := value["refs"]
+	if github == (refs == "not-read") || f.rule == wantAnyBranch && refs != "any-branch" || f.rule == wantBranchPattern && refs != "branch-pattern" {
+		t.Errorf("%s: the finding %s has refs %q", where, f.rule, refs)
+	}
+}
+
+// withRefs is inputs with refs written over it.
+func withRefs(inputs map[string]any, refs string) map[string]any {
+	inputs["refs"] = refs
+	return inputs
 }
 
 // inputsWith is the inputs a finding of one policy alone carries, with the
@@ -1220,6 +1317,10 @@ func TestFindingInputs(t *testing.T) {
 		{"any AWS account, an external ID of wildcards alone", trustOne("Allow", anyAWS, "sts:AssumeRole", `{"StringLike":{"sts:ExternalId":"??*"}}`), "2/0", inputsWith("yes", nil, "absent")},
 		{"any AWS account, an external ID like anything", trustOne("Allow", anyAWS, "sts:AssumeRole", `{"StringLike":{"sts:ExternalId":"*"}}`), "2/0", inputsWith("yes", nil, "absent")},
 		{"any AWS account, an external ID equal if it exists", trustOne("Allow", anyAWS, "sts:AssumeRole", `{"StringEqualsIfExists":{"sts:ExternalId":"vendor-abc"}}`), "2/0", inputsWith("yes", nil, "absent")},
+		{"repo:acme/*", githubLike(`"repo:acme/*"`), "1/0", withRefs(inputsWith("no", nil, "not-applicable"), "any-branch")},
+		{"repo:acme/*:ref:refs/heads/main", githubLike(`"repo:acme/*:ref:refs/heads/main"`), "1/0", withRefs(inputsWith("no", nil, "not-applicable"), "not-known")},
+		{"repo:acme/app:*", githubLike(`"repo:acme/app:*"`), "1/0", withRefs(inputsWith("no", nil, "not-applicable"), "any-branch")},
+		{"repo:acme/app:ref:refs/heads/main*", githubLike(`"repo:acme/app:ref:refs/heads/main*"`), "1/0", withRefs(inputsWith("no", nil, "not-applicable"), "branch-pattern")},
 	} {
 		answer := AdmitsFor([]byte(c.document), nil)
 		hold(c.name, answer)
@@ -1282,15 +1383,15 @@ func TestFindingInputs(t *testing.T) {
 // so an answer a scan's findings kept, marked again with the owners
 // declared now, is the answer the findings give with them, each finding
 // saying where the role is as the findings said it. An answer that kept no
-// finding says where its role is only where it says the management account
-// keeps the resource control policies off its bounds; elsewhere a finding
-// it meets once marked again says not-known, never a guess.
+// finding says where its role is by the memberships the scan read, which
+// its echo keeps, as the findings say it: a finding it meets once marked
+// again says it, never a guess.
 func TestRemarkKeepsWhereTheRoleIs(t *testing.T) {
 	for _, c := range []struct {
 		name, managedBy, where, withdrawn string
 	}{
 		{"the Organization's management account", bundleAccount, "yes", "yes"},
-		{"an account its Organization's management account manages", management, "no", "not-known"},
+		{"an account its Organization's management account manages", management, "no", "no"},
 	} {
 		bundle := bundleOf(t, organizationMember(c.managedBy, nil), testRole{"stranger", strangerTrust}, testRole{"deploy", githubSubject(`"repo:*"`)})
 		kept := findingsOf(t, bundle, "")
@@ -1299,7 +1400,7 @@ func TestRemarkKeepsWhereTheRoleIs(t *testing.T) {
 			want := findingsOf(t, bundle, now)
 			for i, role := range kept.Roles {
 				got := remarkNow(role.Answer, now)
-				if !bytes.Equal(got, want.Roles[i].Answer) {
+				if !bytes.Equal(got, asPlacedAgain(want.Roles[i].Answer)) {
 					t.Errorf("%s, the role %s marked again with %q:\n got %s\nwant %s", c.name, role.Name, now, got, want.Roles[i].Answer)
 				}
 				for key, f := range inputsOf(t, got) {

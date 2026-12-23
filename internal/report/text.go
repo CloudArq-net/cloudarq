@@ -108,9 +108,10 @@ func (a AzureAnswer) Text(o Options) string {
 func (a Answer) render(o Options, dialect string) string {
 	t := &text{colour: o.Colour, dialect: dialect}
 	if a.Error != "" {
-		t.unreadDocument(a.Error, a.beyondABound)
+		t.unreadDocument(a.Error, a.beyondABound || a.shapeNamed)
 		return t.String()
 	}
+	t.unwrapped(a.Unwrapped)
 	t.document(a.Document)
 	t.rings(a)
 	t.findings(a.Grants)
@@ -125,9 +126,10 @@ func (a Answer) render(o Options, dialect string) string {
 func (x Explanation) Text(o Options) string {
 	t := &text{colour: o.Colour}
 	if x.Error != "" {
-		t.unreadDocument(x.Error, x.beyondABound)
+		t.unreadDocument(x.Error, x.beyondABound || x.shapeNamed)
 		return t.String()
 	}
+	t.unwrapped(x.Unwrapped)
 	if x.Token.Error != "" {
 		t.refusal(x.Token.Error)
 		return t.String()
@@ -217,6 +219,14 @@ func (t *text) unreadDocument(why string, beyondABound bool) {
 	t.refusal(why)
 	if !beyondABound && t.dialect == "" {
 		t.line(notReadAsAWS)
+	}
+}
+
+// unwrapped is the engine's sentence about what it took off the bytes
+// given, above everything it says of the policy, which is the one inside.
+func (t *text) unwrapped(said string) {
+	if said != "" {
+		t.line(withoutControls(said))
 	}
 }
 
@@ -391,9 +401,10 @@ func grantNumbers(numbers []int) string {
 	return verbFor(len(numbers), "grant ", "grants ") + strings.Join(parts, ", ")
 }
 
-// declarations echoes the declaration: every owner declared, each of them
-// that moved nothing and why, and every line refused, numbered as the
-// reader declared it, as written, and why.
+// declarations echoes the declaration: every owner declared, every owner
+// answered not the reader's, each owner declared that moved nothing and
+// why, and every line refused, numbered as the reader declared it, as
+// written, and why.
 func (t *text) declarations(d *Declarations) {
 	if d == nil {
 		return
@@ -404,6 +415,13 @@ func (t *text) declarations(d *Declarations) {
 			declared[i] = withoutControls(n)
 		}
 		t.line("owners declared  ", strings.Join(declared, ", "))
+	}
+	if len(d.AnsweredNo) > 0 {
+		answered := make([]string, len(d.AnsweredNo))
+		for i, n := range d.AnsweredNo {
+			answered[i] = withoutControls(n)
+		}
+		t.line("not yours        ", strings.Join(answered, ", "))
 	}
 	for _, u := range d.Unmatched {
 		t.line("owner unmatched  ", withoutControls(u.Declaration), " · ", withoutControls(u.Sentence))

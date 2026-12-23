@@ -150,8 +150,11 @@ func enumerate(items []string) string {
 // effect is what the sentences are written for: a condition that passes
 // on an absent key restricts nothing in an Allow and denies more than it
 // reads in a Deny.
-func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.AdmittedSet, []trust.Anomaly, []outcome) {
-	term, outcomes := b.read(p, effect, vocabulary, variables, src, run)
+//
+// It leaves in w the Term, without aws:PrincipalArn for a Deny, and what the
+// block alone asks of that key.
+func (b ConditionBlock) project(w *writtenGrant, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.AdmittedSet, []trust.Anomaly, []outcome) {
+	outcomes := b.read(w, effect, vocabulary, variables, src, run)
 	var caveats []eval.Caveat
 	var anomalies []trust.Anomaly
 	for _, o := range outcomes {
@@ -161,14 +164,18 @@ func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary Cla
 		}
 		anomalies = append(anomalies, o.notes...)
 	}
-	return withCaveats(eval.NewAdmittedSet(term), caveats), anomalies, outcomes
+	admits := withCaveats(eval.NewAdmittedSet(w.term), caveats)
+	if effect == trust.Deny {
+		delete(w.term, arnClaim)
+	}
+	return admits, anomalies, outcomes
 }
 
 // read evaluates each constraint for p and meets it with those before it
 // on its claim, in one Term starting from the principal's identity, and
-// gives the Term and each constraint's outcome in the block's order. Each
-// meet is paid for from run, the pairs the document's reading has left;
-// a constraint whose meet would cost more than is left is not read.
+// gives each constraint's outcome in the block's order. Each meet is paid
+// for from run, the pairs the document's reading has left; a constraint
+// whose meet would cost more than is left is not read.
 //
 // A ForAnyValue condition read on a multivalued key is the values one of
 // the request's values must take, and two such conditions on one claim
@@ -178,7 +185,8 @@ func (b ConditionBlock) project(p principal, effect trust.Effect, vocabulary Cla
 // ask one value to meet both, so neither is read. Every constraint is
 // evaluated before any is met, which spends nothing of the budget, so
 // that the count is known before the first meet.
-func (b ConditionBlock) read(p principal, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.Term, []outcome) {
+func (b ConditionBlock) read(w *writtenGrant, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) []outcome {
+	p := w.principal
 	term := p.identity()
 	outcomes := make([]outcome, len(b.constraints))
 	sets := map[trust.ClaimKey]int{}
@@ -212,8 +220,19 @@ func (b ConditionBlock) read(p principal, effect trust.Effect, vocabulary ClaimV
 			term[o.claim] = o.set
 		}
 		outcomes[i] = o
+		if o.claim == arnClaim {
+			switch {
+			case w.asked == nil:
+				w.asked = o.set
+			case run.pay(eval.Pairs(w.asked, o.set)):
+				w.asked = w.asked.Meet(o.set)
+			default:
+				w.asked = eval.Unknown(c.operator)
+			}
+		}
 	}
-	return term, outcomes
+	w.term = term
+	return outcomes
 }
 
 // documentBudget is the most pairs, as eval.Pairs counts them, that the
@@ -325,7 +344,7 @@ const (
 	ownClaim        keyScope = iota // prefixed by the principal's own provider: a claim of its token
 	identityClaim                   // an AWS principal key on an AWS principal: a claim of the pseudo-issuer
 	requestContext                  // an AWS service's key: it describes the request, not the identity
-	foreignKey                      // another provider's key: kept as written, no token of this issuer carries it
+	foreignKey                      // another provider's key: kept as written; no token of this issuer carries it, and a session of an AWS principal may (sessionReading)
 	unknownProvider                 // a provider's key under the anonymous principal: which provider is not known
 	noPrefix                        // no colon at all: not the shape of a context key
 	notAName                        // the claim part is not a claim name
@@ -442,8 +461,8 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	// keyNotKnown is set by a fact that says which key this is is not
 	// known: whether AWS documents it is then not known either. values is
 	// how the vocabulary read the key, which says whether it may hold
-	// several values.
-	keyNotKnown, values := false, ClaimRead
+	// several values, and issuer whose key it is.
+	keyNotKnown, values, issuer := false, ClaimRead, p.issuer
 	if foldsBeyondASCII(c.key) {
 		keyNotKnown = true
 		facts = append(facts, fact{"folding of " + c.key, trust.Unmodelled, c.key, "the condition key " + quotedKey + " holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which key it names is not known and the claim is not constrained"})
@@ -471,6 +490,10 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 			break
 		}
 		facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + " is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained"})
+	case foreignKey:
+		if p.awsIdentity() {
+			values, issuer = sessionReading(c.key, vocabulary)
+		}
 	case unknownProvider:
 		facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + " is a claim of a provider this statement does not name; with every principal admitted, which provider populates it is not known, so the claim is not constrained"})
 	case ownClaim:
@@ -508,7 +531,7 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, "operator " + on + " is not modelled by this parser, so the claim is not constrained"})
 	case op.setPrefix == "ForAllValues", op.ifExists:
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, vacuous})
-	case op.setPrefix == "ForAnyValue" && values == MultivaluedRead && (op.base == "StringEquals" || op.base == "StringLike"):
+	case op.setPrefix == "ForAnyValue" && scope == ownClaim && values == MultivaluedRead && (op.base == "StringEquals" || op.base == "StringLike"):
 		// AWS's condition operators page gives both as "At least one
 		// condition key value in the request must match one of the values
 		// in your policy", and its page on multivalued keys adds "For no
@@ -542,7 +565,7 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	// exact. Null reads only whether the key is present, and AWS pairs it
 	// with set operators on a multivalued key in its own examples.
 	if values != ClaimRead && op.setPrefix == "" && op.base != "Null" {
-		facts = append(facts, c.severalValues(values, on, p.issuer))
+		facts = append(facts, c.severalValues(values, on, issuer))
 	}
 	modelled := len(facts) == 0
 	var set eval.StringSet = eval.None()
@@ -584,14 +607,122 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 
 // severalValues is the fact that keeps a condition without a set prefix on
 // a key that may hold several values from being evaluated, in the words of
-// why it may: AWS's sentence about the key, or the census's about the claim
-// of the issuer's tokens AWS reads it from.
+// why it may: AWS's sentence about the key, the census's about the claim
+// of the issuer's tokens AWS reads it from, or, for a key of a provider a
+// session came from that the vocabulary does not read, that no sentence is
+// known to say it holds one.
 func (c constraint) severalValues(values KeyReading, on string, issuer trust.IssuerRef) fact {
 	quotedKey := strconv.QuoteToASCII(c.key)
-	if values == MultivaluedRead {
+	switch values {
+	case IssuerNotKnown, KeyNotDocumented:
+		return fact{"key of a session", trust.Unmodelled, c.key, on + " has no set prefix, and the condition key " + quotedKey + " may hold several values in the session of a caller who signed in through that provider, since this parser knows of no sentence that it holds one; what an operator without a set prefix does on several AWS does not document, so the claim is not constrained"}
+	case MultivaluedRead:
 		return fact{"multivalued key", trust.Unmodelled, c.key, on + " has no set prefix, and AWS documents the condition key " + quotedKey + " as multivalued, which a policy tests with condition set operators; what an operator without one does on such a key AWS does not document, so the claim is not constrained"}
 	}
 	return fact{"multi-valued claim", trust.Unmodelled, c.key, on + " has no set prefix, and a token of " + strconv.QuoteToASCII(string(issuer)) + " may carry several values in the claim AWS reads the condition key " + quotedKey + " from; how many of them AWS compares, and what an operator without a set prefix does on them, AWS does not document, so the claim is not constrained"}
+}
+
+// sessionReading is how a condition key of a sign-in provider is read beside
+// an AWS principal, and the issuer of that provider. A caller that is a
+// role's session may have signed in through the provider, and its session
+// then carries the keys AWS marks so: "Some OIDC federation condition keys
+// can be used in the role session to authorize resource access. If the value
+// is Yes in the Available in session column, you can use these condition
+// keys in policies to define what users are allowed to access in other AWS
+// services."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html,
+// read 2026-12-22). amr is Yes on its Default and Amazon Cognito tabs, aud
+// on both and on its AWS STS tab, and what may hold several values in a
+// token may hold them in the session: "Multivalued context keys require a
+// condition set operator."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-single-vs-multi-valued-context-keys.html,
+// read 2026-12-22).
+//
+// The key is read as the vocabulary reads it for the provider's own tokens.
+// One the vocabulary does not read keeps that answer, and may hold several
+// values, but for two kinds, which are read as one value. The subject holds
+// one in every token: "The "sub" value is a case-sensitive string containing
+// a StringOrURI value." (https://www.rfc-editor.org/rfc/rfc7519#section-4.1.2,
+// read 2026-12-22). A key AWS says no session carries (outsideSession) is
+// absent, and a condition on it admits what it did.
+//
+// The vocabulary is asked of the provider as written and then in lower case,
+// since AWS reads a key in any case and an issuer's path keeps its own. The
+// provider ends at the key's first colon: "The URL should not contain a port
+// number."
+// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateOpenIDConnectProvider.html,
+// read 2026-12-22). Digits and a second colon after it begin a claim's name
+// or, should AWS take a port after all, end a provider's. Which is not known,
+// so neither is the key.
+func sessionReading(key string, vocabulary ClaimVocabulary) (KeyReading, trust.IssuerRef) {
+	provider, name, _ := strings.Cut(key, ":")
+	name = fold(name)
+	issuer, reading := trust.IssuerRef(""), IssuerNotKnown
+	for _, spelled := range []string{provider, fold(provider)} {
+		if ref, ok := ProviderIssuer(spelled); ok && vocabulary != nil && reading == IssuerNotKnown {
+			issuer = ref
+			_, reading = vocabulary(issuer, name)
+		}
+	}
+	if reading == IssuerNotKnown || reading == KeyNotDocumented {
+		if trust.ClaimKey(name) == subjectClaim {
+			return ClaimRead, issuer
+		}
+	}
+	if outsideSession(fold(provider), name, reading) {
+		return ClaimRead, issuer
+	}
+	return reading, issuer
+}
+
+// tabOutsideSession is the keys one tab of AWS's table of OIDC keys answers
+// No in its Available in session column. provider is the provider of its
+// keys, or, where each tenant has a host of its own, the end every such host
+// shares, which begins with a dot.
+type tabOutsideSession struct {
+	provider string
+	keys     []string
+}
+
+// defaultOutsideSession is the Default tab's, which AWS gives for every
+// provider it has no tab for: "Use this mapping if your IdP is not listed in
+// the tab options."
+var defaultOutsideSession = []string{"email", "oaud"}
+
+// tabsOutsideSession are the other tabs', for the providers whose keys the
+// census does not read as one value: a key it reads so needs no row, as
+// GitHub's repository and Google's organization number do not. A tab this
+// list does not hold leaves its keys not known, never read as nobody's.
+var tabsOutsideSession = []tabOutsideSession{
+	{"gitlab.com", []string{"namespace_id", "project_id", "user_id", "user_login", "user_email", "user_access_level", "ref_protected", "pipeline_source", "runner_environment"}},
+	{"agent.buildkite.com", []string{"organization_slug", "organization_id", "pipeline_slug", "pipeline_id", "cluster_name", "cluster_id", "build_branch"}},
+	{".identity.oraclecloud.com", []string{"rpst_id"}},
+	{".tokens.sts.global.api.aws", []string{
+		"jti", "aws_account", "source_region", "principal_id", "original_session_exp", "invoked_by", "mfa_present", "mfa_age", "org_id", "ou_path",
+		"identity_store_user_id", "identity_store_arn", "ec2_source_instance_arn", "ec2_role_delivery", "ec2_instance_source_vpc", "ec2_instance_source_private_ipv4",
+		"lambda_source_function_arn", "glue_credential_issuing_service",
+	}},
+}
+
+// outsideSession reports whether AWS says no role session carries the key
+// name of provider, both lower-cased: "When a claim is not available in
+// session, the OIDC condition context key can only be used in a role trust
+// policy for the initial AssumeRoleWithWebIdentity authentication."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html,
+// read 2026-12-22). Of a key no tab of the provider's lists, AWS says
+// neither, so it is not outside the session. That is so of email and oaud at
+// a provider with a tab that leaves them out, as GitLab.com's and the AWS STS
+// tab do, or where the vocabulary says AWS does not document them for the
+// provider: the Default tab is then not that provider's.
+func outsideSession(provider, name string, reading KeyReading) bool {
+	provider = strings.TrimSuffix(provider, "/")
+	for _, tab := range tabsOutsideSession {
+		tenant := strings.HasPrefix(tab.provider, ".") && strings.HasSuffix(provider, tab.provider)
+		if tenant || provider == tab.provider {
+			return slices.Contains(tab.keys, name)
+		}
+	}
+	return reading != KeyNotDocumented && slices.Contains(defaultOutsideSession, name)
 }
 
 // samlRecipientKey is the condition key saml:aud as this parser files it,

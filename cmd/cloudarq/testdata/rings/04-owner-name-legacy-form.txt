@@ -12,6 +12,8 @@ Only tokens whose subject begins repo:acme/ can assume this role.
 github:acme: its name may pass to another owner.
 Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
+github/any-repository · github:acme can assume this role and is not declared as yours.
+
 grant 1 of 1 · statement[0] "OwnerNameLegacyForm" · Allow · https://token.actions.githubusercontent.com · outsider · exact
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:acme/*.
 Who holds those identities now is not computed here: no network request is made.

@@ -341,6 +341,9 @@ func envelope(raw []byte) (string, error) {
 	if len(raw) > MaxBundleBytes {
 		return "", fmt.Errorf("this file is larger than %d MB, the most the engine reads of a bundle", MaxBundleBytes>>20)
 	}
+	if err := nesting(raw, MaxBundleNesting, "bundle"); err != nil {
+		return "", err
+	}
 	var named struct {
 		Format   *string `json:"format"`
 		Provider *string `json:"provider"`
@@ -1343,4 +1346,30 @@ func (b GCPBundle) NoDoorWords() string {
 		return "The project's list of service accounts was refused, so which service accounts it holds, and who can act as them, is not known."
 	}
 	return "The project's list of service accounts was read in part and holds none of those read, so which service accounts it holds, and who can act as them, is not known."
+}
+
+// DoorsNotWhole reports whether the project's list of service accounts,
+// or Cloud Asset's search of the policies set on its resources, was
+// refused or read in part, so that a service account or a resource, either
+// of which could admit anyone, may be missing from the bundle. A project
+// without Cloud Asset read is one such, until that read is granted.
+func (b GCPBundle) DoorsNotWhole() bool {
+	return b.ServiceAccounts != "read" || b.Assets != "read"
+}
+
+// Verdict is the project's verdict, with the owners declared, as a gate
+// reads the whole bundle: every service account's and every resource's
+// answer's verdict, answered in the order and under the bound its
+// findings answer them, held together, and the bundle's own
+// (ofBundle).
+func (b GCPBundle) Verdict(owners []byte) Verdict {
+	var v Verdict
+	answers := b.Answering(owners)
+	for _, door := range b.Doors {
+		v = v.join(answers.Door(door).bundled())
+	}
+	for _, resource := range b.Resources {
+		v = v.join(answers.Resource(resource).bundled())
+	}
+	return v.ofBundle(len(b.Refused) > 0 || len(b.Limits) > 0, b.DoorsNotWhole())
 }

@@ -9,10 +9,12 @@
 // and never a live fetch, and the purity walk covers this package and the
 // module beneath it.
 //
-// Facts reads the census's tenancy sub-package alone, which is what the
-// WebAssembly engine can afford to link; Lookup and its neighbours read the
-// census whole. Every lookup folds a host by ASCII rules and no others: an
-// issuer holding a character outside ASCII is none of the census's.
+// Facts reads the census's tenancy data alone, which is what the
+// WebAssembly engine can afford to link, from a copy of the release's
+// tenancy.json matched as the tenancy sub-package matches it; Lookup and
+// its neighbours read the census whole. Every lookup folds a host by ASCII
+// rules and no others: an issuer holding a character outside ASCII is none
+// of the census's.
 //
 // Two answers come in pairs. AudienceIsBoundary and SubjectsAreRecyclable
 // return a known flag beside the answer, and known == false is never read

@@ -29,12 +29,14 @@ Before opening one, run:
 make check
 ```
 
-It must end with `all checks green`. CI runs the same checks on every pull request. The Go
-version is the one in `go.mod`'s `toolchain` line; see [docs/OVERVIEW.md](docs/OVERVIEW.md)
-for how the code is laid out.
+It must end with `all checks green`. It needs TinyGo 0.42.0, Binaryen's `wasm-opt` and
+`brotli`, to hold the WebAssembly engine to its size budget; without them, run `make check-go`,
+every check but that one, which is also what CI runs on every pull request. The Go version is
+the one in `go.mod`'s `toolchain` line; see [docs/OVERVIEW.md](docs/OVERVIEW.md) for how the
+code is laid out.
 
-The WebAssembly engine is checked by `web/engine/build.sh`, which needs TinyGo, Binaryen's
-`wasm-opt`, `brotli` and Node, and which CI does not run; a change to `web/wasm`,
+What the WebAssembly engine answers is checked by `web/engine/build.sh`, which needs Node as
+well, and which neither `make check` nor CI runs; a change to `web/wasm`,
 `web/engine` or `internal/registry` should pass it too.
 
 What a change needs to be merged:

@@ -10,7 +10,8 @@ matching one of the policy's, and the census records `amr` as holding several va
 refuses every token one of whose `amr` values is `unauthenticated`, and a token without `amr` is not
 denied. A guest's `amr` holds only `unauthenticated`, so guests are refused. What is left is the
 signed-in identities, and a pool's providers can be public ones, so the Allow stays at anyone,
-unknown: the rings do not subtract a Deny, and the pool's providers are not read from the policy.
+unknown: the rings subtract a Deny only from a population it refuses whole, which this one is not,
+and the pool's providers are not read from the policy.
 
 > "ForAnyValue:StringLike [...] At least one condition key value in the request must match one of the values in your policy." — https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html · read 2026-11-23
 > "When using ForAnyValue with a Deny effect, if the context key is not present in the request, the policy evaluates as No match." — https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-single-vs-multi-valued-context-keys.html · read 2026-11-23

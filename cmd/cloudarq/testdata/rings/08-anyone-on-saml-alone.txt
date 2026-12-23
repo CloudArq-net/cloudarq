@@ -3,7 +3,7 @@ sha256 6cf0a76bf44dfa7c1d54c89c33a628708d78886048724d3d22703efb1c34536e
 
 People any SAML provider in this account signs in can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.

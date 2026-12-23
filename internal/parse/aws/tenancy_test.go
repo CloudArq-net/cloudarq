@@ -611,31 +611,60 @@ func TestOrganisationPathsPinTheOrganisationTheyRunThrough(t *testing.T) {
 // organisations one character apart, and every path a condition admits
 // that the reading pins starts with the id of an organisation of the pin.
 // The organisation is known because the test minted the path.
+//
+// Each case reads two conditions. The values of the first are minted
+// paths cut anywhere, so they may stop inside an id and leave a wildcard
+// in its place. Those of the second all run through an organisation's id
+// and its slash, and the first of them is a whole minted path, so a
+// correct reading pins the second, and it admits that path: every case
+// gives the oracle a pin to judge, and the counts fall to zero only where
+// the reading fails to pin what it should.
 func TestOrganisationPathsNameOnlyTheOrganisationsTheyRunThrough(t *testing.T) {
 	orgs := []string{"o-a1b2c3d4e5", "o-a1b2c3d4e6", "o-a1b2c3d4e5x", "o-f6g7h8i9j0"}
 	paths := []string{"/r-ab12/", "/r-ab12/ou-ab12-11111111/", "/r-cd34/ou-cd34-22222222/"}
+	wildcards := []string{"", "*", "?", "*/", "?/*"}
+	// value is a minted path cut, past its organisation's id and slash
+	// where throughTheID says so, and one of ends after the cut.
+	value := func(throughTheID bool, ends []string) *rapid.Generator[string] {
+		return rapid.Custom(func(t *rapid.T) string {
+			org := rapid.SampledFrom(orgs).Draw(t, "org")
+			v := org + rapid.SampledFrom(paths).Draw(t, "path")
+			from := 0
+			if throughTheID {
+				from = len(org) + 1
+			}
+			return v[:rapid.IntRange(from, len(v)).Draw(t, "cut")] + rapid.SampledFrom(ends).Draw(t, "wildcard")
+		})
+	}
 	pinned, admitted := 0, 0
 	rapid.Check(t, func(t *rapid.T) {
 		operator := rapid.SampledFrom([]string{"ForAnyValue:StringLike", "ForAnyValue:StringEquals"}).Draw(t, "operator")
-		values := rapid.SliceOfN(rapid.Custom(func(t *rapid.T) string {
-			v := rapid.SampledFrom(orgs).Draw(t, "org") + rapid.SampledFrom(paths).Draw(t, "path")
-			cut := rapid.IntRange(0, len(v)).Draw(t, "cut")
-			return v[:cut] + rapid.SampledFrom([]string{"", "*", "?", "*/", "?/*"}).Draw(t, "wildcard")
-		}), 1, 3).Draw(t, "values")
-		got := OrganisationPaths(pathsStatement(orgPaths(operator, values...)))
-		if len(got.Pins) == 0 {
-			return
+		// StringEquals takes a wildcard as itself, and such a value pins
+		// nothing.
+		naming := wildcards
+		if operator == "ForAnyValue:StringEquals" {
+			naming = []string{""}
 		}
-		pinned++
-		for _, org := range orgs {
-			for _, rest := range paths {
-				path := org + rest
-				if !slices.ContainsFunc(values, func(v string) bool { return pathMatches(operator, v, path) }) {
-					continue
-				}
-				admitted++
-				if !slices.Contains(got.Pins[0], organisation(org)) {
-					t.Fatalf("%s %q pins %v, and admits %q", operator, values, got.Pins, path)
+		whole := rapid.SampledFrom(orgs).Draw(t, "org") + rapid.SampledFrom(paths).Draw(t, "path")
+		for _, values := range [][]string{
+			rapid.SliceOfN(value(false, wildcards), 1, 3).Draw(t, "values"),
+			append([]string{whole}, rapid.SliceOfN(value(true, naming), 0, 2).Draw(t, "naming")...),
+		} {
+			got := OrganisationPaths(pathsStatement(orgPaths(operator, values...)))
+			if len(got.Pins) == 0 {
+				continue
+			}
+			pinned++
+			for _, org := range orgs {
+				for _, rest := range paths {
+					path := org + rest
+					if !slices.ContainsFunc(values, func(v string) bool { return pathMatches(operator, v, path) }) {
+						continue
+					}
+					admitted++
+					if !slices.Contains(got.Pins[0], organisation(org)) {
+						t.Fatalf("%s %q pins %v, and admits %q", operator, values, got.Pins, path)
+					}
 				}
 			}
 		}
@@ -643,6 +672,7 @@ func TestOrganisationPathsNameOnlyTheOrganisationsTheyRunThrough(t *testing.T) {
 	if pinned == 0 || admitted == 0 {
 		t.Fatalf("pinned=%d admitted=%d; both must be positive", pinned, admitted)
 	}
+	t.Logf("pinned=%d admitted=%d", pinned, admitted)
 }
 
 // pathMatches is AWS's comparison of one path with one value, as the test

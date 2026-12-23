@@ -339,8 +339,9 @@ func TestTheRenderingSaysNothingOfItsOwn(t *testing.T) {
 	// Every document in the corpus is an AWS policy, so without one whose
 	// members the grammar does not define the sentence about them is
 	// declared below and never printed, and the rule would be asserted over
-	// renderings that never compose it.
-	docs["a member outside the grammar"] = []byte(`{"Version":"2012-10-17","Foo":{"a":1}}`)
+	// renderings that never compose it. It writes a Statement member, or it
+	// is not read as a policy at all (given.go).
+	docs["a member outside the grammar"] = []byte(`{"Version":"2012-10-17","Statement":[],"Foo":{"a":1}}`)
 	payload := `{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main","extra":"x"}`
 	// Both shapes a token arrives in, because the rendering says which one
 	// it read and the two sentences are different words.
@@ -887,11 +888,13 @@ const (
 	wantReadAnyway = "This command reads the document as an AWS trust policy unless given --dialect, so each member the IAM policy grammar does not define was read as a statement."
 )
 
-// A document whose members the IAM grammar does not define is still
-// answered — the parser reads each such member as a statement it could not
-// read — and the rendering may not state as a fact that the bytes are an
-// AWS trust policy. Nothing established that, and the reader holding an
-// Azure credential needs to be told which dialect was applied to it.
+// A document that writes a Statement member and members the IAM grammar
+// does not define is still answered — the parser reads each such member as
+// a statement it could not read — and the rendering may not state as a
+// fact that the bytes are an AWS trust policy. Nothing established that.
+// A document that writes no Statement member is not read as one at all
+// (given.go): it is named as no trust policy, and the reader holding an
+// Azure credential is told which dialect was applied to it.
 //
 // The second line is about those members and about nothing else. The
 // parser gives "the document has no Statement member" and "Statement is an
@@ -902,15 +905,25 @@ const (
 func TestADocumentWithNoStatementMemberIsNotCalledATrustPolicy(t *testing.T) {
 	credential := []byte(`{"@odata.type":"#microsoft.graph.federatedIdentityCredential","name":"deploy","issuer":"https://token.actions.githubusercontent.com","subject":"repo:acme/infra:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]}`)
 	emptyList := []byte(`{"Version":"2012-10-17","Statement":[]}`)
+	// A document that writes no Statement member, an Azure credential
+	// among them, is named as no trust policy, and the reader is sent to
+	// --dialect: no member of it is read as a statement (given.go).
+	for name, raw := range map[string][]byte{
+		"an azure federated identity credential": credential,
+		"one member outside the grammar":         []byte(`{"Version":"2012-10-17","Foo":{"a":1}}`),
+		"a document with no member at all":       []byte(`{}`),
+		"a version and nothing else":             []byte(`{"Version":"2012-10-17"}`),
+	} {
+		if out := AnswerOf(raw).Text(Options{}); !strings.Contains(out, "it is not an IAM trust policy") || !strings.Contains(out, "unless given --dialect") || strings.Contains(out, "can assume this role") || strings.Contains(out, wantReadAs) {
+			t.Errorf("%s is not named as no trust policy:\n%s", name, out)
+		}
+	}
 	saying := map[string][]byte{
-		"an azure federated identity credential":         credential,
-		"one member outside the grammar":                 []byte(`{"Version":"2012-10-17","Foo":{"a":1}}`),
 		"a Statement member and one outside the grammar": []byte(`{"Statement":[],"Foo":{"a":1}}`),
+		"a version, a Statement and one outside it":      []byte(`{"Version":"2012-10-17","Statement":[],"Foo":{"a":1}}`),
 	}
 	silent := map[string][]byte{
 		"an empty Statement list":              emptyList,
-		"a document with no member at all":     []byte(`{}`),
-		"a version and nothing else":           []byte(`{"Version":"2012-10-17"}`),
 		"a policy every member of which reads": grantCase(t, "01-one-repo-one-branch"),
 	}
 	// The document block is the shape line, the digest, and then either

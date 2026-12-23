@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -20,6 +23,33 @@ const hidingNamed = "<U+001B><U+000D><U+0007><U+009B><U+007F><U+202E>"
 // hidingQuoted is hiding as a quoted name writes it, in ASCII, as the
 // answer writes a part's name.
 const hidingQuoted = `\x1b\r\a\u009b\x7f\u202e`
+
+// hidingOnDisk is what of hiding a file name on this system can hold, and
+// hidingOnDiskNamed is it as the words name it. Windows refuses a C0 control
+// in a file name, so there it is DEL, the 8-bit control sequence introducer
+// and the right-to-left override.
+var hidingOnDisk, hidingOnDiskNamed = func() (string, string) {
+	if runtime.GOOS == "windows" {
+		return "\u009b\x7f\u202e", "<U+009B><U+007F><U+202E>"
+	}
+	return hiding, hidingNamed
+}()
+
+// notOpened is the reason this system gives for not opening path, a name
+// no file has, in its own words.
+func notOpened(t *testing.T, path string) string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err == nil {
+		f.Close()
+		t.Fatalf("%+q was opened; it should name no file", path)
+	}
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) {
+		t.Fatalf("opening %+q: %v, not a path error", path, err)
+	}
+	return pathErr.Err.Error()
+}
 
 // rawOnATerminal is the first character of s a terminal would act on or a
 // reader would not see, written as it is: a C0 control but the newline that
@@ -51,7 +81,7 @@ func TestAFileNameNamesWhatItHides(t *testing.T) {
 		{"plain.json", "plain.json"},
 	} {
 		path, named := filepath.Join(dir, c.name), filepath.Join(dir, c.named)
-		want := "cloudarq admits: open " + named + ": no such file or directory\n"
+		want := "cloudarq admits: open " + named + ": " + notOpened(t, path) + "\n"
 		for _, args := range [][]string{{path}, {"--bundle", path}} {
 			got := ask(t, args...)
 			if got.code != exitUnread || got.stderr != want {
@@ -69,7 +99,7 @@ func TestAFileNameNamesWhatItHides(t *testing.T) {
 func TestExplainNamesWhatAFileNameHides(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct{ name, named string }{
-		{"bad" + hiding + "name.json", "bad" + hidingNamed + "name.json"},
+		{"bad" + hidingOnDisk + "name.json", "bad" + hidingOnDiskNamed + "name.json"},
 		{"plain.json", "plain.json"},
 	} {
 		path := filepath.Join(dir, c.name)
@@ -124,7 +154,7 @@ func TestAnEchoedValueQuotesWhatItHides(t *testing.T) {
 	}{
 		{[]string{"sc" + hiding + "an"}, `cloudarq: "sc` + hidingQuoted + `an" is not a command.`},
 		{[]string{"scan"}, `cloudarq: "scan" is not a command.`},
-		{[]string{"admits", "--owner", "github:ac" + hiding + "me", "p.json"}, `invalid value "github:ac` + hidingQuoted + `me" for flag -owner: an owner is one line; give each owner its own --owner`},
+		{[]string{"admits", "--owner", "github:ac" + hiding + "me", "p.json"}, `invalid value "github:ac` + hidingQuoted + `me" for flag -owner: an owner is one line; give each owner its own --owner or its own line of --owners`},
 		{[]string{"admits", "--dialect", "az" + hiding + "ure", "p.json"}, `invalid value "az` + hidingQuoted + `ure" for flag -dialect: the dialects read are aws, azure and gcp`},
 		{[]string{"admits", "--narrow", "1=environment:pr" + hiding + "od", "p.json"}, `invalid value "1=environment:pr` + hidingQuoted + `od" for flag -narrow: a narrowing is one line; give each its own --narrow`},
 		{[]string{"admits", "--json=tr" + hiding + "ue", "p.json"}, `invalid boolean value "tr` + hidingQuoted + `ue" for -json: parse error`},

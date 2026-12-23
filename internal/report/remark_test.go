@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,22 @@ type fataler interface {
 // remarkNow re-marks an answer this build kept with the owners declared now.
 func remarkNow(kept []byte, owners string) []byte {
 	return Remark(kept, []byte(owners), thisBuild, thisBuild)
+}
+
+// asPlacedAgain is a read's answer as Remark gives it: the same bytes, with
+// placedAgain written last, which every answer Remark gives writes and no
+// read does.
+func asPlacedAgain(read []byte) []byte {
+	return append(bytes.Clone(read[:len(read)-1]), `,"placedAgain":true}`...)
+}
+
+// jsonMembers is the members of the JSON object b, each as written.
+func jsonMembers(t fataler, b []byte) map[string]json.RawMessage {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(b, &members); err != nil {
+		t.Fatalf("not a JSON object: %v\n%s", err, b)
+	}
+	return members
 }
 
 // declinedOf reads what Remark returned as a Declined. ok is false when it
@@ -179,20 +196,20 @@ func (a *answers) placements(t fataler, owners string) [][]string {
 
 // hold holds Remark to AdmitsFor for one policy: the answer AdmitsFor
 // renders with the owners at upload, kept in the form given and re-marked
-// with the owners now, is AdmitsFor's answer with the owners now, byte for
-// byte. The one decline allowed is for the owners, and only where nothing
-// kept can say what AdmitsFor would: the answer kept refused the owners at
-// upload whole, after reading the document, and so kept no grant; or the
-// answer kept is an error and the owners now are refused whole, where an
-// error does not say whether its document was read. The one decline of
-// the answer allowed is where AdmitsFor's answer now places exact a
-// population pinned to an owner's name that the answer kept placed
-// unknown: a re-mark moves a state only from exact to unknown. Any other
-// decline that says the answer is not one this build writes, on an answer
-// this build wrote, fails: it would hide the class of policy Remark cannot
-// rebuild. It reports whether Remark gave AdmitsFor's bytes.
+// with the owners now, is AdmitsFor's answer with the owners now, marked as
+// placed again, byte for byte. The one decline allowed is for the owners,
+// and only where nothing kept can say what AdmitsFor would: the answer kept
+// refused the owners at upload whole, after reading the document, and so
+// kept no grant; or the answer kept is an error and the owners now are
+// refused whole, where an error does not say whether its document was read.
+// The one decline of the answer allowed is where AdmitsFor's answer now
+// places exact a population pinned to an owner's name that the answer kept
+// placed unknown: a re-mark moves a state only from exact to unknown. Any
+// other decline that says the answer is not one this build writes, on an
+// answer this build wrote, fails: it would hide the class of policy Remark
+// cannot rebuild. It reports whether Remark gave AdmitsFor's bytes, marked.
 func (r *remarks) hold(t fataler, name string, policy *answers, upload, now string, form func(fataler, []byte) []byte) bool {
-	kept, want := policy.with(upload), policy.with(now)
+	kept, want := policy.with(upload), asPlacedAgain(policy.with(now))
 	got := Remark(form(t, kept), []byte(now), thisBuild, thisBuild)
 	if bytes.Equal(got, want) {
 		moved := 0
@@ -504,11 +521,15 @@ func oneOwnerOf(pinned []string) string {
 }
 
 // TestRemarkWithTheOwnersKeptIsTheAnswerKept is the identity control: an
-// answer re-marked with the owners it was kept with is the answer, byte for
-// byte, over every document and every declaration within its bounds. It
-// holds of a Remark that returns what it was given, so it proves nothing
-// about marking; it proves that decoding an answer and writing it again
-// loses nothing, which every other test here relies on.
+// answer re-marked with the owners it was kept with is the answer, placed
+// again, byte for byte, over every document and every declaration within
+// its bounds. It holds of a Remark that returns what it was given, with
+// the mark, so it proves nothing about marking; it proves that decoding an
+// answer and writing it again loses nothing, which every other test here
+// relies on. It is also the control of
+// TestRemarkDeclinesWhatItsFactsSettleOtherwise: every member a grant's
+// facts settle, said again from them, is what the answer this build wrote
+// keeps, so no answer the corpus gives is declined for it.
 func TestRemarkWithTheOwnersKeptIsTheAnswerKept(t *testing.T) {
 	compared := 0
 	for _, doc := range everyCorpusDocument(t) {
@@ -518,9 +539,9 @@ func TestRemarkWithTheOwnersKeptIsTheAnswerKept(t *testing.T) {
 				continue
 			}
 			kept := AdmitsFor(doc.raw, []byte(owners))
-			if got := remarkNow(kept, owners); !bytes.Equal(got, kept) {
-				at := firstDifference(got, kept)
-				t.Fatalf("%s with %q: re-marked with the same owners\n...%s...\nkept\n...%s...", doc.path, clipped(owners), around(got, at), around(kept, at))
+			if got, want := remarkNow(kept, owners), asPlacedAgain(kept); !bytes.Equal(got, want) {
+				at := firstDifference(got, want)
+				t.Fatalf("%s with %q: re-marked with the same owners\n...%s...\nkept, placed again\n...%s...", doc.path, clipped(owners), around(got, at), around(want, at))
 			}
 			compared++
 		}
@@ -529,6 +550,59 @@ func TestRemarkWithTheOwnersKeptIsTheAnswerKept(t *testing.T) {
 		t.Fatal("no answer was compared")
 	}
 	t.Logf("%d answers re-marked with the owners they were kept with", compared)
+}
+
+// TestRemarkSaysEveryAnswerItGivesIsPlacedAgain: an answer a re-mark gives
+// is not a read, and says so, once; a read never does. Over every document
+// of the corpus, kept with each declaration at upload and re-marked with
+// each now, no answer AdmitsFor gives writes placedAgain, and every answer
+// Remark gives writes it true, as encoding/json writes the answer it
+// decodes to. That answer re-marked again, with the owners now or with
+// those at upload, is what re-marking the read gives wherever it is an
+// answer: one mark, of the read placed again, never a chain of re-marks.
+// remarks.hold holds the rest of it to AdmitsFor's answer.
+func TestRemarkSaysEveryAnswerItGivesIsPlacedAgain(t *testing.T) {
+	reads, placedAgain, again := 0, 0, 0
+	for _, doc := range everyCorpusDocument(t) {
+		upload, now := ownerSets(doc, pinnedOwners(answerOf(t, Admits(doc.raw))))
+		policy := answersFor(doc.raw)
+		for _, u := range upload {
+			kept := policy.with(u)
+			if mark, ok := jsonMembers(t, kept)["placedAgain"]; ok {
+				t.Fatalf("%s read with %q writes placedAgain %s, which no read writes", doc.path, clipped(u), mark)
+			}
+			reads++
+			for _, n := range now {
+				got := remarkNow(kept, n)
+				if _, declined := declinedOf(got); declined {
+					continue
+				}
+				if mark, ok := jsonMembers(t, got)["placedAgain"]; !ok || string(mark) != "true" {
+					t.Fatalf("%s kept with %q, re-marked with %q: placedAgain written %t, as %s, want true: %s", doc.path, clipped(u), clipped(n), ok, mark, clipped(string(got)))
+				}
+				if written, err := json.Marshal(answerOf(t, got)); err != nil || !bytes.Equal(written, got) {
+					at := firstDifference(written, got)
+					t.Fatalf("%s kept with %q, re-marked with %q: Remark\n...%s...\nencoding/json\n...%s...", doc.path, clipped(u), clipped(n), around(got, at), around(written, at))
+				}
+				placedAgain++
+				for _, then := range []string{n, u} {
+					twice := remarkNow(got, then)
+					if _, declined := declinedOf(twice); declined {
+						continue
+					}
+					if once := remarkNow(kept, then); !bytes.Equal(twice, once) {
+						at := firstDifference(twice, once)
+						t.Fatalf("%s kept with %q, re-marked with %q and then %q:\n...%s...\nre-marked with %q alone\n...%s...", doc.path, clipped(u), clipped(n), clipped(then), around(twice, at), clipped(then), around(once, at))
+					}
+					again++
+				}
+			}
+		}
+	}
+	t.Logf("%d reads, none placed again; %d answers re-marked, each placed again once; %d of those re-marked again, each the read re-marked", reads, placedAgain, again)
+	if reads == 0 || placedAgain == 0 || again == 0 {
+		t.Fatalf("reads=%d placedAgain=%d again=%d; every count must be positive, or the property examined nothing", reads, placedAgain, again)
+	}
 }
 
 // placementsOf is each grant's placement in a re-marked answer.
@@ -559,7 +633,7 @@ func TestRemarkKeepsPinsApart(t *testing.T) {
 	} {
 		for _, upload := range []string{"", "github:beta\ngithub:gamma\ngithub:@123456"} {
 			got := remarkNow(AdmitsFor(c.policy, []byte(upload)), "github:acme")
-			if want := AdmitsFor(c.policy, []byte("github:acme")); !bytes.Equal(got, want) {
+			if want := asPlacedAgain(AdmitsFor(c.policy, []byte("github:acme"))); !bytes.Equal(got, want) {
 				at := firstDifference(got, want)
 				t.Fatalf("%s kept with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.name, upload, around(got, at), around(want, at))
 			}
@@ -596,7 +670,7 @@ func TestRemarkMovesAPinMatchedIgnoringCase(t *testing.T) {
 		{"", "github:@1234567", "yours", "exact"},
 		{"github:@1234567", "", "outsider", "unknown"},
 	} {
-		got, want := remarkNow(AdmitsFor(policy, []byte(c.upload)), c.now), AdmitsFor(policy, []byte(c.now))
+		got, want := remarkNow(AdmitsFor(policy, []byte(c.upload)), c.now), asPlacedAgain(AdmitsFor(policy, []byte(c.now)))
 		if !bytes.Equal(got, want) {
 			at := firstDifference(got, want)
 			t.Fatalf("kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.upload, c.now, around(got, at), around(want, at))
@@ -641,7 +715,7 @@ func TestRemarkMovesAStateOnlyBesideANameDeclaredInAnotherCase(t *testing.T) {
 		t.Fatalf("kept with no owner: grants %+v; want one population, an exact outsider", kept)
 	}
 
-	got, want := remarkNow(AdmitsFor(policy, nil), "github:ACME"), AdmitsFor(policy, []byte("github:ACME"))
+	got, want := remarkNow(AdmitsFor(policy, nil), "github:ACME"), asPlacedAgain(AdmitsFor(policy, []byte("github:ACME")))
 	if !bytes.Equal(got, want) {
 		at := firstDifference(got, want)
 		t.Errorf("kept with no owner, re-marked with github:ACME: Remark\n...%s...\nAdmitsFor\n...%s...", around(got, at), around(want, at))
@@ -655,11 +729,11 @@ func TestRemarkMovesAStateOnlyBesideANameDeclaredInAnotherCase(t *testing.T) {
 		}
 	}
 
-	grant, ok := grantOf(kept[0])
+	grant, ok := grantOf(&kept[0])
 	if !ok {
 		t.Fatalf("the grant kept is not one this build placed: %+v", kept[0])
 	}
-	unverified, _ := factsOf(grant.Issuer, kept[0].Populations)
+	unverified, _ := factsOf(grant, kept[0].Populations)
 	if unverified.Tenancy == nil || unverified.Tenancy.NamesCaseKnown {
 		t.Fatalf("GitHub's facts: tenancy %+v; want the case rule unverified", unverified.Tenancy)
 	}
@@ -698,6 +772,38 @@ func TestRemarkMovesAStateOnlyBesideANameDeclaredInAnotherCase(t *testing.T) {
 	}
 }
 
+// TestRemarkMovesATerraformOrganizationDeclared: a grant whose sub, by
+// StringEquals, names the HCP Terraform organization acme is kept with no
+// owner as an exact outsider. Re-marked with terraform:acme it is
+// AdmitsFor's answer, placed again, yours and exact; re-marked with
+// terraform:ACME it is AdmitsFor's answer placed again too, an outsider
+// not known, since no sentence read says how HashiCorp compares names that
+// differ in case alone.
+func TestRemarkMovesATerraformOrganizationDeclared(t *testing.T) {
+	policy := policyOf(`{"Sid":"Workspace","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/app.terraform.io"},"Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Condition":{"StringEquals":{"app.terraform.io:aud":"aws.workload.identity","app.terraform.io:sub":"organization:acme:project:Default Project:workspace:prod:run_phase:apply"}}}`)
+	kept := AdmitsFor(policy, nil)
+	if p := answerOf(t, kept).Grants; len(p) != 1 || len(p[0].Populations) != 1 || p[0].Populations[0].Place != "outsider" || p[0].Populations[0].State != "exact" {
+		t.Fatalf("kept with no owner: grants %+v; want one population, an exact outsider", p)
+	}
+	for _, c := range []struct {
+		owners, place, state string
+	}{
+		{"terraform:acme", "yours", "exact"},
+		{"terraform:ACME", "outsider", "unknown"},
+	} {
+		got, want := remarkNow(kept, c.owners), asPlacedAgain(AdmitsFor(policy, []byte(c.owners)))
+		if !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("kept with no owner, re-marked with %s: Remark\n...%s...\nAdmitsFor, placed again\n...%s...", c.owners, around(got, at), around(want, at))
+			continue
+		}
+		if p := answerOf(t, got).Grants[0].Populations; len(p) != 1 || p[0].Place != c.place || p[0].State != c.state {
+			t.Errorf("re-marked with %s: populations %+v; want one, %s and %s", c.owners, p, c.place, c.state)
+		}
+	}
+}
+
 // TestRemarkMovesAStateBesideAnIDDeclared: an owner's name pinned beside
 // an owner declared by its id alone is an outsider not known, since the
 // declaration does not say what that owner is called; and beside an owner
@@ -722,7 +828,7 @@ func TestRemarkMovesAStateBesideAnIDDeclared(t *testing.T) {
 		{"a name beside two ids, one declared with it", twoIDs, "github:acme", "github:acme@123456", "outsider", "unknown"},
 		{"a name beside two ids, once declared by name alone", twoIDs, "github:acme@123456", "github:acme", "yours", "exact"},
 	} {
-		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), AdmitsFor(c.policy, []byte(c.now))
+		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), asPlacedAgain(AdmitsFor(c.policy, []byte(c.now)))
 		if !bytes.Equal(got, want) {
 			if _, declined := declinedOf(got); declined {
 				t.Errorf("%s: kept with %q, re-marked with %q: declined, want AdmitsFor's answer", c.name, c.upload, c.now)
@@ -763,7 +869,7 @@ func TestRemarkMovesAStateBesideANameDeclared(t *testing.T) {
 		{"an id-form subject beside a name declared alone", idForm, "", "github:acme", "outsider", "unknown"},
 		{"an id-form subject once a name declared alone is not", idForm, "github:acme", "", "outsider", "exact"},
 	} {
-		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), AdmitsFor(c.policy, []byte(c.now))
+		got, want := remarkNow(AdmitsFor(c.policy, []byte(c.upload)), c.now), asPlacedAgain(AdmitsFor(c.policy, []byte(c.now)))
 		if !bytes.Equal(got, want) {
 			if _, declined := declinedOf(got); declined {
 				t.Errorf("%s: kept with %q, re-marked with %q: declined, want AdmitsFor's answer", c.name, c.upload, c.now)
@@ -801,11 +907,14 @@ func declare(t *testing.T, text string) []ring.Declaration {
 // the other declaration, and each AdmitsFor's answer byte for byte. A name
 // is not a prefix of a longer one; a name and an id are different owners
 // even when they are the same digits; an account is not the organisation
-// it is in, nor the organisation its accounts; GitHub's names compare in
-// their own case; and a star in a declared name is part of the name. A
-// name in another case leaves the owner's place not known, so an answer
-// kept with it and re-marked with the owner's own name is declined: a
-// re-mark moves a state only from exact to unknown.
+// it is in, nor the organisation its accounts; and GitHub's names compare
+// in their own case. A star in a declared name is no near miss: no GitHub
+// owner's name holds one, so the line is refused. A name in another case
+// leaves the owner's place not known, so an answer kept with it and
+// re-marked with the owner's own name is declined: a re-mark moves a state
+// only from exact to unknown. An AWS account or organisation declared is
+// the reader's, and lets in principals whose callers are not read, so its
+// grant lands with anyone, not known.
 func TestRemarkMarksNoNearMiss(t *testing.T) {
 	subject := func(pattern string) []byte {
 		return policyOf(onGitHub("S", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"`+pattern+`"}`))
@@ -822,20 +931,21 @@ func TestRemarkMarksNoNearMiss(t *testing.T) {
 		miss, owner string
 		// missDoubts is whether the miss leaves the owner's place unknown.
 		missDoubts bool
+		// owned is where the grant lands with the owner declared.
+		owned string
 	}{
-		{"a shorter name that begins alike", evilSubject, "github:octo-org", "github:octo-org-evil", false},
-		{"a longer name that begins alike", octoSubject, "github:octo-org-evil", "github:octo-org", false},
-		{"the same name in another case", octoSubject, "github:Octo-Org", "github:octo-org", true},
-		{"a star in the name", octoSubject, "github:octo-*", "github:octo-org", false},
-		{"an id written as a name", ownerID, "github:123456", "github:@123456", false},
-		{"an organisation for an account", account, "aws:o-a1b2c3d4e5", "aws:111122223333", false},
-		{"an account for an organisation", organisation, "aws:111122223333", "aws:o-a1b2c3d4e5", false},
+		{"a shorter name that begins alike", evilSubject, "github:octo-org", "github:octo-org-evil", false, "yours"},
+		{"a longer name that begins alike", octoSubject, "github:octo-org-evil", "github:octo-org", false, "yours"},
+		{"the same name in another case", octoSubject, "github:Octo-Org", "github:octo-org", true, "yours"},
+		{"an id written as a name", ownerID, "github:123456", "github:@123456", false, "yours"},
+		{"an organisation for an account", account, "aws:o-a1b2c3d4e5", "aws:111122223333", false, "anyone"},
+		{"an account for an organisation", organisation, "aws:111122223333", "aws:o-a1b2c3d4e5", false, "anyone"},
 	} {
 		for _, step := range []struct{ upload, now, place string }{
 			{"", c.miss, "outsider"},
 			{c.owner, c.miss, "outsider"},
-			{"", c.owner, "yours"},
-			{c.miss, c.owner, "yours"},
+			{"", c.owner, c.owned},
+			{c.miss, c.owner, c.owned},
 		} {
 			got := remarkNow(AdmitsFor(c.policy, []byte(step.upload)), step.now)
 			if c.missDoubts && step.upload == c.miss && step.now == c.owner {
@@ -844,7 +954,7 @@ func TestRemarkMarksNoNearMiss(t *testing.T) {
 				}
 				continue
 			}
-			if want := AdmitsFor(c.policy, []byte(step.now)); !bytes.Equal(got, want) {
+			if want := asPlacedAgain(AdmitsFor(c.policy, []byte(step.now))); !bytes.Equal(got, want) {
 				at := firstDifference(got, want)
 				t.Fatalf("%s, kept with %q, re-marked with %q: Remark\n...%s...\nAdmitsFor\n...%s...", c.name, step.upload, step.now, around(got, at), around(want, at))
 			}
@@ -945,6 +1055,114 @@ func TestRemarkDeclinesWhatItCannotSayExactly(t *testing.T) {
 		}
 	}
 	t.Logf("%d declines examined", len(cases))
+}
+
+// TestRemarkWritesAnErrorAlone: an answer that stopped at an error holds
+// the error alone, whatever stopped it, so a re-mark of one writes the
+// error and nothing else, and declines one that keeps anything beside it
+// as not an answer this build writes: what is kept beside an error was
+// read from no document. An error kept with rings that place its grant
+// your own, and an outsider's answer with an error added and every place
+// in it made yours, are declined; so is every member the corpus's answers
+// write, added alone to a document refused and to owners refused at
+// upload.
+func TestRemarkWritesAnErrorAlone(t *testing.T) {
+	v := strconv.Itoa(Version)
+	yoursBesideAnError := []byte(`{"v":` + v + `,"error":"x","grants":[],"headline":{"sentence":"Nobody outside your own can assume this role.","spans":[]},"rings":[{"place":"yours","label":"Yours","state":"exact","grantNumbers":[1],"sentence":"Only your own repositories can assume this role.","spans":[]}],"nobody":{"grantNumbers":[1],"sentence":"Grant 1 admits nobody.","spans":[]}}`)
+	outsider := policyOf(onGitHub("S", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:evil/*"}`))
+	var answer map[string]any
+	if err := json.Unmarshal(AdmitsFor(outsider, nil), &answer); err != nil {
+		t.Fatal(err)
+	}
+	answer["error"] = "x"
+	madeYours := 0
+	var yours func(v any)
+	yours = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, m := range x {
+				switch {
+				case k == "place":
+					x[k] = "yours"
+					madeYours++
+				case k == "placement":
+					x[k] = []any{"yours"}
+					madeYours++
+				default:
+					yours(m)
+				}
+			}
+		case []any:
+			for _, m := range x {
+				yours(m)
+			}
+		}
+	}
+	yours(answer)
+	outsiderMadeYours, err := json.Marshal(answer)
+	if err != nil || madeYours == 0 {
+		t.Fatalf("the outsider's answer made yours in %d places: %v", madeYours, err)
+	}
+	for name, kept := range map[string][]byte{
+		"an error kept with rings placing its grant yours":               yoursBesideAnError,
+		"an outsider's answer with an error added and every place yours": outsiderMadeYours,
+	} {
+		if got := remarkNow(kept, "github:acme"); !isDeclinedAs(got, "answer") {
+			t.Errorf("%s, re-marked with github:acme: not declined as no answer this build writes: %s", name, clipped(string(got)))
+		}
+	}
+
+	truncated := []byte(`{"Version":"2012-10-17","Statement":`)
+	refused := Admits(truncated)
+	if got, want := remarkNow(refused, "github:acme"), []byte(`{"v":`+v+`,"error":`+strconv.Quote(answerOf(t, refused).Error)+`,"grants":[],"placedAgain":true}`); !bytes.Equal(got, want) {
+		t.Errorf("a document refused, re-marked:\n%s\nwant the error alone, placed again:\n%s", got, want)
+	}
+	errors := map[string][]byte{
+		"a document refused":       refused,
+		"owners refused at upload": AdmitsFor(grantCase(t, "03-whole-organisation"), []byte(overruns[1])),
+	}
+	examined, passed := map[string]int{}, map[string]int{}
+	first := map[string]string{}
+	beside := func(member string, value json.RawMessage) {
+		for name, kept := range errors {
+			members := jsonMembers(t, kept)
+			members[member] = value
+			b, err := json.Marshal(members)
+			if err != nil {
+				t.Fatal(err)
+			}
+			examined[member]++
+			if got := remarkNow(b, ""); !isDeclinedAs(got, "answer") {
+				passed[member]++
+				if first[member] == "" {
+					first[member] = name + ", given " + clipped(string(got))
+				}
+			}
+		}
+	}
+	for _, doc := range everyCorpusDocument(t) {
+		for member, value := range jsonMembers(t, AdmitsFor(doc.raw, []byte(doc.owners))) {
+			if member != "v" && member != "error" && (member != "grants" || string(value) != "[]") {
+				beside(member, value)
+			}
+		}
+	}
+	beside("rcpsDoNotApply", json.RawMessage(`"not-a-member"`))
+	for _, member := range []string{"unwrapped", "document", "grants", "headline", "rings", "beside", "refused", "nobody", "declarations", "rcpsDoNotApply", "bounds", "remarks"} {
+		if examined[member] == 0 {
+			t.Errorf("%s: no answer of the corpus writes it, so nothing was examined", member)
+		}
+		if passed[member] > 0 {
+			t.Errorf("%s: %d of %d errors kept with it beside them were not declined as no answer this build writes; the first: %s", member, passed[member], examined[member], first[member])
+		}
+	}
+	t.Logf("errors kept with a member beside them, by member: %v", examined)
+}
+
+// isDeclinedAs reports whether what Remark returned is a decline for why.
+func isDeclinedAs(got []byte, why string) bool {
+	d, ok := declinedOf(got)
+	return ok && d.Declined == why
 }
 
 // grantsEdited is an answer with every grant edited, as a caller that keeps a
@@ -1234,14 +1452,14 @@ func admitsMeeting(t fataler, policy, owners []byte, met map[int][]eval.Admitted
 		}
 	}
 	a := Answer{V: Version, Document: r.document(), Grants: []Grant{}}
-	placed := r.place(declared.Owners)
+	placed := r.place(declared, "")
 	for i := range r.grants {
-		grant, err := r.grant(i, placed[i].placement)
+		grant, err := r.grant(i, &placed[i])
 		if err != nil {
 			t.Fatalf("grant %d of %s does not render once met: %v", i+1, policy, err)
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = placed[i].stated(r.grants[i], deniesOf(r.grants))
-		r.ways(i, placed[i], &grant, a.Document)
+		r.ways(i, &placed[i], &grant, a.Document)
 		a.Grants = append(a.Grants, grant)
 	}
 	a.fixes(r, &placing{read: r, declared: declared, placed: placed})
@@ -1510,12 +1728,21 @@ func TestRemarkIsAdmitsForOnGeneratedPolicies(t *testing.T) {
 // trust the account the scan read, beside one or more other owners, and
 // for roles that trust none of them, each with the policy it was read from
 // and the owners declared at upload.
+// configHeldTrust is AWS Config held to the account the scan reads, as
+// Config's page tells a trust to hold it, which the findings place as
+// acting for the account's own resources; configHeldElsewhere, held to
+// another account, which they do not.
+const (
+	configHeldTrust     = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"AWS:SourceAccount":"` + bundleAccount + `"}}}]}`
+	configHeldElsewhere = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"AWS:SourceAccount":"444455556666"}}}]}`
+)
+
 func recognisedAnswers(t *testing.T) (kept []struct {
 	policy, upload string
 	answer         []byte
 }) {
 	t.Helper()
-	documents := []string{ownAccountTrust, ownAndManaging, managementTrust, githubTrust, orgTrust}
+	documents := []string{ownAccountTrust, ownAndManaging, managementTrust, githubTrust, orgTrust, configHeldTrust, configHeldElsewhere}
 	var roles []testRole
 	for i, d := range documents {
 		roles = append(roles, testRole{"role" + strconv.Itoa(i), d})
@@ -1535,24 +1762,26 @@ func recognisedAnswers(t *testing.T) (kept []struct {
 // TestRemarkKeepsTheAccountRecognised: an answer a scan kept, re-marked
 // with the owners declared now, is the answer the findings give its policy
 // with those owners and the account the scan read recognised still, in
-// every form a caller keeps it in. The account is the reader's whatever
-// they declare, so no declaration made later drops it. Where the role is,
-// an account its Organization's management account manages, its findings
-// say as the answer kept it (located), and an answer that kept no finding
-// does not say it. A finding's keys are the ones the answer kept it with,
-// if any: the findings give its policy none, as they name no role.
+// every form a caller keeps it in, placed with the memberships the scan
+// read, the account read and the account that manages its Organization,
+// which the answer keeps. The account is the reader's whatever they
+// declare, so no declaration made later drops it. Where the role is, an
+// account its Organization's management account manages, its findings say
+// as the answer kept it (located), and as the memberships it kept say it,
+// where it kept no finding. A finding's keys are the ones the answer kept
+// it with, if any: the findings give its policy none, as they name no
+// role.
 func TestRemarkKeepsTheAccountRecognised(t *testing.T) {
-	recognised := Bundle{Account: bundleAccount}.recognised()
+	member, _ := ring.HeldMember(bundleAccount, orgID)
+	manager, _ := ring.HeldMember(management, orgID)
+	recognised := append(Bundle{Account: bundleAccount}.recognised(), member, manager)
 	marked := 0
 	for _, k := range recognisedAnswers(t) {
 		for _, now := range []string{"", "aws:" + management, "aws:" + bundleAccount, "github:acme", "aws:" + orgID} {
-			want := admitsWith(nil, []byte(k.policy), []byte(now), recognised)
-			if len(inputsOf(t, k.answer)) > 0 {
-				want = located(want, "no")
-			}
+			want := located(admitsWith(nil, []byte(k.policy), []byte(now), bundleAccount, recognised), "no")
 			for _, kf := range keptForms {
 				got := remarkNow(kf.form(t, k.answer), now)
-				if !bytes.Equal(unkeyed(got), want) {
+				if !bytes.Equal(unkeyed(got), asPlacedAgain(want)) {
 					t.Fatalf("%s, kept with %+q, re-marked %s with %+q:\n got %s\nwant %s", k.policy, k.upload, kf.name, now, got, want)
 				}
 				for _, f := range keyedFindings(t, got) {
@@ -1662,7 +1891,7 @@ func (n *recognisedRemarks) hold(t fataler, r *remarks, name string, policy, pla
 // the declaration they are given.
 func recognising(policy []byte, account string) *answers {
 	recognised := Bundle{Account: account}.recognised()
-	return answersBy(policy, func(owners []byte) []byte { return admitsWith(nil, policy, owners, recognised) })
+	return answersBy(policy, func(owners []byte) []byte { return admitsWith(nil, policy, owners, account, recognised) })
 }
 
 // TestRemarkKeepsTheAccountRecognisedOverTheCorpus is the property that a
@@ -1735,5 +1964,847 @@ func TestRemarkKeepsTheAccountRecognisedOverTheCorpus(t *testing.T) {
 		g.equal+g.declinedForOwners, g.equal, g.moved, g.declinedForOwners, m.kept.Load(), m.mattered.Load())
 	if g.moved == 0 || m.kept.Load() == 0 || m.mattered.Load() == 0 {
 		t.Fatalf("over generated policies: moved=%d kept=%d mattered=%d; each must be positive", g.moved, m.kept.Load(), m.mattered.Load())
+	}
+}
+
+// TestRemarkDeclinesAHeldBasisItDidNotRead: a kept answer whose population
+// says a held service acts for the account's own resources is re-marked
+// only where the grant's own conditions, as the answer keeps them, hold it
+// to the account recognised; a basis edited in, on a service held to
+// another account or to none, or an answer recognising another account,
+// is declined, never re-marked as the account's own.
+func TestRemarkDeclinesAHeldBasisItDidNotRead(t *testing.T) {
+	noCondition := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
+	documents := []string{configHeldTrust, configHeldElsewhere, noCondition}
+	var roles []testRole
+	for i, d := range documents {
+		roles = append(roles, testRole{"role" + strconv.Itoa(i), d})
+	}
+	answers := findingsOf(t, bundleOf(t, nil, roles...), "").Roles
+	const own, plain = `"basis":"service-account-workload"`, `"basis":"service-principal"`
+	if !bytes.Contains(answers[0].Answer, []byte(own)) || !bytes.Contains(answers[1].Answer, []byte(plain)) || !bytes.Contains(answers[2].Answer, []byte(plain)) {
+		t.Fatalf("the scan placed the three trusts otherwise:\n%s\n%s\n%s", answers[0].Answer, answers[1].Answer, answers[2].Answer)
+	}
+	for _, c := range []struct {
+		name string
+		kept []byte
+	}{
+		{"held to another account, its basis edited", bytes.ReplaceAll(answers[1].Answer, []byte(plain), []byte(own))},
+		{"held to none, its basis edited", bytes.ReplaceAll(answers[2].Answer, []byte(plain), []byte(own))},
+		{"held to the account, recognising another", bytes.ReplaceAll(answers[0].Answer, []byte(`"aws:`+bundleAccount+`"`), []byte(`"aws:999988887777"`))},
+	} {
+		for _, now := range []string{"", "aws:" + bundleAccount} {
+			if d, ok := declinedOf(remarkNow(c.kept, now)); !ok || d.Declined != "answer" {
+				t.Errorf("%s, re-marked with %q: not declined as no answer this build writes", c.name, now)
+			}
+		}
+	}
+	// the answer the scan kept, unedited, is re-marked as it was placed
+	for i := range answers {
+		if _, declined := declinedOf(remarkNow(answers[i].Answer, "")); declined {
+			t.Errorf("%s: the scan's own answer is declined", documents[i])
+		}
+	}
+}
+
+// configHeldByArn is AWS Config held to the account the scan reads by
+// aws:SourceArn, as Config's page says the service sets it; and
+// configArnElsewhere, held to another account.
+const (
+	configHeldByArn    = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:config:*:` + bundleAccount + `:*"}}}]}`
+	configArnElsewhere = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:config:*:444455556666:*"}}}]}`
+)
+
+// takenFrom is an answer kept with the members named taken from another
+// answer's first grant into its own: "basis", each population's; "how" and
+// "fix", each population's way's; and "unread" and "notes", the grant's.
+func takenFrom(t *testing.T, into, from []byte, members []string) []byte {
+	t.Helper()
+	var other map[string]any
+	if err := json.Unmarshal(from, &other); err != nil {
+		t.Fatalf("the answer taken from is not JSON: %v", err)
+	}
+	source := other["grants"].([]any)[0].(map[string]any)
+	return grantsEdited(t, into, func(g map[string]any) {
+		populations, theirs := g["populations"].([]any), source["populations"].([]any)
+		if len(populations) != len(theirs) {
+			t.Fatalf("%d populations kept beside %d taken", len(populations), len(theirs))
+		}
+		for _, m := range members {
+			switch m {
+			case "unread", "notes":
+				g[m] = source[m]
+			case "basis":
+				for j := range populations {
+					populations[j].(map[string]any)[m] = theirs[j].(map[string]any)[m]
+				}
+			default:
+				for j := range populations {
+					populations[j].(map[string]any)["way"].(map[string]any)[m] = theirs[j].(map[string]any)["way"].(map[string]any)[m]
+				}
+			}
+		}
+	})
+}
+
+// TestRemarkDeclinesHeldWordsItDidNotPlace: a held service's basis and the
+// conditions its answer keeps unread, edited together, place the grant
+// again as the answer now says; the how line, the fix and the notes on
+// aws:SourceAccount and aws:SourceArn, which a re-mark keeps, still say
+// what was read. A re-mark whose who line says the service acts for the
+// account's own resources beside any of them saying no condition holds it
+// to the account, or the other way, is no answer this build writes, so it
+// is declined. Each of the three words is tried apart: any one left as it
+// was read declines the answer.
+func TestRemarkDeclinesHeldWordsItDidNotPlace(t *testing.T) {
+	const own, plain = `"basis":"service-account-workload"`, `"basis":"service-principal"`
+	words := []string{"how", "fix", "notes"}
+	for _, pair := range []struct{ held, elsewhere string }{{configHeldTrust, configHeldElsewhere}, {configHeldByArn, configArnElsewhere}} {
+		answers := findingsOf(t, bundleOf(t, nil, testRole{"held", pair.held}, testRole{"elsewhere", pair.elsewhere}), "").Roles
+		held, elsewhere := answers[0].Answer, answers[1].Answer
+		if !bytes.Contains(held, []byte(own)) || !bytes.Contains(elsewhere, []byte(plain)) {
+			t.Fatalf("the scan placed the two trusts otherwise:\n%s\n%s", held, elsewhere)
+		}
+		for _, c := range []struct {
+			name       string
+			into, from []byte
+		}{{"held to another account, read as the account's own", elsewhere, held}, {"held to the account, read as another's", held, elsewhere}} {
+			// every set of the three words taken but all of them
+			for set := 0; set < 1<<len(words)-1; set++ {
+				members := []string{"basis", "unread"}
+				for i, w := range words {
+					if set&(1<<i) != 0 {
+						members = append(members, w)
+					}
+				}
+				kept := takenFrom(t, c.into, c.from, members)
+				for _, now := range []string{"", "aws:" + bundleAccount} {
+					if d, ok := declinedOf(remarkNow(kept, now)); !ok || d.Declined != "answer" {
+						t.Errorf("%s, %s: %v taken, re-marked with %q: not declined as no answer this build writes", pair.elsewhere, c.name, members, now)
+					}
+				}
+			}
+		}
+		// the how line kept half edited: the held clause written in beside
+		// the words that say no condition narrows it, or taken out leaving
+		// the words that follow it
+		halves := []struct {
+			name string
+			kept []byte
+		}{
+			{"the held clause written into a how line that says no condition narrows it", howEdited(t, takenFrom(t, elsewhere, held, []string{"basis", "unread", "fix", "notes"}), func(spans []any) []any {
+				at := slices.IndexFunc(spans, func(s any) bool {
+					return s.(map[string]any)["text"] == ", and no condition it writes is read as narrowing it"
+				})
+				return slices.Insert(spans, at, heldClause(t, held)...)
+			})},
+			{"the held clause taken out of a how line, the words after it left", howEdited(t, takenFrom(t, held, elsewhere, []string{"basis", "unread", "fix", "notes"}), func(spans []any) []any {
+				clause := heldClause(t, held)
+				at := slices.IndexFunc(spans, func(s any) bool { return s.(map[string]any)["text"] == clause[0].(map[string]any)["text"] })
+				return slices.Delete(spans, at, at+len(clause))
+			})},
+		}
+		for _, h := range halves {
+			for _, now := range []string{"", "aws:" + bundleAccount} {
+				if d, ok := declinedOf(remarkNow(h.kept, now)); !ok || d.Declined != "answer" {
+					t.Errorf("%s, %s, re-marked with %q: not declined as no answer this build writes", pair.elsewhere, h.name, now)
+				}
+			}
+		}
+		// the answers the scan kept, unedited, are re-marked as placed
+		for _, a := range [][]byte{held, elsewhere} {
+			for _, now := range []string{"", "aws:" + bundleAccount} {
+				if _, declined := declinedOf(remarkNow(a, now)); declined {
+					t.Errorf("the scan's own answer, re-marked with %q, is declined:\n%s", now, a)
+				}
+			}
+		}
+	}
+}
+
+// heldClause is the run of the held answer's how line that says its
+// condition on aws:SourceAccount or aws:SourceArn holds the service: from
+// ", and its condition on " to "is read as holding it to this account's own
+// resources", five spans.
+func heldClause(t *testing.T, held []byte) []any {
+	t.Helper()
+	var answer map[string]any
+	if err := json.Unmarshal(held, &answer); err != nil {
+		t.Fatalf("the held answer is not JSON: %v", err)
+	}
+	spans := answer["grants"].([]any)[0].(map[string]any)["populations"].([]any)[0].(map[string]any)["way"].(map[string]any)["how"].(map[string]any)["spans"].([]any)
+	at := slices.IndexFunc(spans, func(s any) bool { return s.(map[string]any)["text"] == ", and its condition on " })
+	if at < 0 || at+5 > len(spans) || spans[at+4].(map[string]any)["text"] != " is read as holding it to this account's own resources" {
+		t.Fatalf("the held answer's how line says no held clause: %v", spans)
+	}
+	return slices.Clone(spans[at : at+5])
+}
+
+// howEdited is an answer with each population's how line edited, its
+// sentence written again from its spans.
+func howEdited(t *testing.T, kept []byte, edit func(spans []any) []any) []byte {
+	t.Helper()
+	return grantsEdited(t, kept, func(g map[string]any) {
+		for _, p := range g["populations"].([]any) {
+			how := p.(map[string]any)["way"].(map[string]any)["how"].(map[string]any)
+			spans := edit(slices.Clone(how["spans"].([]any)))
+			var sentence strings.Builder
+			for _, s := range spans {
+				sentence.WriteString(s.(map[string]any)["text"].(string))
+			}
+			how["spans"], how["sentence"] = spans, sentence.String()
+		}
+	})
+}
+
+// TestRemarkKeepsAHeldAnswerWhoseOtherConditionTheScanDidNotRead: a trust
+// held to the account by one condition beside another on aws:SourceAccount
+// or aws:SourceArn that the scan reads as pinning nothing, because its
+// operator is not written as AWS writes it, a value is not a string, or
+// its key or operator block is written twice, is placed as acting for the
+// account's own resources, and the notes on the other key keep the
+// parser's words. The answer keeps that condition unread lower-cased and
+// as strings, once, where it pins the account; a re-mark reads it as the
+// scan did from the notes on its key, so it is the answer the findings
+// give the policy, never declined.
+func TestRemarkKeepsAHeldAnswerWhoseOtherConditionTheScanDidNotRead(t *testing.T) {
+	account, configArn := `"`+bundleAccount+`"`, `"arn:aws:config:*:`+bundleAccount+`:*"`
+	trust := func(service, condition string) string {
+		return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"` + service + `"},"Action":"sts:AssumeRole","Condition":` + condition + `}]}`
+	}
+	config, bedrock := "config.amazonaws.com", "bedrock.amazonaws.com"
+	policies := []string{
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"arnlike":{"aws:SourceArn":`+configArn+`}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"ARNLIKE":{"aws:SourceArn":`+configArn+`}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"stringlike":{"aws:SourceArn":"arn:aws:config:us-east-1:`+bundleAccount+`:*"}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"stringequals":{"aws:SourceAccount":`+account+`}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"StringEquals":{"aws:SourceAccount":`+bundleAccount+`}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"StringEquals":{"aws:SourceAccount":[`+account+`,`+bundleAccount+`]}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"StringEquals":{"aws:SourceAccount":`+account+`,"AWS:SourceAccount":`+account+`}}`),
+		trust(bedrock, `{"StringEquals":{"aws:SourceAccount":`+account+`},"arnlike":{"aws:SourceArn":"arn:aws:bedrock:us-east-1:`+bundleAccount+`:model-customization-job/*"}}`),
+		trust(bedrock, `{"ArnEquals":{"aws:SourceArn":"arn:aws:bedrock:us-east-1:`+bundleAccount+`:model-customization-job/a"},"StringEquals":{"aws:SourceAccount":`+bundleAccount+`}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"stringEquals":{"aws:SourceAccount":`+account+`}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"stringequals":{"aws:SourceAccount":`+account+`}}`),
+		trust(bedrock, `{"StringEquals":{"aws:SourceAccount":`+account+`},"ArnLike":{"aws:SourceArn":"arn:aws:bedrock:us-east-1:`+bundleAccount+`:model-customization-job/*"},"arnLike":{"aws:SourceArn":"arn:aws:bedrock:us-east-1:`+bundleAccount+`:model-customization-job/*"}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"StringLike":{"aws:SourceAccount x":"1"}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"StringLike":{"aws:SourceAccount ":"1"}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"Foo aws:SourceArn":{"bar":"1"}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"Bool":{"aws:SourceAccount x":"true"}}`),
+		trust(config, `{"ArnLike":{"aws:SourceArn":`+configArn+`},"StringEquals":{"aws:SourceAccount":`+account+`,"aws:SourceAccount x":"1"}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`,"aws:SourceAccount x":"1"}}`),
+		trust(config, `{"StringEquals":{"aws:SourceAccount":`+account+`},"ArnLike":{"aws:SourceArn":`+configArn+`,"aws:SourceArn y":"z"}}`),
+	}
+	var roles []testRole
+	for i, p := range policies {
+		roles = append(roles, testRole{"role" + strconv.Itoa(i), p})
+	}
+	recognised := Bundle{Account: bundleAccount}.recognised()
+	for _, upload := range []string{"", "aws:" + bundleAccount} {
+		for i, role := range findingsOf(t, bundleOf(t, nil, roles...), upload).Roles {
+			if !bytes.Contains(role.Answer, []byte(`"basis":"service-account-workload"`)) {
+				t.Fatalf("%s: the scan did not place it as acting for the account's own resources:\n%s", policies[i], role.Answer)
+			}
+			for _, now := range []string{"", "aws:" + bundleAccount, "github:acme"} {
+				want := admitsWith(nil, []byte(policies[i]), []byte(now), bundleAccount, recognised)
+				if len(inputsOf(t, role.Answer)) > 0 {
+					want = located(want, "no")
+				}
+				if got := remarkNow(role.Answer, now); !bytes.Equal(unkeyed(got), asPlacedAgain(want)) {
+					t.Errorf("%s, kept with %q, re-marked with %q:\n got %s\nwant %s", policies[i], upload, now, got, want)
+				}
+			}
+		}
+	}
+}
+
+// TestRemarkDeclinesNotesThatDoNotSayTheConditionsAdmitNone: a held
+// service's grant whose conditions on aws:SourceAccount and aws:SourceArn
+// name no account in common admits nobody, and each note on either key
+// ends saying so. A kept answer whose notes on those keys keep the
+// parser's words alone, or say the condition holds the service to the
+// account's own resources, is not one this build writes, nor is an
+// answer held to the account whose notes say no request satisfies it; each
+// is declined, read in a bundle or alone. That holds of the notes on a key
+// beside an IfExists, and beside a negated operator, which pins nothing,
+// too: no request satisfies the statement whatever such a condition says.
+// One note whose ending is taken away is enough, whichever it is.
+// The answers the scan kept are re-marked as placed.
+func TestRemarkDeclinesNotesThatDoNotSayTheConditionsAdmitNone(t *testing.T) {
+	trustOf := func(condition string) string {
+		return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}]}`
+	}
+	const other = "444455556666"
+	recorder := `"aws:SourceArn":"arn:aws:config:*:` + other + `:*"`
+	apart := trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"ArnLike":{` + recorder + `}`)
+	beside := trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"StringEqualsIfExists":{"aws:SourceAccount":"` + other + `"},"ArnLike":{` + recorder + `}`)
+	refused := trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"ArnLike":{` + recorder + `},"StringNotEquals":{"aws:SourceArn":"arn:aws:config:us-east-1:` + other + `:x"}`)
+	const heldEnding = ", so the set shown does not evaluate it; the engine reads it apart, as holding config.amazonaws.com to this account's own resources"
+	answers := findingsOf(t, bundleOf(t, nil, testRole{"apart", apart}, testRole{"beside", beside}, testRole{"held", configHeldTrust}, testRole{"refused", refused}), "").Roles
+	none, besideKept, held, refusedKept := answers[0].Answer, answers[1].Answer, answers[2].Answer, answers[3].Answer
+	besideAlone, refusedAlone := AdmitsFor([]byte(beside), nil), AdmitsFor([]byte(refused), nil)
+	// endingAs is an answer whose notes on claim, or on any where claim is
+	// "", ending as from ends end as to.
+	endingAs := func(kept []byte, claim, from, to string) []byte {
+		edited := 0
+		out := grantsEdited(t, kept, func(g map[string]any) {
+			for _, n := range g["notes"].([]any) {
+				note := n.(map[string]any)
+				if claim != "" && note["claim"] != claim {
+					continue
+				}
+				if said, ok := strings.CutSuffix(note["message"].(string), from); ok {
+					note["message"] = said + to
+					edited++
+				}
+			}
+		})
+		if edited < 2 {
+			t.Fatalf("%d notes of the scan's answer end with %q, want one on each key at least:\n%s", edited, from, kept)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		kept []byte
+	}{
+		{"notes on conditions admitting none keeping the parser's words alone", endingAs(none, "", admittingNoneEnding, "")},
+		{"notes on conditions admitting none saying they hold the service", endingAs(none, "", admittingNoneEnding, heldEnding)},
+		{"notes on conditions holding the service saying they admit none", endingAs(held, "", heldEnding, admittingNoneEnding)},
+		{"notes on a key beside an IfExists keeping the parser's words alone", endingAs(besideKept, "aws:sourceaccount", admittingNoneEnding, "")},
+		{"notes on a key beside an IfExists, read alone, keeping the parser's words alone", endingAs(besideAlone, "aws:sourceaccount", admittingNoneEnding, "")},
+		{"notes on a key beside a negated operator keeping the parser's words alone", endingAs(refusedKept, "aws:sourcearn", admittingNoneEnding, "")},
+		{"notes on a key beside a negated operator, read alone, keeping the parser's words alone", endingAs(refusedAlone, "aws:sourcearn", admittingNoneEnding, "")},
+	} {
+		for _, now := range []string{"", "aws:" + bundleAccount} {
+			if d, ok := declinedOf(remarkNow(c.kept, now)); !ok || d.Declined != "answer" {
+				t.Errorf("%s, re-marked with %q: not declined as no answer this build writes", c.name, now)
+			}
+		}
+	}
+	// one note at a time: each note ending so, with its ending taken away
+	// and every other note left as the scan wrote it
+	for _, kept := range [][]byte{none, besideKept, refusedKept, besideAlone, refusedAlone} {
+		var notes []int
+		for i, n := range answerOf(t, kept).Grants[0].Notes {
+			if strings.HasSuffix(n.Message, admittingNoneEnding) {
+				notes = append(notes, i)
+			}
+		}
+		if len(notes) < 2 {
+			t.Fatalf("%d notes of the scan's answer end with %q, want one on each key at least:\n%s", len(notes), admittingNoneEnding, kept)
+		}
+		for _, i := range notes {
+			one := grantsEdited(t, kept, func(g map[string]any) {
+				note := g["notes"].([]any)[i].(map[string]any)
+				note["message"] = strings.TrimSuffix(note["message"].(string), admittingNoneEnding)
+			})
+			for _, now := range []string{"", "aws:" + bundleAccount} {
+				if d, ok := declinedOf(remarkNow(one, now)); !ok || d.Declined != "answer" {
+					t.Errorf("note %d alone keeping the parser's words, re-marked with %q: not declined as no answer this build writes:\n%s", i+1, now, one)
+				}
+			}
+		}
+	}
+	for _, a := range [][]byte{none, held, besideKept, refusedKept, besideAlone, refusedAlone} {
+		for _, now := range []string{"", "aws:" + bundleAccount} {
+			if _, declined := declinedOf(remarkNow(a, now)); declined {
+				t.Errorf("the scan's own answer, re-marked with %q, is declined:\n%s", now, a)
+			}
+		}
+	}
+}
+
+// TestRemarkDeclinesAHeldNoteUnderAnotherClaim: an answer held to the
+// account, its basis, conditions, how line and fix taken from one held to
+// another account, keeps notes that end as a held key's do; written under
+// the key in another case, or under no claim, they still say the engine
+// reads the condition as holding the service, so the answer is declined.
+func TestRemarkDeclinesAHeldNoteUnderAnotherClaim(t *testing.T) {
+	for _, pair := range []struct{ held, elsewhere, claim string }{{configHeldTrust, configHeldElsewhere, "AWS:SourceAccount"}, {configHeldByArn, configArnElsewhere, "aws:SourceArn"}} {
+		answers := findingsOf(t, bundleOf(t, nil, testRole{"held", pair.held}, testRole{"elsewhere", pair.elsewhere}), "").Roles
+		moved := takenFrom(t, answers[0].Answer, answers[1].Answer, []string{"basis", "unread", "how", "fix"})
+		for _, claim := range []any{pair.claim, nil} {
+			kept := grantsEdited(t, moved, func(g map[string]any) {
+				for _, n := range g["notes"].([]any) {
+					note := n.(map[string]any)
+					if !strings.Contains(note["message"].(string), "the engine reads it apart") {
+						continue
+					}
+					if claim == nil {
+						delete(note, "claim")
+					} else {
+						note["claim"] = claim
+					}
+				}
+			})
+			for _, now := range []string{"", "aws:" + bundleAccount} {
+				if d, ok := declinedOf(remarkNow(kept, now)); !ok || d.Declined != "answer" {
+					t.Errorf("%s, its held notes under claim %v, re-marked with %q: not declined as no answer this build writes", pair.held, claim, now)
+				}
+			}
+		}
+	}
+}
+
+// settledMembers are the members of a grant its own facts settle, each by
+// its path in the grant with the indices dropped: its effect, as one this
+// build writes (an effect swapped for another it writes is
+// TestRemarkHoldsAnEffectToWhatItsAnswerKept's), its set and what is true of
+// it, every row of its terms but where the document writes the claim, the
+// caption, and the witness with the words over it. The members of a
+// constraint nested in another's are named as the outer one's.
+var settledMembers = []string{
+	"effect", "admits", "exact", "beyond", "empty", "top",
+	"terms.claim", "terms.constraint.kind", "terms.constraint.value", "terms.constraint.reason",
+	"terms.constraint.members.kind", "terms.constraint.members.value",
+	"terms.rendered", "terms.words", "terms.mark", "terms.note",
+	"caption", "witness", "witnessHeading", "witnessCaption",
+}
+
+// memberEdit is one member of an answer decoded as JSON, by its path with
+// the indices dropped, with an edit of its value and the undoing of it.
+type memberEdit struct {
+	path       string
+	edit, undo func()
+}
+
+// editsOf lists an edit of every string, bool and number under v, in the
+// order of the keys: a string gains a word, a bool is turned over, a number
+// is one more. Each edit is of one member, and is undone before the next.
+func editsOf(v any, path string, set func(any), out *[]memberEdit) {
+	switch x := v.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			editsOf(x[k], strings.TrimPrefix(path+"."+k, "."), func(n any) { x[k] = n }, out)
+		}
+	case []any:
+		for i, c := range x {
+			editsOf(c, path, func(n any) { x[i] = n }, out)
+		}
+	case string:
+		*out = append(*out, memberEdit{path, func() { set(x + " edited") }, func() { set(x) }})
+	case bool:
+		*out = append(*out, memberEdit{path, func() { set(!x) }, func() { set(x) }})
+	case float64:
+		*out = append(*out, memberEdit{path, func() { set(x + 1) }, func() { set(x) }})
+	}
+}
+
+// settledMember is the name settledMembers gives a member's path, and
+// whether it is one of them.
+func settledMember(path string) (string, bool) {
+	for strings.Contains(path, "members.members.") {
+		path = strings.ReplaceAll(path, "members.members.", "members.")
+	}
+	return path, slices.Contains(settledMembers, path)
+}
+
+// TestRemarkDeclinesWhatItsFactsSettleOtherwise: a re-mark has no policy,
+// so what the answer keeps of a grant is all it has, and a grant's words
+// may have been edited where it was kept. Every member the grant's own
+// facts settle is said again from those facts, by the functions that said
+// it when the policy was read, and an answer that keeps another is
+// declined, never passed on as true: over every answer of the corpus that
+// re-marks to itself, placed again, each such member edited alone, a word
+// added to a string, a bool turned over or a number one more, is declined
+// as not an answer this build writes. Each answer is passed back
+// re-serialised, which alone re-marks to the answer, so that every decline
+// is the edit's.
+func TestRemarkDeclinesWhatItsFactsSettleOtherwise(t *testing.T) {
+	examined, declined := map[string]int{}, map[string]int{}
+	first := map[string]string{}
+	answers := 0
+	for _, doc := range everyCorpusDocument(t) {
+		for _, owners := range slices.Compact([]string{"", doc.owners}) {
+			kept := AdmitsFor(doc.raw, []byte(owners))
+			if !bytes.Equal(remarkNow(kept, owners), asPlacedAgain(kept)) {
+				continue
+			}
+			var answer map[string]any
+			if err := json.Unmarshal(kept, &answer); err != nil {
+				t.Fatalf("%s: the answer kept is not JSON: %v", doc.path, err)
+			}
+			grants, _ := answer["grants"].([]any)
+			if len(grants) == 0 {
+				continue
+			}
+			unedited, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := remarkNow(unedited, owners); !bytes.Equal(got, asPlacedAgain(kept)) {
+				t.Fatalf("%s with %q: the answer re-serialised does not re-mark to itself: %s", doc.path, owners, clipped(string(got)))
+			}
+			answers++
+			var edits []memberEdit
+			for _, g := range grants {
+				editsOf(g, "", nil, &edits)
+			}
+			for _, e := range edits {
+				member, settled := settledMember(e.path)
+				if !settled {
+					continue
+				}
+				e.edit()
+				edited, err := json.Marshal(answer)
+				e.undo()
+				if err != nil {
+					t.Fatal(err)
+				}
+				examined[member]++
+				if d, ok := declinedOf(remarkNow(edited, owners)); ok && d.Declined == "answer" {
+					declined[member]++
+					continue
+				}
+				if first[member] == "" {
+					first[member] = fmt.Sprintf("%s with %q", doc.path, owners)
+				}
+			}
+		}
+	}
+	t.Logf("%d answers of the corpus that re-mark to themselves", answers)
+	for _, m := range settledMembers {
+		t.Logf("%s: %d edited, %d declined", m, examined[m], declined[m])
+		if examined[m] == 0 {
+			t.Errorf("%s: no answer of the corpus writes it, so nothing was examined", m)
+		}
+		if declined[m] != examined[m] {
+			t.Errorf("%s: %d of %d answers with it edited were re-marked as if true; the first: %s", m, examined[m]-declined[m], examined[m], first[m])
+		}
+	}
+}
+
+// TestRemarkReadsAnEffectItDoesNotWriteAsUnknown: the parser reads any
+// effect but Allow and Deny as Unknown, which may allow, and an answer
+// states the grant's effect as it read it. A re-mark reads the effect kept
+// the same way, so an effect edited where the answer was kept is said
+// again as Unknown, and the answer is declined as one this build does not
+// write; and the answer to a policy whose Effect is written "allow", whose
+// grant the parser read as Unknown, re-marks to itself, placed again.
+func TestRemarkReadsAnEffectItDoesNotWriteAsUnknown(t *testing.T) {
+	lowerCase, err := os.ReadFile(filepath.Join(testdata, "policies", "02-effect-case.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owners := range []string{"", "github:acme"} {
+		kept := AdmitsFor(lowerCase, []byte(owners))
+		if g := answerOf(t, kept).Grants; len(g) != 1 || g[0].Effect != string(trust.EffectUnknown) {
+			t.Fatalf("the policy whose Effect is \"allow\", read with %q, is not one grant of effect Unknown: %s", owners, clipped(string(kept)))
+		}
+		if got, want := remarkNow(kept, owners), asPlacedAgain(kept); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("the policy whose Effect is \"allow\", kept and re-marked with %q:\n...%s...\nkept, placed again\n...%s...", owners, around(got, at), around(want, at))
+		}
+	}
+	// Grants that admit everyone but a partner, and a Deny of tagging
+	// sessions beside the partner's Allow: no witness and nothing true of
+	// their sets turns on their effects, so only the effect itself is said
+	// again otherwise.
+	allowButThePartner := policyOf(`{"Effect":"Allow","NotPrincipal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`)
+	denyTagging := policyOf(`{"Effect":"Allow","Principal":{"AWS":"111122223333"},"Action":"sts:AssumeRole"}`, `{"Effect":"Deny","Principal":{"AWS":"111122223333"},"Action":"sts:TagSession"}`)
+	for _, c := range []struct {
+		effect string
+		policy []byte
+	}{{"Allow", allowButThePartner}, {"Deny", denyTagging}} {
+		for _, edited := range []string{c.effect + " edited", strings.ToLower(c.effect), "Permit", ""} {
+			kept := grantsEdited(t, AdmitsFor(c.policy, nil), func(g map[string]any) {
+				if g["effect"] == c.effect {
+					g["effect"] = edited
+				}
+			})
+			for _, now := range []string{"", "aws:111122223333"} {
+				if d, ok := declinedOf(remarkNow(kept, now)); !ok || d.Declined != "answer" {
+					t.Errorf("%s, its %s kept as %q, re-marked with %q: not declined as no answer this build writes", c.policy, c.effect, edited, now)
+				}
+			}
+		}
+	}
+}
+
+// TestRemarkHoldsAnEffectToWhatItsAnswerKept: a Deny is refused whoever the
+// owners are, and no other grant is, so a grant kept refused settles that
+// its effect is Deny, and one kept otherwise that it is not, though nothing
+// else of a grant that admits nobody may turn on its effect. The parser
+// reads an effect as Unknown exactly where it notes that it read none from
+// the statement, so the notes a grant kept of its own statement settle
+// whether it is Unknown, though nothing else of a grant read as an upper
+// bound may turn on it. Over every answer of the corpus that re-marks to
+// itself, each grant's effect swapped for another is declined as not an
+// answer this build writes: first among them the Deny of
+// fixes/09-unreadable-span, which kept as an Allow or an Unknown would be
+// placed again as admitting nobody, and the Allow of fixes/06-notprincipal,
+// which kept as an Unknown was placed again with the effect as kept, since
+// nothing else of a grant that admits everyone, declared, turns on it.
+func TestRemarkHoldsAnEffectToWhatItsAnswerKept(t *testing.T) {
+	unreadableSpan, err := os.ReadFile(filepath.Join(testdata, "fixes", "09-unreadable-span", "aws.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := answerOf(t, Admits(unreadableSpan)).Grants; len(g) < 3 || g[2].Effect != "Deny" || !slices.Equal(g[2].Placement, []string{"refused"}) {
+		t.Fatalf("fixes/09-unreadable-span: grant 3 is not a Deny, refused: %+v", g)
+	}
+	for _, effect := range []string{"Allow", "Unknown"} {
+		kept := grantsEdited(t, Admits(unreadableSpan), func(g map[string]any) {
+			if g["number"] == 3.0 {
+				g["effect"] = effect
+			}
+		})
+		if got := remarkNow(kept, ""); !isDeclinedAs(got, "answer") {
+			t.Errorf("fixes/09-unreadable-span, its Deny kept as %s: re-marked, placed %v, where a grant kept refused is a Deny", effect, placementsOf(t, got)[2])
+		}
+	}
+
+	// swapped and declined count the swaps into Deny or out of it, and
+	// between Allow and Unknown, each way
+	type swap struct{ was, now string }
+	swapped, declined, first := map[swap]int{}, map[swap]int{}, map[swap]string{}
+	for _, doc := range everyCorpusDocument(t) {
+		for _, owners := range slices.Compact([]string{"", doc.owners}) {
+			kept := AdmitsFor(doc.raw, []byte(owners))
+			if !bytes.Equal(remarkNow(kept, owners), asPlacedAgain(kept)) {
+				continue
+			}
+			var answer map[string]any
+			if err := json.Unmarshal(kept, &answer); err != nil {
+				t.Fatalf("%s: the answer kept is not JSON: %v", doc.path, err)
+			}
+			grants, _ := answer["grants"].([]any)
+			for i, g := range grants {
+				grant := g.(map[string]any)
+				was := grant["effect"].(string)
+				for _, effect := range []string{"Allow", "Deny", "Unknown"} {
+					if effect == was {
+						continue
+					}
+					grant["effect"] = effect
+					edited, err := json.Marshal(answer)
+					grant["effect"] = was
+					if err != nil {
+						t.Fatal(err)
+					}
+					s := swap{was, effect}
+					if was == "Deny" || effect == "Deny" {
+						s = swap{"Deny", ""}
+					}
+					swapped[s]++
+					got := remarkNow(edited, owners)
+					if isDeclinedAs(got, "answer") {
+						declined[s]++
+					} else if first[s] == "" {
+						first[s] = fmt.Sprintf("%s with %q, grant %d's %s kept as %s, re-marked as %s, placed again %v", doc.path, owners, i+1, was, effect, answerOf(t, got).Grants[i].Effect, placementsOf(t, got)[i])
+					}
+				}
+			}
+		}
+	}
+	ways := []struct {
+		s    swap
+		says string
+	}{
+		{swap{"Deny", ""}, "effects swapped into Deny or out of it"},
+		{swap{"Allow", "Unknown"}, "Allows kept as Unknown"},
+		{swap{"Unknown", "Allow"}, "Unknowns kept as Allow"},
+	}
+	for _, w := range ways {
+		t.Logf("%d %s, %d declined", swapped[w.s], w.says, declined[w.s])
+	}
+	for _, w := range ways {
+		if swapped[w.s] == 0 {
+			t.Fatalf("no %s; every count must be positive, or the property examined nothing", w.says)
+		}
+		if declined[w.s] != swapped[w.s] {
+			t.Errorf("%d of %d %s were re-marked as if true; the first: %s", swapped[w.s]-declined[w.s], swapped[w.s], w.says, first[w.s])
+		}
+	}
+}
+
+// TestRemarkReadsAnUnknownEffectInItsOwnStatementsNotes: the parser reads
+// an effect as Unknown where it notes that it read none from the statement:
+// a note on the statement's Effect member, missing or written twice here,
+// or on the statement itself, which it did not read as one, as a value
+// that is not an object or a member of the document outside the grammar.
+// A grant's notes are its own statement's alone, each saying where in it
+// it was read, so a clean Allow beside a statement with no Effect is not
+// read as an Unknown, nor is an Allow whose condition operator or principal
+// kind is written "Effect", whose note names that construct elsewhere in
+// the statement; and the grant of a statement not read as one is an Unknown
+// though no note of it is on an Effect. Each answer re-marks to itself, and
+// each grant's effect swapped between Allow and Unknown is declined; one
+// swapped with the note that says it is carried as kept, as the notes are.
+func TestRemarkReadsAnUnknownEffectInItsOwnStatementsNotes(t *testing.T) {
+	const (
+		federated = `"Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity"`
+		onMain    = `"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/app:ref:refs/heads/main"}}`
+	)
+	allow := `{"Effect":"Allow",` + federated + `,` + onMain + `}`
+	for _, c := range []struct {
+		name   string
+		policy []byte
+		// effects is each statement's grants' effect
+		effects map[int]string
+		// effectNote is whether a note of the Allow names the construct
+		// "Effect"
+		effectNote bool
+	}{
+		{"a clean Allow beside a statement with no Effect", policyOf(allow, `{`+federated+`,"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/app:ref:refs/heads/dev"}}}`), map[int]string{0: "Allow", 1: "Unknown"}, false},
+		{"an Effect written twice", policyOf(`{"Effect":"Allow","Effect":"Allow",` + federated + `,` + onMain + `}`), map[int]string{0: "Unknown"}, false},
+		{"an Allow with a condition operator written Effect", policyOf(`{"Effect":"Allow",` + federated + `,"Condition":{"Effect":1,"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/app:ref:refs/heads/main"}}}`), map[int]string{0: "Allow"}, true},
+		{"an Allow with a principal kind written Effect", policyOf(`{"Effect":"Allow","Principal":{"Effect":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`), map[int]string{0: "Allow"}, true},
+		{"a statement that is not an object", policyOf(allow, `7`), map[int]string{0: "Allow", 1: "Unknown"}, false},
+		{"a document member outside the grammar", []byte(`{"Version":"2012-10-17","Statement":[` + allow + `],"Grants":1}`), map[int]string{0: "Allow", 1: "Unknown"}, false},
+		{"a document member written Effect", []byte(`{"Version":"2012-10-17","Statement":[` + allow + `],"Effect":"Allow"}`), map[int]string{0: "Allow", 1: "Unknown"}, false},
+	} {
+		for _, owners := range []string{"", "github:acme"} {
+			kept := AdmitsFor(c.policy, []byte(owners))
+			examined := 0
+			for _, g := range answerOf(t, kept).Grants {
+				want, ok := c.effects[g.Statement]
+				if !ok || g.Effect != want {
+					t.Fatalf("%s, read with %q: statement %d's grant %d is %s, want %q: %s", c.name, owners, g.Statement, g.Number, g.Effect, want, clipped(string(kept)))
+				}
+				if g.Effect == "Allow" && c.effectNote != slices.ContainsFunc(g.Notes, func(n Note) bool { return n.Construct == "Effect" }) {
+					t.Fatalf("%s, read with %q: grant %d has a note on a construct written Effect: %v, want %v", c.name, owners, g.Number, !c.effectNote, c.effectNote)
+				}
+				examined++
+			}
+			if examined == 0 {
+				t.Fatalf("%s, read with %q: no grant", c.name, owners)
+			}
+			if got, want := remarkNow(kept, owners), asPlacedAgain(kept); !bytes.Equal(got, want) {
+				at := firstDifference(got, want)
+				t.Errorf("%s, kept and re-marked with %q:\n...%s...\nkept, placed again\n...%s...", c.name, owners, around(got, at), around(want, at))
+			}
+			for i, g := range answerOf(t, kept).Grants {
+				now := map[string]string{"Allow": "Unknown", "Unknown": "Allow"}[g.Effect]
+				edited := grantsEdited(t, kept, func(e map[string]any) {
+					if e["number"] == float64(i+1) {
+						e["effect"] = now
+					}
+				})
+				if got := remarkNow(edited, owners); !isDeclinedAs(got, "answer") {
+					t.Errorf("%s with %q, grant %d's %s kept as %s: re-marked, placed again %v", c.name, owners, i+1, g.Effect, now, placementsOf(t, got)[i])
+				}
+			}
+		}
+	}
+	// What the notes say is quoted, and carried as the last read wrote it,
+	// so an Allow kept as an Unknown with a note on its statement's Effect
+	// beside it is carried as kept, where nothing else of the grant turns on
+	// its effect: the Allow of fixes/06-notprincipal, which admits everyone,
+	// declared.
+	notPrincipal, err := os.ReadFile(filepath.Join(testdata, "fixes", "06-notprincipal", "aws.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := grantsEdited(t, Admits(notPrincipal), func(g map[string]any) {
+		if g["number"] == 1.0 && g["effect"] == "Allow" {
+			g["effect"] = "Unknown"
+			notes, _ := g["notes"].([]any)
+			g["notes"] = append(notes, map[string]any{"number": float64(len(notes) + 1), "kind": "anomaly", "anomaly": "malformed", "construct": "Effect", "message": "the statement has no Effect member, so the effect is not known and is read as possibly Allow", "source": "statement[0].Effect"})
+		}
+	})
+	if got := remarkNow(kept, ""); isDeclinedAs(got, "answer") || answerOf(t, got).Grants[0].Effect != "Unknown" {
+		t.Errorf("fixes/06-notprincipal, its Allow kept as an Unknown with a note on its Effect: %s, where the notes and the effect they say are carried as kept", clipped(string(got)))
+	}
+}
+
+// TestRemarkReadsARenamedAnswerByItsWords: a re-mark reads an answer by
+// what it states, so an answer whose every word naming an owner was
+// renamed, consistently, is the answer to the policy renamed alike, and a
+// re-mark cannot tell it from one that was not: a GitHub subject naming
+// evil, kept, with evil renamed acme wherever the answer writes it,
+// re-marks as a fresh read of the policy naming acme in every member but
+// two. The digests of the document and its statements are of the bytes
+// last read and cannot be taken again without them; and the re-mark says
+// it is placed again, which no read says, so that what it carries of the
+// answer kept is not taken for a read. It places by the words renamed:
+// declaring acme makes the grant the user's own, and declaring evil, or no
+// one, leaves it a named outsider's.
+func TestRemarkReadsARenamedAnswerByItsWords(t *testing.T) {
+	policies := [][]byte{
+		policyOf(`{"Sid":"S","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:evil/infra:ref:refs/heads/main"}}}`),
+		policyOf(onGitHub("S", "Allow", `,"StringLike":{"token.actions.githubusercontent.com:sub":"repo:evil/*"}`)),
+	}
+	nows := []struct{ owners, place string }{{"github:acme", "yours"}, {"github:evil", "outsider"}, {"", "outsider"}}
+	digests := func(a map[string]any) []any {
+		d := a["document"].(map[string]any)
+		out := []any{d["sha256"]}
+		delete(d, "sha256")
+		for _, s := range d["statements"].([]any) {
+			out = append(out, s.(map[string]any)["sha256"])
+			delete(s.(map[string]any), "sha256")
+		}
+		return out
+	}
+	compared := 0
+	for _, policy := range policies {
+		renamedPolicy := bytes.ReplaceAll(policy, []byte("evil"), []byte("acme"))
+		for _, upload := range []string{"", "github:evil"} {
+			kept := bytes.ReplaceAll(AdmitsFor(policy, []byte(upload)), []byte("evil"), []byte("acme"))
+			for _, now := range nows {
+				got := remarkNow(kept, now.owners)
+				fresh := AdmitsFor(renamedPolicy, []byte(now.owners))
+				if _, ok := declinedOf(got); ok {
+					t.Fatalf("%s kept with %q, renamed, re-marked with %q: declined: %s", policy, upload, now.owners, got)
+				}
+				var g, f map[string]any
+				if json.Unmarshal(got, &g) != nil || json.Unmarshal(fresh, &f) != nil {
+					t.Fatalf("not JSON: %s\n%s", got, fresh)
+				}
+				if g["placedAgain"] != true {
+					t.Errorf("%s kept with %q, renamed, re-marked with %q: placedAgain is %v, where every answer a re-mark gives says it is placed again", policy, upload, now.owners, g["placedAgain"])
+				}
+				if _, ok := f["placedAgain"]; ok {
+					t.Errorf("%s read with %q writes placedAgain, which no read writes", renamedPolicy, now.owners)
+				}
+				delete(g, "placedAgain")
+				gd, fd := digests(g), digests(f)
+				for i := range gd {
+					if gd[i] == fd[i] {
+						t.Errorf("%s re-marked with %q: digest %d is %v, the renamed policy's, which no answer kept holds", policy, now.owners, i, gd[i])
+					}
+				}
+				gb, _ := json.Marshal(g)
+				fb, _ := json.Marshal(f)
+				if !bytes.Equal(gb, fb) {
+					at := firstDifference(gb, fb)
+					t.Errorf("%s kept with %q, renamed, re-marked with %q: but for the digests and the mark\n...%s...\na fresh read of the renamed policy\n...%s...", policy, upload, now.owners, around(gb, at), around(fb, at))
+				}
+				if p := placementsOf(t, got); len(p) != 1 || !slices.Equal(p[0], []string{now.place}) {
+					t.Errorf("%s kept with %q, renamed, re-marked with %q: placed %v, where the words renamed place it %s", policy, upload, now.owners, p, now.place)
+				}
+				compared++
+			}
+		}
+	}
+	t.Logf("%d renamed answers re-marked", compared)
+}
+
+// TestRemarkCarriesWhatQuotesTheDocument pins the limit Remark's doc
+// comment states: what an answer quotes of its document cannot be said
+// again without the policy, so a re-mark carries it as the last read wrote
+// it, edited or not. A note's message and a grant's sentence, edited, come
+// back as kept; a change to that limit is a change to this test.
+func TestRemarkCarriesWhatQuotesTheDocument(t *testing.T) {
+	policy := policyOf(onGitHub("S", "Allow", `,"ForAllValues:StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/*"}`))
+	const edited = "words the policy never gave"
+	for _, member := range []struct {
+		name string
+		edit func(g map[string]any)
+		said func(g Grant) string
+	}{
+		{"a note's message", func(g map[string]any) { g["notes"].([]any)[0].(map[string]any)["message"] = edited }, func(g Grant) string { return g.Notes[0].Message }},
+		{"the grant's sentence", func(g map[string]any) { g["sentence"] = edited }, func(g Grant) string { return g.Sentence }},
+	} {
+		for _, now := range []string{"", "github:acme"} {
+			kept := grantsEdited(t, AdmitsFor(policy, []byte(now)), member.edit)
+			got := remarkNow(kept, now)
+			if _, ok := declinedOf(got); ok {
+				t.Fatalf("%s edited, re-marked with %q: declined: %s", member.name, now, got)
+			}
+			if said := member.said(answerOf(t, got).Grants[0]); said != edited {
+				t.Errorf("%s edited, re-marked with %q: says %q, where the re-mark carries what was kept", member.name, now, said)
+			}
+		}
 	}
 }

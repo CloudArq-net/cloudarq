@@ -29,12 +29,19 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 		a.Headline, a.RCPsDoNotApply = sentence(noStatementWords()), ""
 		return
 	}
-	var refused, nobody []int
-	for _, p := range placed {
-		switch p.placement.Outcome {
-		case ring.Refused:
+	var refused, nobody, denied, held []int
+	together := false
+	for i := range placed {
+		p := &placed[i]
+		if len(p.facts.Spared) > 0 {
+			held = holding(p.facts.Spared)
+		}
+		switch {
+		case p.placement.Outcome == ring.Refused:
 			refused = append(refused, p.number)
-		case ring.Nobody:
+		case p.placement.Denied:
+			denied, together = append(denied, p.number), together || p.refusers.together
+		case p.placement.Outcome == ring.Nobody:
 			nobody = append(nobody, p.number)
 		}
 	}
@@ -56,11 +63,12 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 	// exact, and would still say nothing of who receives the session. Who a
 	// SAML provider signs in is not read either, so the ring is not
 	// established beside sign-ins not let in for certain. A provider declared
-	// as the user's is one too, in the ring of your people: a
-	// declaration moves where a population is placed, never what is known of
-	// it, and says whose the provider is, not whom it signs in.
+	// as the user's is one too, in the ring of your people, and so is one
+	// answered as not theirs, with a named outsider: a declaration or a No
+	// moves where a population is placed, never what is known of it, and
+	// says whose the provider is, not whom it signs in.
 	saml := lineOf(lines, ring.SAML)
-	if lineOf(lines, ring.Service) != nil || saml != nil && saml.uncertain() || rows[ring.People].uncertain() {
+	if lineOf(lines, ring.Service) != nil || saml != nil && saml.uncertain() || rows[ring.People].uncertain() || rows[ring.Outsider].signInsUncertain() {
 		rows[ring.Anyone].state = ring.StateUnknown
 	}
 	for _, r := range rows {
@@ -71,10 +79,22 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 	}
 	a.Headline = sentence(headline(rows, lines, grants))
 	if len(refused) > 0 {
-		a.Refused = listing(refused, refusedWords(refused))
+		a.Refused = listing(refused, refusedWords(refused, held))
 	}
+	// A grant a Deny refuses whole admits someone, so the listing says why
+	// it is in no ring apart from the grants that admit nobody.
+	var why []Span
 	if len(nobody) > 0 {
-		a.Nobody = listing(nobody, nobodyWords(nobody))
+		why = nobodyWords(nobody)
+	}
+	if len(denied) > 0 {
+		if len(why) > 0 {
+			why = append(why, Span{Text: " "})
+		}
+		why = append(why, refusedWholeWords(denied, together)...)
+	}
+	if len(why) > 0 {
+		a.Nobody = listing(slices.Sorted(slices.Values(slices.Concat(nobody, denied))), why)
 	}
 	a.Declarations = declarationsOf(declared, placed)
 	a.Bounds = boundsOf(placed, a.RCPsDoNotApply)
@@ -86,7 +106,7 @@ func (a *Answer) rings(placed []placed, grants []trust.Grant, declared ring.Decl
 type row struct {
 	place  ring.Place
 	state  ring.State
-	grants []placed
+	grants []*placed
 }
 
 // rowOf is the row of a place. A grant belongs to a ring when that ring is
@@ -97,7 +117,8 @@ type row struct {
 // ring of anyone unknown is decided where every row is seen, in rings.
 func rowOf(place ring.Place, placed []placed) row {
 	r := row{place: place, state: ring.StateExact}
-	for _, p := range placed {
+	for i := range placed {
+		p := &placed[i]
 		if p.placement.Outcome == ring.Placed && p.reaches(place) {
 			r.grants = append(r.grants, p)
 		}
@@ -109,7 +130,7 @@ func rowOf(place ring.Place, placed []placed) row {
 }
 
 // reaches reports whether place is one of the grant's places.
-func (p placed) reaches(place ring.Place) bool {
+func (p *placed) reaches(place ring.Place) bool {
 	for _, at := range p.placement.Places {
 		if at == place {
 			return true
@@ -118,9 +139,10 @@ func (p placed) reaches(place ring.Place) bool {
 	return false
 }
 
-// population is one population at a row's place, with the grant it is of.
+// population is one population at a row's place, with the grant it is of,
+// which is the row's own and is only read.
 type population struct {
-	grant placed
+	grant *placed
 	ring.Population
 }
 
@@ -131,6 +153,13 @@ func certain(p population) bool { return p.State == ring.StateExact }
 // for certain.
 func (r row) uncertain() bool {
 	return slices.ContainsFunc(r.populations(), func(p population) bool { return !certain(p) })
+}
+
+// signInsUncertain reports whether a SAML provider's sign-ins are at the
+// row's place for no certain reason, as they are wherever an answer about
+// the provider places them.
+func (r row) signInsUncertain() bool {
+	return slices.ContainsFunc(r.populations(), func(p population) bool { return p.Basis == ring.SAMLProvider && !certain(p) })
 }
 
 // populations are the populations of the row's grants at its place, in
@@ -148,6 +177,14 @@ func (r row) populations() []population {
 		}
 	}
 	return out
+}
+
+// restsOnAName reports whether every grant of the row lets somebody in only once an
+// account names its users and roles anew (aws.RestsOnAName). Whether they get
+// in is not known, and whose they are is, since an ARN stays in its account. A
+// row placed from no grant (placed.grant) is not one.
+func (r row) restsOnAName() bool {
+	return !slices.ContainsFunc(r.grants, func(p *placed) bool { return p.grant == nil || !aws.RestsOnAName(*p.grant) })
 }
 
 // leading is what a row's sentence leads with: the populations a grant lets
@@ -188,7 +225,9 @@ func (r row) answer() Row {
 	case slices.ContainsFunc(r.populations(), func(p population) bool { return p.Basis == ring.AnyIssuer }):
 		cited = readingOfAWS()
 	case r.place == ring.Service:
-		cited = readingOfIntermediaries(r.intermediaries())
+		cited = slices.Concat(readingOfIntermediaries(r.intermediaries()), readingOfWorkloads(r.workloads()), readingOfPassing(r.passedAlone()), readingOfWorkloads(r.linked()))
+	case r.place == ring.Outsider || r.place == ring.Yours:
+		cited = readingOfWorkloads(r.organisationWorkloads())
 	}
 	if len(cited) > 0 {
 		out.CitationsHeading, out.Citations = withoutControls(citationsHeading(r)), cited
@@ -201,14 +240,15 @@ func (r row) answer() Row {
 // and on the line of SAML sign-ins, each provider, which is declarable and
 // declared by nobody. An owner's name declared with an id, which the
 // grant's reading of the owner's id held out, is not asked about: the name
-// declared alone is held to that id, and answering yes moves nothing.
+// declared alone is held to that id, and answering yes moves nothing. Nor
+// is an owner the reader said is not theirs, whose question is answered.
 func (r row) questions() []named {
 	if r.place != ring.Outsider && r.place != ring.SAML {
 		return nil
 	}
 	var out []named
 	for _, o := range r.owners() {
-		if !o.Declared && o.Declaration() != "" && !slices.ContainsFunc(r.grants, func(p placed) bool {
+		if !o.Declared && !o.NotYours && o.Declaration() != "" && !slices.ContainsFunc(r.grants, func(p *placed) bool {
 			return slices.ContainsFunc(p.mine.all(), func(d ring.Declaration) bool { return d.ID != "" && d.Names(o.Owner, p.facts) })
 		}) {
 			out = append(out, o)
@@ -234,10 +274,15 @@ func listing(numbers []int, spans []Span) *Listing {
 // why, unless it is recognised as the reader's, which it is whatever the
 // declaration says; then every owner recognised, as the declared ones are
 // echoed whether a grant is pinned to them or not, since re-marking the
-// answer places them again and keeps them out of what is unmatched.
+// answer places them again and keeps them out of what is unmatched; and,
+// beside an AWS account recognised, the memberships the scan read, which
+// re-marking the answer places the grants with again.
 func declarationsOf(d ring.Declarations, placed []placed) *Declarations {
 	out := &Declarations{Normalised: []string{}, RefusedLines: []RefusedLine{}, Unmatched: []UnmatchedOwner{}}
 	recognised := recognisedIn(placed)
+	for _, no := range d.NotYours {
+		out.AnsweredNo = append(out.AnsweredNo, no.Yes().String())
+	}
 	for _, owner := range d.Owners {
 		out.Normalised = append(out.Normalised, owner.String())
 		if slices.Contains(recognised, owner) {
@@ -247,11 +292,45 @@ func declarationsOf(d ring.Declarations, placed []placed) *Declarations {
 			out.Unmatched = append(out.Unmatched, UnmatchedOwner{Declaration: owner.String(), Sentence: withoutControls(unmatchedWords(owner, spelledLike, raisedBy(owner, placed)))})
 		}
 	}
+	// A No no grant is pinned to answers nothing, as a typo would not: it
+	// is said, as an owner declared that no grant is pinned to is.
+	for _, no := range d.NotYours {
+		if !answeredIn(no, placed) {
+			_, spelledLike := match(no.Yes(), placed)
+			out.Unmatched = append(out.Unmatched, UnmatchedOwner{Declaration: no.String(), Sentence: withoutControls(unmatchedNoWords(no, spelledLike))})
+		}
+	}
 	for _, r := range d.Refused {
-		out.RefusedLines = append(out.RefusedLines, RefusedLine{Line: r.Line, Text: r.Text, Reason: r.Reason.String(), Sentence: refusalWords(r.Reason)})
+		out.RefusedLines = append(out.RefusedLines, RefusedLine{Line: r.Line, Text: r.Text, Reason: r.Reason.String(), Sentence: refusalWords(r)})
 	}
 	out.Recognitions = recognitionsOf(recognised)
+	if accountRead(recognised) != "" {
+		// the memberships among the owners recognised, the accounts a scan
+		// read in an AWS Organization: none where its bundle held none
+		out.held = out.heldIn[:0]
+		for _, d := range recognised {
+			if d.IsHeldMember() {
+				out.held = append(out.held, Membership{Account: d.Value, Organization: d.Organisation})
+			}
+		}
+		out.Memberships = &out.held
+	}
 	return out
+}
+
+// answeredIn reports whether the No is about an owner some grant that
+// admits is pinned to, which the classifier placed as not the user's for
+// it.
+func answeredIn(no ring.Declaration, placed []placed) bool {
+	for i := range placed {
+		p := &placed[i]
+		for _, pop := range p.placement.Populations {
+			if slices.ContainsFunc(pop.Owners, func(o ring.Owner) bool { return o.NotYours && no.Answers(o, p.facts) }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // recognisedIn is the owners the grants were placed with as recognised,
@@ -275,11 +354,37 @@ func OwnerRefused(owner string) string {
 	case d.Overrun != nil:
 		return ""
 	case len(d.Refused) > 0:
-		return refusalWords(d.Refused[0].Reason)
-	case len(d.Owners) == 0:
+		return refusalWords(d.Refused[0])
+	case len(d.Owners) == 0 && len(d.NotYours) == 0:
 		return blankWords
 	}
 	return ""
+}
+
+// RefusedBeside is the first line of a declaration of many lines that the
+// engine refuses, by its number from 1, and why, in the words the answer
+// echoes it with; 0 and "" when it refuses none. A line OwnerRefused takes
+// may be refused beside the others, as one answering the other way about
+// an owner another line may be about is. A declaration past the engine's
+// bounds is not refused here; the whole declaration is, as the answer's
+// error.
+func RefusedBeside(owners []byte) (line int, why string) {
+	return firstRefused(ring.ReadDeclarations(string(owners)))
+}
+
+// RefusedBeside is the first line of a declaration the findings refuse,
+// as the package's RefusedBeside says, beside the owners they recognise:
+// a No about the account the scan read, or about a provider its IAM
+// Identity Center roles trust, is refused too.
+func (b Bundle) RefusedBeside(owners []byte) (line int, why string) {
+	return firstRefused(ring.ReadDeclarations(string(owners), b.recognised()...))
+}
+
+func firstRefused(d ring.Declarations) (line int, why string) {
+	if d.Overrun != nil || len(d.Refused) == 0 {
+		return 0, ""
+	}
+	return d.Refused[0].Line, refusalWords(d.Refused[0])
 }
 
 // match reports whether the declaration names an owner some grant that
@@ -291,7 +396,8 @@ func OwnerRefused(owner string) string {
 // letter case, as the declaration a reader who wrote it most likely meant,
 // or that the name it writes beside an id may name in another.
 func match(d ring.Declaration, placed []placed) (matched bool, spelledLike *ring.Owner) {
-	for _, p := range placed {
+	for i := range placed {
+		p := &placed[i]
 		for _, pop := range p.placement.Populations {
 			for i, o := range pop.Owners {
 				switch {
@@ -346,7 +452,8 @@ func on(of []raisedOn, what string, number int) []raisedOn {
 // named outsider is not known, and would be known of d alone.
 func raisedBy(d ring.Declaration, placed []placed) raised {
 	var out raised
-	for _, p := range placed {
+	for i := range placed {
+		p := &placed[i]
 		for _, pop := range p.placement.Populations {
 			if pop.Place != ring.Outsider || pop.State != ring.StateUnknown {
 				continue
@@ -400,7 +507,7 @@ func unsettledOn(of []raisedOn, what string, unsettled bool) []raisedOn {
 // classifier places the grant again beside it and every other owner: only
 // then would declaring it whole settle what d leaves not known. A
 // placement kept without its grant shows nothing settled.
-func (p placed) settledBy(d ring.Declaration, term int, as, other ring.Declaration) bool {
+func (p *placed) settledBy(d ring.Declaration, term int, as, other ring.Declaration) bool {
 	if p.grant == nil {
 		return false
 	}
@@ -411,7 +518,7 @@ func (p placed) settledBy(d ring.Declaration, term int, as, other ring.Declarati
 				declared[i] = whole
 			}
 		}
-		again := ring.Classify(*p.grant, p.facts, ownership{declared: declared, recognised: p.mine.recognised}.all())
+		again := ring.Classify(*p.grant, p.facts, ownership{declared: declared, recognised: p.mine.recognised, notYours: p.mine.notYours}.given())
 		if slices.ContainsFunc(again.Populations, func(pop ring.Population) bool { return pop.Term == term && pop.State == ring.StateUnknown }) {
 			return false
 		}
@@ -488,7 +595,8 @@ func boundsOf(placed []placed, rcps string) *Bounds {
 		names = append(names, boundName(id, platform))
 	}
 	awsPrincipals, providers, pools := false, false, false
-	for _, p := range placed {
+	for i := range placed {
+		p := &placed[i]
 		if p.placement.Outcome == ring.Placed {
 			awsPrincipals = awsPrincipals || p.issuer == aws.AWSPrincipalIssuer || !p.facts.PrincipalModelled
 			pool := p.readByAPool()
@@ -509,7 +617,8 @@ func boundsOf(placed []placed, rcps string) *Bounds {
 	if pools {
 		add(poolProvidersBound, "", "")
 	}
-	for _, p := range placed {
+	for i := range placed {
+		p := &placed[i]
 		if p.mintsWithoutAccounts() && !containsIssuer(b.Items, string(p.issuer)) {
 			add(settingsBound, string(p.issuer), p.platform)
 		}
@@ -554,7 +663,7 @@ const cognitoIssuer trust.IssuerRef = "https://cognito-identity.amazonaws.com"
 // account; the face of a "*" whose actions a token or a SAML sign-in may be
 // presented through; and one whose principal is not modelled, which may be
 // any.
-func (p placed) needsAProvider() bool {
+func (p *placed) needsAProvider() bool {
 	switch {
 	case !p.facts.PrincipalModelled || aws.IsSAMLIssuer(p.issuer):
 		return true
@@ -583,13 +692,13 @@ func (p placed) needsAProvider() bool {
 // alone, which "contains information about the originating AWS account of
 // the identity pool" (the same page); and the engine reads no pool, nor
 // which flow a pool uses.
-func (p placed) readByAPool() bool {
+func (p *placed) readByAPool() bool {
 	return p.issuer == cognitoIssuer
 }
 
 // mintsWithoutAccounts reports whether a term of the grant is placed with
 // anyone because its issuer mints tokens to people with no account.
-func (p placed) mintsWithoutAccounts() bool {
+func (p *placed) mintsWithoutAccounts() bool {
 	for _, pop := range p.placement.Populations {
 		if pop.Basis == ring.TokensWithoutAccount {
 			return true
@@ -629,11 +738,11 @@ func (r row) platforms() (sure, unsure []string) {
 // gives one: the basis they share, when they share one and each is read as
 // a bound or none is, and the grant of the first, whose issuer that
 // sentence names when every one of them is on it.
-func reason(pops []population) (basis ring.Basis, first placed, shared, oneIssuer bool) {
+func reason(pops []population) (basis ring.Basis, first *placed, shared, oneIssuer bool) {
 	basis, first = pops[0].Basis, pops[0].grant
 	shared, oneIssuer = true, true
 	for _, p := range pops {
-		shared = shared && p.Basis == basis && p.Bounded == pops[0].Bounded
+		shared = shared && p.Basis == basis && p.Bounded == pops[0].Bounded && p.DeniedUnread == pops[0].DeniedUnread
 		oneIssuer = oneIssuer && p.grant.issuer == first.issuer
 	}
 	return basis, first, shared, oneIssuer
@@ -666,7 +775,7 @@ func (r row) owners() []named {
 			name := ownerName(o)
 			listed := p.grant.listed(o)
 			if i := slices.IndexFunc(out, func(n named) bool { return n.name == name }); i >= 0 {
-				out[i].sure = out[i].sure || certain(p)
+				out[i].sure = out[i].sure || certain(p) && !o.Unproven
 				// One name written in two partitions is two accounts, and
 				// a vendor publishes at most one of them.
 				if !sameListed(out[i].listed, listed) {
@@ -675,7 +784,7 @@ func (r row) owners() []named {
 				continue
 			}
 			declared, recognised := p.grant.mine.marks(o, p.grant.facts)
-			out = append(out, named{Owner: o, name: name, sure: certain(p), recognised: recognised && !declared, listed: listed})
+			out = append(out, named{Owner: o, name: name, sure: certain(p) && !o.Unproven, recognised: recognised && !declared, listed: listed})
 		}
 	}
 	return out
@@ -728,6 +837,112 @@ func (r row) intermediaries() []aws.Intermediary {
 		}
 	}
 	return out
+}
+
+// workloads are the services on the row that the parser's table of
+// workloads lists where every population of theirs on the row acts for the
+// account's own resources (ring.ServiceAccountWorkload), and those the
+// table of held workloads lists where the trust binds every grant of
+// theirs on the row to the account read by a condition of its own
+// (ring.TrustCondition), its statement's or a Deny's, in the order the row
+// names its services. A workload service read with no account under a
+// condition naming one is not proven to act for the account's own
+// resources, and keeps the words true of every service.
+func (r row) workloads() []aws.Workload {
+	_, services := r.services()
+	var out []aws.Workload
+	for _, name := range services {
+		if w, ok := aws.WorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Basis == ring.ServiceAccountWorkload }) {
+			out = append(out, w)
+		} else if w, ok := aws.HeldWorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Ground == ring.TrustCondition }) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// passedAlone are the services on the row the table of held workloads
+// lists with a record of passing, where every grant of theirs on the row
+// rests on IAM's rule on passing (ring.PassRule) and nothing the policy
+// writes that may reach it sets a condition (underCondition), in the order
+// the row names its services. The words are decided apart from the
+// ground: a service resting on passing beside a condition its trust
+// writes, which does not bind it, keeps the words true of every service,
+// and so does one held by its condition on one grant and resting on
+// passing on another.
+func (r row) passedAlone() []aws.Workload {
+	_, services := r.services()
+	var out []aws.Workload
+	for _, name := range services {
+		if w, ok := aws.HeldWorkloadOf(name); ok && w.Passing != nil && r.every(name, func(p population) bool {
+			return p.Ground == ring.PassRule && !p.grant.conditioned
+		}) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// linked are the services on the row the table of linked workloads lists,
+// or the table of standalone workloads, whose services a population is
+// bound so only in an account AWS answered is in no Organization
+// (aws.ServiceLinkedWorkloadOf), where every population of theirs on the
+// row is bound to the account by the role being the service-linked role
+// AWS made for it (ring.ServiceLinked), in the order the row names its
+// services.
+func (r row) linked() []aws.Workload {
+	_, services := r.services()
+	var out []aws.Workload
+	for _, name := range services {
+		if w, ok := aws.ServiceLinkedWorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Ground == ring.ServiceLinked }) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// organisationWorkloads are the services on the row the table of
+// organisation workloads lists where every population of theirs on the row
+// is placed with the Organization the account read is in, for which it
+// acts through its own role (ring.ServiceOrganisationWorkload), in the
+// order the row names its services.
+func (r row) organisationWorkloads() []aws.Workload {
+	_, services := r.services()
+	var out []aws.Workload
+	for _, name := range services {
+		if w, ok := aws.OrganisationWorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Basis == ring.ServiceOrganisationWorkload }) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// organisationService is the one service whose populations are every
+// population of the row, each placed with the Organization the account
+// read is in, for which the service acts through its own role
+// (organisationWorkloads); ok is false for any other row.
+func (r row) organisationService() (service string, ok bool) {
+	listed := r.organisationWorkloads()
+	if len(listed) != 1 || slices.ContainsFunc(r.populations(), func(p population) bool { return p.Basis != ring.ServiceOrganisationWorkload }) {
+		return "", false
+	}
+	return listed[0].Service, true
+}
+
+// every reports whether the row holds a population of the service named,
+// and is holds of each of them.
+func (r row) every(name string, is func(population) bool) bool {
+	found := false
+	for _, p := range r.populations() {
+		if string(p.grant.issuer) != aws.ServiceIssuerPrefix+name {
+			continue
+		}
+		if !is(p) {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // oneService reports whether the line of cloud services is one named

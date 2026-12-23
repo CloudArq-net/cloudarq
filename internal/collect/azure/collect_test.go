@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1130,14 +1131,27 @@ func TestAContextThatEndsLeavesNoBundle(t *testing.T) {
 }
 
 func TestTheHomeDirectoryIsTakenOutOfGoWordsAlone(t *testing.T) {
-	for _, c := range []struct{ why, home, said, want string }{
+	type replaced struct{ why, home, said, want string }
+	cases := []replaced{
 		{"no home known", "", "open /srv/jane/.azure/x: denied", "open /srv/jane/.azure/x: denied"},
 		{"the file system's root", "/", "open /srv/jane/.azure/x", "open /srv/jane/.azure/x"},
 		{"a relative home", "srv/jane", "open srv/jane/.azure/x", "open srv/jane/.azure/x"},
 		{"the home", "/srv/jane", "open /srv/jane/.azure/x, and /srv/jane", "open ~/.azure/x, and ~"},
 		{"a trailing slash", "/srv/jane/", "open /srv/jane/.azure", "open ~/.azure"},
 		{"a doubled slash", "/srv//jane", "open /srv//jane/.azure, and /srv/jane", "open ~/.azure, and ~"},
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		// The same, in the paths Windows writes.
+		cases = []replaced{
+			{"no home known", "", `open C:\srv\jane\.azure\x: denied`, `open C:\srv\jane\.azure\x: denied`},
+			{"the file system's root", `C:\`, `open C:\srv\jane\.azure\x`, `open C:\srv\jane\.azure\x`},
+			{"a relative home", `srv\jane`, `open srv\jane\.azure\x`, `open srv\jane\.azure\x`},
+			{"the home", `C:\srv\jane`, `open C:\srv\jane\.azure\x, and C:\srv\jane`, `open ~\.azure\x, and ~`},
+			{"a trailing separator", `C:\srv\jane\`, `open C:\srv\jane\.azure`, `open ~\.azure`},
+			{"a doubled separator", `C:\srv\\jane`, `open C:\srv\\jane\.azure, and C:\srv\jane`, `open ~\.azure, and ~`},
+		}
+	}
+	for _, c := range cases {
 		if got := withoutHome(c.said, c.home); got != c.want {
 			t.Errorf("%s: %+q, want %+q", c.why, got, c.want)
 		}

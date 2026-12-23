@@ -84,7 +84,8 @@ func fixOf(t *testing.T, a Answer, text string) *Fix {
 // what to remove, which grants go, the headline the policy then opens on,
 // read again, and the edited policy's digest, which is the digest of the
 // policy a person gets by removing it by hand. The edited policy is never
-// in the answer.
+// in the answer. What it leaves is the account declared, whose root lets
+// in principals no read followed, so not known, and EC2.
 func TestAProvenFixSaysWhatToRemoveAndWhatItLeaves(t *testing.T) {
 	answer := AdmitsFor([]byte(partnerBesideEC2), []byte("aws:444455556666"))
 	a := answerOf(t, answer)
@@ -103,7 +104,7 @@ func TestAProvenFixSaysWhatToRemoveAndWhatItLeaves(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{f.Sentence, `In statement 2 ("Partner"), lines 10-15, remove "arn:aws:iam::111122223333:root" from Principal.AWS.`},
 		{f.ShutsOut.Sentence, "Grant 2 is taken out, and no grant left lets aws:111122223333 in by name."},
-		{f.After.Sentence, "ec2.amazonaws.com can assume this role."},
+		{f.After.Sentence, "Not ruled out: anyone, through aws:444455556666; a cloud service can assume it."},
 	} {
 		if c.got != c.want {
 			t.Errorf("the fix says %q, want %q", c.got, c.want)
@@ -522,7 +523,7 @@ func TestTheChecksRefuseWhatTheyAreGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	declared := ring.ReadDeclarations("")
-	p := &placing{read: r, declared: declared, placed: r.place(declared.Owners)}
+	p := &placing{read: r, declared: declared, placed: r.place(declared, "")}
 	i := 0
 	for k, w := range r.written {
 		if w.Text == "arn:aws:iam::111122223333:root" {
@@ -530,13 +531,13 @@ func TestTheChecksRefuseWhatTheyAreGiven(t *testing.T) {
 		}
 	}
 	targets := p.placed[i].placement.Populations[0].Owners
-	moved := r
+	moved := *r
 	moved.written = append([]aws.Written(nil), r.written...)
 	moved.written[i].Start, moved.written[i].End = 2, 10
 	if f := moved.prove(i, targets, p); f.Check != "span" || f.Sentence != "No fix the engine can prove yet: the principal is not written inside the statement its grant was read from." {
 		t.Errorf("a principal said to be written outside its statement: %+v", *f)
 	}
-	shifted := r
+	shifted := *r
 	shifted.written = append([]aws.Written(nil), r.written...)
 	shifted.written[i].Start++
 	if f := shifted.prove(i, targets, p); f.Check != "span" || !strings.Contains(f.Sentence, "are not one principal written under a statement's Principal") {
@@ -604,7 +605,8 @@ func TestTheChecksRefuseWhatTheyAreGiven(t *testing.T) {
 		{"refused", func(g placed) placed { g.placement.Outcome = ring.Refused; return g }, false},
 		{"one population fewer", func(g placed) placed { g.placement.Populations = nil; return g }, false},
 	} {
-		if got := placedAlike(c.again(original), original); got != c.alike {
+		again := c.again(original)
+		if got := placedAlike(&again, &original); got != c.alike {
 			t.Errorf("%s: placed alike %v, want %v", c.name, got, c.alike)
 		}
 	}
@@ -618,14 +620,14 @@ func TestTheChecksRefuseWhatTheyAreGiven(t *testing.T) {
 // of the replacement's own Deny are what it is allowed beside the
 // original's, and only those.
 func TestTheReplacementsChecksRefuseWhatTheyAreGiven(t *testing.T) {
-	setup := func(policy, principal string) (reading, *placing, int, []ring.Owner) {
+	setup := func(policy, principal string) (*reading, *placing, int, []ring.Owner) {
 		t.Helper()
 		r, err := readPolicy([]byte(policy))
 		if err != nil {
 			t.Fatal(err)
 		}
 		declared := ring.ReadDeclarations("")
-		p := &placing{read: r, declared: declared, placed: r.place(declared.Owners)}
+		p := &placing{read: r, declared: declared, placed: r.place(declared, "")}
 		i := slices.IndexFunc(r.written, func(w aws.Written) bool { return w.Text == principal })
 		if i < 0 {
 			t.Fatalf("no grant is read from %s", principal)
@@ -780,7 +782,7 @@ func TestAnEditThatDoesNotReadIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	declared := ring.ReadDeclarations("")
-	p := &placing{read: r, declared: declared, placed: r.place(declared.Owners)}
+	p := &placing{read: r, declared: declared, placed: r.place(declared, "")}
 	i := slices.IndexFunc(r.written, func(w aws.Written) bool { return w.Text == "arn:aws:iam::111122223333:root" })
 	f := r.check(i, p.placed[i].placement.Populations[0].Owners, p, []byte(`{"Statement":[`), aws.RemovedPrincipal)
 	if f.Check != "parse" || !strings.HasPrefix(f.Sentence, "No fix the engine can prove yet: with the principal removed, the policy is not read: ") {
@@ -808,7 +810,7 @@ func TestARemarkedFixIsWhatTheOwnersNowGive(t *testing.T) {
 	} {
 		kept := AdmitsFor(policy, []byte(c.upload))
 		got := Remark(kept, []byte(c.now), engine, engine)
-		if want := AdmitsFor(policy, []byte(c.now)); !bytes.Equal(got, want) {
+		if want := asPlacedAgain(AdmitsFor(policy, []byte(c.now))); !bytes.Equal(got, want) {
 			at := firstDifference(got, want)
 			t.Errorf("kept with %q, re-marked with %q:\n...%s...\nwant\n...%s...", c.upload, c.now, around(got, at), around(want, at))
 		}
@@ -828,7 +830,7 @@ func TestARemarkedFixIsWhatTheOwnersNowGive(t *testing.T) {
 	} {
 		kept := AdmitsFor([]byte(partnerAlone), []byte(c.upload))
 		got := Remark(kept, []byte(c.now), engine, engine)
-		if want := AdmitsFor([]byte(partnerAlone), []byte(c.now)); !bytes.Equal(got, want) {
+		if want := asPlacedAgain(AdmitsFor([]byte(partnerAlone), []byte(c.now))); !bytes.Equal(got, want) {
 			at := firstDifference(got, want)
 			t.Errorf("the lone partner kept with %q, re-marked with %q:\n...%s...\nwant\n...%s...", c.upload, c.now, around(got, at), around(want, at))
 		}

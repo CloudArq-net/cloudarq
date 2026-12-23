@@ -11,31 +11,41 @@ Four roles at `/`:
 - `break-glass`, trusting `arn:aws:iam::123456789012:root`, the account the scan read.
 
 **Expected.**
-- `break-glass` reads *"Nothing outside your company can assume this role."*: its grant is placed in
-  the ring labelled *"Your AWS accounts"*, whose sentence is *"aws:123456789012, recognised: the
-  account this scan read, can assume this role."* The owner is marked `"recognised": true` and
+- `break-glass` reads *"Not ruled out: anyone, through aws:123456789012."*: its grant is placed with
+  anyone, not known, its basis `callers-not-followed`, and the ring's sentence is *"Anyone could
+  assume this role: it trusts the principals of aws:123456789012, recognised: the account this scan
+  read; who can act as them is not followed."* The owner is marked `"recognised": true` and
   `"declared": false`.
 - `OrganizationAccountAccessRole` still reads *"A named outsider can assume this role."*, its owner
   `aws:111122223333` marked neither. Its `would_move` asks *"Is this account, which manages your AWS
   Organization, yours? A reseller or a managed service provider may run it."* and says *"If
-  aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role."*
+  aws:111122223333 is yours, this role reads: Not ruled out: anyone, through aws:111122223333."*
   It then asks *"Is every account in this AWS Organization yours?"* and says *"If
-  aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this
-  role."*: the bundle holds that `111122223333` is in `o-exampleorgid` (see below), so declaring
+  aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through
+  aws:111122223333."*: the bundle holds that `111122223333` is in `o-exampleorgid` (see below), so declaring
   the Organization moves this role too.
 - `organization-reader` still reads *"A named outsider can assume this role; so can cloud
   services."* Its `would_move` asks *"Is every account in this AWS Organization yours?"* and says
-  *"If aws:o-exampleorgid is yours, this role reads: Any cloud service can assume this role."*: the
-  statement names every principal, so the line of cloud services stays, and only the grant pinned
-  to the Organization would move.
+  *"If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through
+  aws:o-exampleorgid; cloud services can assume it."*: the statement names every principal, so the
+  line of cloud services stays, and only the grant pinned to the Organization would move.
 - `partner-audit` reads *"A named outsider can assume this role."*, and nothing is asked of it.
 - The findings carry `recognised`, the account read, and `suggested`, the two questions, neither
-  declared. Every answer echoes the account recognised, and none echoes it as unmatched.
+  declared. Every answer echoes the account recognised, and none echoes it as unmatched; beside
+  it, under `memberships`, the two accounts the bundle read in `o-exampleorgid`, the account read
+  and `111122223333`, which manages it, so that a re-mark places every role with them as the scan
+  did.
 
 **Why the account read is yours.** The collector read it with your own credentials: it is the
-account those credentials belong to, `sts:GetCallerIdentity`'s answer. A role trusting its own
-account trusts whoever that account's identity policies let in, which is the account's business,
-not an outsider's.
+account those credentials belong to, `sts:GetCallerIdentity`'s answer.
+
+**Why a role trusting it is not known.** A role trusting its own account trusts whoever that
+account's identity policies let in: its users, and its roles, some of which an outsider may be
+able to assume. The engine reads neither the identity policies nor who can act as each principal
+of the account, so it does not settle that nobody outside gets in through it, and says so: anyone
+is not ruled out, through the account, never "Nothing outside your company" over what was not read.
+The same holds of an account or Organization declared as yours. A role
+trusted by name in the read is followed: it passes on its own rings, with the hop named.
 
 **Why the management account and the Organization are asked, never assumed.** Either may be
 someone else's. A reseller or a managed service provider may run the management account, and an
@@ -49,8 +59,8 @@ role says what declaring it would change.
 the bundle writes each once and whole. So it holds two memberships as facts: the account read and
 `111122223333` are both in `o-exampleorgid`. Declaring the Organization says every account in it is
 yours, so with `aws:o-exampleorgid` declared, OrganizationAccountAccessRole's population moves
-inward, from a named outsider, exactly, to yours, exactly, its owner `aws:111122223333` declared
-through the Organization. This is the only population in the bundle that moves. With the
+from a named outsider, exactly, to anyone, not known, since who can act as the principals of an
+account of yours is not read, its owner `aws:111122223333` declared through the Organization. This is the only population in the bundle that moves. With the
 Organization not declared, or another one declared, nothing moves. A bundle that did not read the
 Organization, was refused it, or writes its account, the Organization or a member of it twice holds
 no membership.

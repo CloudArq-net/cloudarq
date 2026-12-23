@@ -70,7 +70,14 @@ func whoSentences(a Answer) []string {
 // vendors in one sentence are each named after their own account. An
 // owner counted rather than named is not, and nothing moves: the ring, the
 // headline and the questions are the ones the account would have unlisted.
+// An account declared or recognised as the reader's is trusted through its
+// root, so who can act as its principals is not read, and it is named in
+// the ring of anyone and in the headline that names the way through, with
+// the vendor there too.
 func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
+	notFollowed := func(owners string) string {
+		return "Anyone could assume this role: it trusts the principals of " + owners + "; who can act as them is not followed."
+	}
 	for _, c := range []struct {
 		name       string
 		doc        []byte
@@ -96,13 +103,13 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 			name:     "two listed, both declared",
 			doc:      trustPolicy(t, trusting("Allow", datadogARN, segmentARN)),
 			owners:   "aws:464622532012\naws:595280932656",
-			headline: "Nothing outside your company can assume this role.",
+			headline: "Not ruled out: anyone.",
 			rings: map[string]string{
-				"yours": "aws:464622532012, declared as yours" + datadogWords + ", and aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				"anyone": notFollowed("aws:464622532012, declared as yours" + datadogWords + ", and aws:595280932656, declared as yours" + segmentWords),
 			},
 			who: []string{
-				"aws:464622532012, declared as yours" + datadogWords + ", can assume this role.",
-				"aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				notFollowed("aws:464622532012, declared as yours" + datadogWords),
+				notFollowed("aws:595280932656, declared as yours" + segmentWords),
 			},
 		},
 		{
@@ -113,50 +120,50 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 			name:     "two declared, the second listed",
 			doc:      trustPolicy(t, trusting("Allow", datadogARN, unlistedARN)),
 			owners:   "aws:464622532012\naws:111122223333",
-			headline: "Nothing outside your company can assume this role.",
+			headline: "Not ruled out: anyone.",
 			rings: map[string]string{
-				"yours": "aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, declared as yours, can assume this role.",
+				"anyone": notFollowed("aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, declared as yours"),
 			},
 			who: []string{
-				"aws:111122223333, declared as yours, can assume this role.",
-				"aws:464622532012, declared as yours" + datadogWords + ", can assume this role.",
+				notFollowed("aws:111122223333, declared as yours"),
+				notFollowed("aws:464622532012, declared as yours" + datadogWords),
 			},
 		},
 		{
 			name:     "two declared, the first listed",
 			doc:      trustPolicy(t, trusting("Allow", datadogARN, laterARN)),
 			owners:   "aws:464622532012\naws:777788889999",
-			headline: "Nothing outside your company can assume this role.",
+			headline: "Not ruled out: anyone.",
 			rings: map[string]string{
-				"yours": "aws:464622532012, declared as yours" + datadogWords + ", and aws:777788889999, declared as yours, can assume this role.",
+				"anyone": notFollowed("aws:464622532012, declared as yours" + datadogWords + ", and aws:777788889999, declared as yours"),
 			},
 			who: []string{
-				"aws:464622532012, declared as yours" + datadogWords + ", can assume this role.",
-				"aws:777788889999, declared as yours, can assume this role.",
+				notFollowed("aws:464622532012, declared as yours" + datadogWords),
+				notFollowed("aws:777788889999, declared as yours"),
 			},
 		},
 		{
 			name:       "listed and recognised",
 			doc:        trustPolicy(t, trusting("Allow", datadogARN)),
 			recognised: "464622532012",
-			headline:   "Nothing outside your company can assume this role.",
+			headline:   "Not ruled out: anyone, through aws:464622532012" + datadogWords + ".",
 			rings: map[string]string{
-				"yours": "aws:464622532012, recognised: the account this scan read" + datadogWords + ", can assume this role.",
+				"anyone": notFollowed("aws:464622532012, recognised: the account this scan read" + datadogWords),
 			},
-			who: []string{"aws:464622532012, recognised: the account this scan read" + datadogWords + ", can assume this role."},
+			who: []string{notFollowed("aws:464622532012, recognised: the account this scan read" + datadogWords)},
 		},
 		{
 			name:       "one recognised and one declared, both listed",
 			doc:        trustPolicy(t, trusting("Allow", datadogARN, segmentARN)),
 			owners:     "aws:595280932656",
 			recognised: "464622532012",
-			headline:   "Nothing outside your company can assume this role.",
+			headline:   "Not ruled out: anyone.",
 			rings: map[string]string{
-				"yours": "aws:464622532012, recognised: the account this scan read" + datadogWords + ", and aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				"anyone": notFollowed("aws:464622532012, recognised: the account this scan read" + datadogWords + ", and aws:595280932656, declared as yours" + segmentWords),
 			},
 			who: []string{
-				"aws:464622532012, recognised: the account this scan read" + datadogWords + ", can assume this role.",
-				"aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				notFollowed("aws:464622532012, recognised: the account this scan read" + datadogWords),
+				notFollowed("aws:595280932656, declared as yours" + segmentWords),
 			},
 		},
 		{
@@ -196,23 +203,23 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 			name:     "a declared listed account that could assume the role",
 			doc:      trustPolicy(t, trusting("allow", datadogARN)),
 			owners:   "aws:464622532012",
-			headline: "Not ruled out: your AWS accounts.",
+			headline: "Not ruled out: anyone, through aws:464622532012" + datadogWords + ".",
 			rings: map[string]string{
-				"yours": "aws:464622532012, declared as yours" + datadogWords + ", could assume this role.",
+				"anyone": notFollowed("aws:464622532012, declared as yours" + datadogWords),
 			},
-			who: []string{"aws:464622532012, declared as yours" + datadogWords + ", could assume this role."},
+			who: []string{notFollowed("aws:464622532012, declared as yours" + datadogWords)},
 		},
 		{
 			name:     "two declared listed accounts, one that can and one that could",
 			doc:      trustPolicy(t, trusting("Allow", datadogARN), trusting("allow", segmentARN)),
 			owners:   "aws:464622532012\naws:595280932656",
-			headline: "Nothing outside your company can assume this role.",
+			headline: "Not ruled out: anyone.",
 			rings: map[string]string{
-				"yours": "aws:464622532012, declared as yours" + datadogWords + ", can assume this role, and aws:595280932656" + segmentWords + ", could.",
+				"anyone": notFollowed("aws:464622532012, declared as yours" + datadogWords + ", and aws:595280932656, declared as yours" + segmentWords),
 			},
 			who: []string{
-				"aws:464622532012, declared as yours" + datadogWords + ", can assume this role.",
-				"aws:595280932656, declared as yours" + segmentWords + ", could assume this role.",
+				notFollowed("aws:464622532012, declared as yours" + datadogWords),
+				notFollowed("aws:595280932656, declared as yours" + segmentWords),
 			},
 		},
 		{
@@ -248,21 +255,21 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 			name:     "one listed outsider, one listed account declared",
 			doc:      trustPolicy(t, trusting("Allow", datadogARN, segmentARN)),
 			owners:   "aws:595280932656",
-			headline: "A named outsider can assume this role.",
+			headline: "A named outsider can assume this role; others are not ruled out.",
 			rings: map[string]string{
 				"outsider": "aws:464622532012" + datadogWords + ", can assume this role and is not declared as yours.",
-				"yours":    "aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				"anyone":   notFollowed("aws:595280932656, declared as yours" + segmentWords),
 			},
 			who: []string{
 				"aws:464622532012" + datadogWords + ", can assume this role and is not declared as yours.",
-				"aws:595280932656, declared as yours" + segmentWords + ", can assume this role.",
+				notFollowed("aws:595280932656, declared as yours" + segmentWords),
 			},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := AnswerFor(c.doc, []byte(c.owners))
 			if c.recognised != "" {
-				a = admitsRecognising(c.doc, []byte(c.owners), Bundle{Account: c.recognised}.recognised())
+				a = admitsRecognising(c.doc, []byte(c.owners), c.recognised, Bundle{Account: c.recognised}.recognised())
 			}
 			if a.Error != "" {
 				t.Fatalf("the policy was not read: %s", a.Error)
@@ -301,10 +308,14 @@ func TestAListedAccountIsNamedInEverySentenceThatNamesIt(t *testing.T) {
 // said of both, and the account no vendor publishes reads as the vendor's.
 // It holds whichever account the policy writes first, in one statement or
 // in two, declared, recognised or neither, and for the role in a bundle.
+// Each account is trusted through its root, so once the reader's, who can
+// act as its principals is not read, and the two are named in the ring of
+// anyone.
 func TestOfTwoOwnersTheListedOneIsNamedFirst(t *testing.T) {
 	const (
-		outsiders = "aws:464622532012" + datadogWords + ", and aws:111122223333 can assume this role and are not declared as yours."
-		declared  = "aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, declared as yours, can assume this role."
+		outsiders   = "aws:464622532012" + datadogWords + ", and aws:111122223333 can assume this role and are not declared as yours."
+		notFollowed = "Anyone could assume this role: it trusts the principals of "
+		declared    = notFollowed + "aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, declared as yours; who can act as them is not followed."
 	)
 	docs := map[string][]byte{
 		"one statement, the listed account first":   trustPolicy(t, trusting("Allow", datadogARN, unlistedARN)),
@@ -319,15 +330,15 @@ func TestOfTwoOwnersTheListedOneIsNamedFirst(t *testing.T) {
 		want       string
 	}{
 		{"", "", "outsider", outsiders},
-		{"aws:111122223333\naws:464622532012", "", "yours", declared},
-		{"aws:464622532012\naws:111122223333", "", "yours", declared},
-		{"aws:464622532012", "111122223333", "yours", "aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, recognised: the account this scan read, can assume this role."},
-		{"aws:111122223333", "464622532012", "yours", "aws:464622532012, recognised: the account this scan read" + datadogWords + ", and aws:111122223333, declared as yours, can assume this role."},
+		{"aws:111122223333\naws:464622532012", "", "anyone", declared},
+		{"aws:464622532012\naws:111122223333", "", "anyone", declared},
+		{"aws:464622532012", "111122223333", "anyone", notFollowed + "aws:464622532012, declared as yours" + datadogWords + ", and aws:111122223333, recognised: the account this scan read; who can act as them is not followed."},
+		{"aws:111122223333", "464622532012", "anyone", notFollowed + "aws:464622532012, recognised: the account this scan read" + datadogWords + ", and aws:111122223333, declared as yours; who can act as them is not followed."},
 	} {
 		for name, doc := range docs {
 			a := AnswerFor(doc, []byte(c.owners))
 			if c.recognised != "" {
-				a = admitsRecognising(doc, []byte(c.owners), Bundle{Account: c.recognised}.recognised())
+				a = admitsRecognising(doc, []byte(c.owners), c.recognised, Bundle{Account: c.recognised}.recognised())
 			}
 			if got := ringSentence(a, c.place); got != c.want {
 				t.Errorf("%s, owners %q, %q recognised: the %s ring says\n  %q\nwant\n  %q", name, c.owners, c.recognised, c.place, got, c.want)
@@ -445,15 +456,17 @@ func TestARemarkedAnswerNamesTheVendor(t *testing.T) {
 	if !bytes.Contains(kept, []byte(`"listed":{"vendor":"Datadog"`)) {
 		t.Fatalf("the kept answer names no vendor:\n%s", kept)
 	}
-	if got := Remark(kept, nil, thisBuild, thisBuild); !bytes.Equal(got, kept) {
-		t.Errorf("re-marked with no owner, the answer moved at byte %d", firstDifference(got, kept))
+	if got, want := Remark(kept, nil, thisBuild, thisBuild), asPlacedAgain(kept); !bytes.Equal(got, want) {
+		t.Errorf("re-marked with no owner, the answer moved at byte %d", firstDifference(got, want))
 	}
 	owners := []byte("aws:464622532012")
-	got, want := Remark(kept, owners, thisBuild, thisBuild), AdmitsFor(doc, owners)
+	got, want := Remark(kept, owners, thisBuild, thisBuild), asPlacedAgain(AdmitsFor(doc, owners))
 	if !bytes.Equal(got, want) {
 		t.Fatalf("re-marked with %s, the answer is not AdmitsFor's: they part at byte %d\n%s", owners, firstDifference(got, want), got)
 	}
-	declared := `"sentence":"aws:464622532012, declared as yours` + datadogWords + `, can assume this role."`
+	// trusted through its root, the account declared is named in the ring
+	// of anyone, who can act as its principals not read
+	declared := `"sentence":"Anyone could assume this role: it trusts the principals of aws:464622532012, declared as yours` + datadogWords + `; who can act as them is not followed."`
 	if !bytes.Contains(got, []byte(declared)) {
 		t.Errorf("re-marked with %s, the answer does not say %s\n%s", owners, declared, got)
 	}

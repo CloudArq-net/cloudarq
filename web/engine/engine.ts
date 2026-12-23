@@ -36,12 +36,17 @@ export interface Engine {
 	 *  yours now, one a line, without its policy. `answer` is one role's
 	 *  answer in any JSON form, so a caller that parsed the findings may pass
 	 *  `JSON.stringify(role.answer)`; `engine` is the engine those findings
-	 *  name. It answers exactly what `findings` answers for that role with
-	 *  those owners, or `{"v":1,"declined":…,"sentence":…,"spans":[…]}`, and
+	 *  name. It answers what `findings` answers for that role with those
+	 *  owners, marked `"placedAgain":true` since no read gave it, or
+	 *  `{"v":1,"declined":…,"sentence":…,"spans":[…]}`, and
 	 *  then the role keeps the answer it has until the next upload: declined
 	 *  is engine when another build wrote the answer, owners when a
 	 *  declaration of owners was refused whole, and answer when what was
-	 *  given does not read as an answer this build writes. */
+	 *  given does not read as an answer this build writes. A scan's answer
+	 *  keeps what the scan placed it by and no grant states: the accounts
+	 *  the scan read in its AWS Organization (`declarations.memberships`)
+	 *  and what the conditions on aws:PrincipalOrgPaths say (a grant's
+	 *  `orgPaths`), so it is re-marked as the scan would place it. */
 	remark(answer: string, owners: string, engine: string): string;
 	/** fixed makes the whole fixed policy where the policy is: the trust
 	 *  policy of the bundle's role whose ARN is `role`, with the principal

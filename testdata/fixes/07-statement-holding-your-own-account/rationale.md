@@ -6,8 +6,10 @@ yours.
 **Expected.** The partner's fix is proven and removes the partner's string from the list, never the
 statement: in statement 1 (`PartnerAndUs`), lines 4-9, remove
 `"arn:aws:iam::111122223333:root"` from `Principal.AWS`. Your account's grant is left, and the policy
-opens on "Nothing outside your company can assume this role." `--explain` gives your own account no
-fix: the answer carries the one it would have were it not declared, so that withdrawing the
+opens on "Not ruled out: anyone, through aws:444455556666.": who can act as your account's principals
+is not read, so anyone is not ruled out through it. Before the edit it opens on the partner, who is
+proven to get in: "A named outsider can assume this role; others are not ruled out." `--explain`
+gives your own account no fix: the answer carries the one it would have were it not declared, so that withdrawing the
 declaration says it again, and nothing tells you to shut your own account out.
 
 **Why.** Removing the statement would take your own account's grant out with the partner's. The edit

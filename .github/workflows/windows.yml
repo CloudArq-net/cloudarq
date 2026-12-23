@@ -1,0 +1,49 @@
+# The command line and the collector on Windows: every test of the module
+# and of the collector's module, and install.ps1, the Windows one line, run
+# by Windows PowerShell as irm | iex runs it. Windows runners cost more than
+# Linux ones, so this runs once a night, at 00:30 UTC, on the default branch
+# as it stands; on the push of a release tag; and by hand. It does not run
+# on a push to main or on a pull request: ci.yml checks every change on
+# Linux, and a change is checked on Windows by the next night's run, or by
+# hand before then. It is not a check main requires.
+name: windows
+on:
+  schedule:
+    - cron: '30 0 * * *'
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # The goldens are compared byte for byte, so the checkout keeps every
+      # line ending as the commit holds it.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - name: every test of the module
+        run: go test ./...
+      - name: every test of the collector's module
+        working-directory: internal/collect
+        run: go test ./...
+      # The install line is checked even when a test above is red: a time
+      # or allocation bound missed on a shared runner says nothing about
+      # install.ps1. A cancelled run still stops here.
+      - name: install.ps1, as irm | iex runs it
+        if: ${{ !cancelled() }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install/install_test.ps1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

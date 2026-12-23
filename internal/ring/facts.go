@@ -1,6 +1,8 @@
 package ring
 
 import (
+	"strings"
+
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -46,6 +48,156 @@ type Facts struct {
 	// same, or for a principal it could not read. The zero value is that it
 	// cannot, and the grant is then anyone's.
 	PrincipalModelled bool
+	// Sources is what the conditions on aws:SourceAccount and
+	// aws:SourceArn of the statement the grant came from say of the account
+	// whose resource a service acts for, as aws.SourceAccounts reads the
+	// statement's bytes. Nil reads none, as for a grant re-placed from an
+	// answer kept.
+	Sources *aws.SourceReading
+	// Account is the account read: the AWS account whose role the trust
+	// policy is, where the caller read it from the account, as a scan's
+	// bundle does, and "" where nobody said.
+	Account string
+	// Bound is whether the trust binds the service a grant names to the
+	// account read by a condition of its own, as the caller reads the
+	// policy: the conditions on aws:SourceAccount and aws:SourceArn of the
+	// statement the grant came from hold every request to a resource of
+	// that account (aws.SourceReading.HoldsTo), or a Deny of the policy
+	// refuses every request of the service that is not for one
+	// (aws.Statement.RefusesBeyond). It decides the ground alone; the place
+	// turns on Sources. The zero value binds nothing, as where nobody said
+	// which account was read.
+	Bound bool
+	// ServiceLinked is whether the role is one AWS made for the one service
+	// its trust admits, as the caller reads it from where the role is: a
+	// scan's bundle lists it on IAM's path for that service, which IAM
+	// keeps for AWS, with a trust admitting that service alone. A trust
+	// policy carries no path, so the zero value says nothing of the role,
+	// as for a policy read alone.
+	ServiceLinked bool
+	// Organisation is the AWS Organization the account read is in, as the
+	// caller read it with the account: a scan's bundle holds the account a
+	// member of it, read whole in the one answer AWS gave (HeldMember).
+	// "" where nobody said, as for a policy read alone, and for an account
+	// read in no Organization or whose Organization was not read.
+	Organisation string
+	// InNoOrganisation is whether AWS answered the scan that read the
+	// account that it is in no AWS Organization, as the caller read it
+	// with the account: a scan's bundle says not-a-member. False where
+	// nobody said, as for a policy read alone, and for an account read in
+	// an Organization, or whose Organization was refused or not read, any
+	// of which may be in one.
+	InNoOrganisation bool
+	// Spared is, for a grant of AWS principals, each Deny of the policy that
+	// refuses every AWS principal but those it spares by alternatives on
+	// the tenancy claims alone (aws.Statement.SparesAWSPrincipals), as the
+	// caller reads the policy's Denies: a caller of the grant gets in only
+	// where it meets an alternative of every one. Nil reads no such Deny.
+	Spared []Spared
+	// DeniedUnread is whether, for a grant of AWS principals, the policy
+	// holds a Deny that may refuse every caller but one account's, and
+	// which it leaves was not read; one Spared holds is none. It is one the
+	// parser does not apply, not having read it whole, on "*" under a
+	// condition it does not evaluate, or on a principal it could not read,
+	// as NotPrincipal; or one read exactly by patterns that may match every
+	// account but a few (aws.LeavesEveryOtherAccount). So an alternative
+	// nothing else pins is not known to be anyone on AWS, as one under a
+	// condition of its own that was not read is not (decide).
+	DeniedUnread bool
+}
+
+// Spared is one Deny of a policy that spares AWS principals by
+// alternatives on the tenancy claims alone (Facts.Spared): the number of
+// its grant, which the classifier reads nothing of and gives back on the
+// populations it holds (Population.SparedBy), and the alternatives, a
+// caller it spares meeting one of them.
+type Spared struct {
+	Number       int
+	Alternatives []aws.Spare
+}
+
+// ActsForTheAccountAlone reports whether issuer is a service that acts
+// for the account's own resources alone, whatever the trust's conditions
+// say: one a row records the role as passed to (aws.Passed), Lambda, EC2
+// and ECS tasks, since IAM lets only the role's own account pass it; or
+// one the table of linked workloads lists, where the role is the
+// service-linked role AWS made for it (linked). Its requests carry this
+// account in aws:SourceAccount, so the conditions on that key and
+// aws:SourceArn are read against the account read (ShutOut, PinsUnread):
+// by the classifier, and by whoever tells it them, through this one
+// predicate.
+func (f Facts) ActsForTheAccountAlone(issuer trust.IssuerRef) bool {
+	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	return ok && (aws.Passed(name) || f.linked(name))
+}
+
+// linked reports whether the role is the service-linked role AWS made for
+// service, one the table of linked workloads lists (ServiceLinked): its
+// own pages say what it uses that role for, and AWS Organizations' table
+// of the services that work with it has no row for it; or one the table
+// of standalone workloads lists, in an account AWS answered is in no
+// Organization (InNoOrganisation), where every way its pages give it to
+// act across accounts is closed. Every other service-linked role, and a
+// role the account made that trusts one of those services at any other
+// path, is a service like any other.
+func (f Facts) linked(service string) bool {
+	_, ok := aws.LinkedWorkloadOf(service)
+	if _, alone := aws.StandaloneWorkloadOf(service); alone && f.InNoOrganisation && f.Organisation == "" {
+		ok = true
+	}
+	return ok && f.ServiceLinked
+}
+
+// ActsForTheOrganisation reports whether issuer is a service that acts
+// through its own role for the AWS Organization the account read is in
+// (Organisation): one the table of organisation workloads lists, where the
+// role is the service-linked role AWS made for it (ServiceLinked), in an
+// account read in an Organization. Whoever makes it act through the role
+// is in that Organization: the account itself, the Organization's
+// management account, or a member account registered as the service's
+// delegated administrator. The classifier places such a service's callers
+// with that Organization, and whoever tells them reads it through this one
+// predicate. The same role in an account read in no Organization, or
+// where nobody said which, is a service like any other.
+func (f Facts) ActsForTheOrganisation(issuer trust.IssuerRef) bool {
+	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	if !ok || !f.ServiceLinked || f.Organisation == "" {
+		return false
+	}
+	_, listed := aws.OrganisationWorkloadOf(name)
+	return listed
+}
+
+// HeldByStatement reports whether the conditions on aws:SourceAccount and
+// aws:SourceArn of the statement a grant came from hold every request to
+// the account read (aws.SourceReading.HoldsTo): false where nobody said
+// which account was read, or no condition was read. A service the table of
+// held workloads lists acts for the account's own resources by its
+// statement where it does; one given its role by passing it acts for them
+// by IAM's rule on passing wherever its statement does not shut it out
+// (ShutOut) or pin an account nobody said was the one read (PinsUnread),
+// so this alone says whether the statement is what holds it.
+func (f Facts) HeldByStatement() bool {
+	return f.Sources != nil && f.Sources.HoldsTo(f.Account)
+}
+
+// ShutOut reports whether the conditions on aws:SourceAccount and
+// aws:SourceArn of the statement a grant came from admit no request from a
+// resource of the account read (aws.SourceReading.ShutsOut), where it was
+// said: their pins name only other accounts, or they need aws:SourceAccount
+// present and refuse the account read in it. A service given its role by
+// passing it, or acting through its service-linked role, then makes no
+// request they admit, since it acts for the account's own resources alone.
+func (f Facts) ShutOut() bool {
+	return f.Sources != nil && f.Sources.ShutsOut(f.Account)
+}
+
+// PinsUnread reports whether a condition on aws:SourceAccount or
+// aws:SourceArn of the statement a grant came from pins accounts where
+// nobody said which account was read: whether the role's own account is
+// among them, or the conditions shut it out, is not known.
+func (f Facts) PinsUnread() bool {
+	return f.Sources != nil && len(f.Sources.Pins) > 0 && f.Account == ""
 }
 
 // IssuerKind is how an issuer names a tenant. The zero value is

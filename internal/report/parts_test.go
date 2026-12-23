@@ -180,7 +180,7 @@ func TestRemarkSaysTheFindingsPartsAgain(t *testing.T) {
 		t.Fatalf("the answer was declined: %s", again)
 	}
 	partsHeld(t, "marked again", again)
-	if want := AdmitsFor([]byte(partsPolicy), []byte(partsDeclared)); !bytes.Equal(again, want) {
+	if want := asPlacedAgain(AdmitsFor([]byte(partsPolicy), []byte(partsDeclared))); !bytes.Equal(again, want) {
 		at := firstDifference(again, want)
 		t.Errorf("marked again, the answer is not the policy's read with the same owner:\nRemark    ...%s...\nAdmitsFor ...%s...", around(again, at), around(want, at))
 	}

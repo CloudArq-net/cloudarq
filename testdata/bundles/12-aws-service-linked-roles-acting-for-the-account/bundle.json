@@ -1,0 +1,95 @@
+{
+ "format": "cloudarq.collect/v1",
+ "provider": "aws",
+ "account": "123456789012",
+ "partition": "aws",
+ "alias": null,
+ "collected_at": "2026-12-19T00:00:00Z",
+ "collector": "cloudarq-collect 0.2.0",
+ "pages": [
+  {
+   "Roles": [
+    {
+     "Path": "/aws-service-role/autoscaling.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForAutoScaling",
+     "RoleId": "AROAEXAMPLEAUTOSCALING",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"autoscaling.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/ecs.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForECS",
+     "RoleId": "AROAEXAMPLEECS",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/elasticache.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForElastiCache",
+     "RoleId": "AROAEXAMPLEELASTICACHE",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"elasticache.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/elasticfilesystem.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForAmazonElasticFileSystem",
+     "RoleId": "AROAEXAMPLEAMAZONELASTICFILESYSTEM",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticfilesystem.amazonaws.com/AWSServiceRoleForAmazonElasticFileSystem",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"elasticfilesystem.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    }
+   ],
+   "IsTruncated": true
+  },
+  {
+   "Roles": [
+    {
+     "Path": "/aws-service-role/elasticloadbalancing.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForElasticLoadBalancing",
+     "RoleId": "AROAEXAMPLEELASTICLOADBALANCING",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"elasticloadbalancing.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/kafka.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForKafka",
+     "RoleId": "AROAEXAMPLEKAFKA",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/kafka.amazonaws.com/AWSServiceRoleForKafka",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"kafka.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/ops.apigateway.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForAPIGateway",
+     "RoleId": "AROAEXAMPLEAPIGATEWAY",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/ops.apigateway.amazonaws.com/AWSServiceRoleForAPIGateway",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ops.apigateway.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/rds.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForRDS",
+     "RoleId": "AROAEXAMPLERDS",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"rds.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    }
+   ],
+   "IsTruncated": false
+  }
+ ],
+ "refused": [],
+ "limits": []
+}

@@ -1,0 +1,240 @@
+"function-refusing-its-account"  "arn:aws:iam::123456789012:role/service-role/function-refusing-its-account"
+
+read as an aws trust policy · version 2012-10-17 · 236 bytes · 1 line · 1 statement
+sha256 762dadf6c8de2b4976286c9698d2185204923ad3f944096b1f087701401483d8
+
+Nothing outside your company can assume this role.
+
+  Anyone                exact    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact    No grant is placed at a whole platform.
+  A named outsider      exact    No grant is placed with a named outsider.
+  Your pipelines        exact    No grant is confined to owners declared as yours.
+  Your people           exact    No grant trusts a SAML provider declared as yours.
+
+Grant 1 admits nobody, so it is in no ring.
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:lambda.amazonaws.com · nobody
+This statement admits nobody through lambda.amazonaws.com: its conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account, 123456789012, can pass the role to the service, so a request comes from a resource of this account alone.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  Null on aws:sourceaccount is "false": the claim must be present, which this parser cannot express, so the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  StringNotEquals on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  3  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  4  lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  5  same as note 3
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+  6  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · Null · statement[0].Condition
+  7  same as note 2
+     anomaly · unmodelled-construct · aws:sourceaccount · StringNotEquals · statement[0].Condition
+
+statement[0] · offset 37 · 197 bytes · line 1 · issuer at line 1 Principal · sha256 6835961943fe4fabccc74b7a0018d0b62e3f98b8c6df3bc0bf9210e41260633f
+
+"task-refusing-its-account-where-sent"  "arn:aws:iam::123456789012:role/service-role/task-refusing-its-account-where-sent"
+
+read as an aws trust policy · version 2012-10-17 · 249 bytes · 1 line · 1 statement
+sha256 41d16197f2ee7a3ecf3b34a5191e030570555e328cc086e3a617abdc808c88e5
+
+Nothing outside your company can assume this role.
+
+  Anyone                exact    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact    No grant is placed at a whole platform.
+  A named outsider      exact    No grant is placed with a named outsider.
+  Your pipelines        exact    No grant is confined to owners declared as yours.
+  Your people           exact    No grant trusts a SAML provider declared as yours.
+
+Grant 1 admits nobody, so it is in no ring.
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:ecs-tasks.amazonaws.com · nobody
+This statement admits nobody through ecs-tasks.amazonaws.com: its conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account, 123456789012, can pass the role to the service, so a request comes from a resource of this account alone.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  StringNotEqualsIfExists on aws:sourceaccount passes when the claim is absent, so it does not restrict what it looks like it restricts; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  3  ecs-tasks.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  4  same as note 2
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+  5  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · StringNotEqualsIfExists · statement[0].Condition
+
+statement[0] · offset 37 · 210 bytes · line 1 · issuer at line 1 Principal · sha256 f0173d7b975777b96af5a8c8db32d22e655875d0c5f678ddbb4f2c39a9bbb760
+
+"instance-refusing-its-account-among-others"  "arn:aws:iam::123456789012:role/service-role/instance-refusing-its-account-among-others"
+
+read as an aws trust policy · version 2012-10-17 · 248 bytes · 1 line · 1 statement
+sha256 4598a8cfbb8875feb18f8987eb50562c37126f21bb873cfc731065e8e747e2dd
+
+Nothing outside your company can assume this role.
+
+  Anyone                exact    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact    No grant is placed at a whole platform.
+  A named outsider      exact    No grant is placed with a named outsider.
+  Your pipelines        exact    No grant is confined to owners declared as yours.
+  Your people           exact    No grant trusts a SAML provider declared as yours.
+
+Grant 1 admits nobody, so it is in no ring.
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:ec2.amazonaws.com · nobody
+This statement admits nobody through ec2.amazonaws.com: its conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account, 123456789012, can pass the role to the service, so a request comes from a resource of this account alone.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  Null on aws:sourceaccount is "false": the claim must be present, which this parser cannot express, so the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  StringNotLike on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  3  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and only this account can pass the role to the service, so no request satisfies the statement
+     caveat · aws:sourceaccount · statement[0].Condition
+  4  ec2.amazonaws.com can assume a role for instances in this account; which ones, and who can make them act, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  5  same as note 3
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+  6  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · Null · statement[0].Condition
+  7  same as note 2
+     anomaly · unmodelled-construct · aws:sourceaccount · StringNotLike · statement[0].Condition
+
+statement[0] · offset 37 · 209 bytes · line 1 · issuer at line 1 Principal · sha256 83f4e224f4793ccdb5c6beb30203f4931409f0055cedd85927d85b4e975e7ba6
+
+"function-refusing-its-account-if-sent"  "arn:aws:iam::123456789012:role/service-role/function-refusing-its-account-if-sent"
+
+read as an aws trust policy · version 2012-10-17 · 199 bytes · 1 line · 1 statement
+sha256 ba2b285c1a950032e5f02e3750023b5e47e832baf9de6360481c2805f118ccd7
+
+lambda.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  lambda.amazonaws.com can assume this role for functions in this account, among other uses; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:lambda.amazonaws.com · service · unknown
+Who this statement admits is not known: StringNotEquals on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained; the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  StringNotEquals on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  3  lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  4  same as note 2
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+  5  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · StringNotEquals · statement[0].Condition
+
+statement[0] · offset 37 · 160 bytes · line 1 · issuer at line 1 Principal · sha256 6afcf5eefe8e1c0bea8f82522368fb19264bde3e2d170803d79298c6b7df1c9e
+
+"function-refusing-another-account"  "arn:aws:iam::123456789012:role/service-role/function-refusing-another-account"
+
+read as an aws trust policy · version 2012-10-17 · 236 bytes · 1 line · 1 statement
+sha256 a0f2369653b4f9176cd742ea4548d993e033222600f61eae50d1a5e8b5bc2e39
+
+lambda.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  lambda.amazonaws.com can assume this role for functions in this account, among other uses; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:lambda.amazonaws.com · service · unknown
+Who this statement admits is not known: Null on aws:sourceaccount is "false": the claim must be present, which this parser cannot express, so the claim is not constrained; StringNotEquals on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained; the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  Null on aws:sourceaccount is "false": the claim must be present, which this parser cannot express, so the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  StringNotEquals on aws:sourceaccount admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  3  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  4  lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  5  same as note 3
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+  6  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · Null · statement[0].Condition
+  7  same as note 2
+     anomaly · unmodelled-construct · aws:sourceaccount · StringNotEquals · statement[0].Condition
+
+statement[0] · offset 37 · 197 bytes · line 1 · issuer at line 1 Principal · sha256 bb4296221dc9d92fb47a166f02b3388109f4f114b3d0b012764d44a1450fd919
+
+"task-refusing-its-account-arns"  "arn:aws:iam::123456789012:role/service-role/task-refusing-its-account-arns"
+
+read as an aws trust policy · version 2012-10-17 · 238 bytes · 1 line · 1 statement
+sha256 5426cd395eb9e4fb1d1a493e0cd65003c66bc259426576eae89972056d64aee5
+
+ecs-tasks.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  ecs-tasks.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:ecs-tasks.amazonaws.com · service · unknown
+Who this statement admits is not known: Null on aws:sourcearn is "false": the claim must be present, which this parser cannot express, so the claim is not constrained; operator ArnNotLike on aws:sourcearn is not modelled by this parser, so the claim is not constrained; the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  Null on aws:sourcearn is "false": the claim must be present, which this parser cannot express, so the claim is not constrained
+     caveat · aws:sourcearn · statement[0].Condition
+  2  operator ArnNotLike on aws:sourcearn is not modelled by this parser, so the claim is not constrained
+     caveat · aws:sourcearn · statement[0].Condition
+  3  the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+     caveat · aws:sourcearn · statement[0].Condition
+  4  ecs-tasks.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  5  same as note 3
+     anomaly · unmodelled-construct · aws:sourcearn · aws:SourceArn · statement[0].Condition
+  6  same as note 1
+     anomaly · unmodelled-construct · aws:sourcearn · Null · statement[0].Condition
+  7  same as note 2
+     anomaly · unmodelled-construct · aws:sourcearn · ArnNotLike · statement[0].Condition
+
+statement[0] · offset 37 · 199 bytes · line 1 · issuer at line 1 Principal · sha256 9c36f442e11855cb0934cfebcaf8e01a251447ef02c70875618430cf9f76cf8b

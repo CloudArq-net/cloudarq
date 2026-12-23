@@ -255,18 +255,43 @@ func anyone(src string) principal {
 // every AWS service through sts:AssumeRole and every provider's tokens
 // through the federated actions, because which of them a bare "*"
 // admits is not stated anywhere read. The second face exists only when
-// the statement may grant some assume action: its actions cannot be read,
+// the statement may grant some assume action: its actions are not known,
 // one of them is an assume action, or one holding a letter outside ASCII
 // may be; a face admitting nobody through an action the statement never
 // names would say nothing, and its sentence names the actions it may.
 // Every other principal is one face.
-func (p principal) faces(actions ActionSet, src string) []principal {
+//
+// A Deny on "*" itself that writes no condition, and whose actions are
+// sts:AssumeRole alone of the assume actions (AWSServices), is the
+// exception: its second face refuses every AWS service, read exactly. "*"
+// is every principal, "You can use a wildcard (*) to specify all
+// principals"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html),
+// and a Deny written so reaches service principals unless a condition
+// spares them, as AWS's own example of aws:PrincipalIsAWSService spares
+// them (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
+// So that face, a Deny that names no issuer and is read exactly, refuses
+// every AWS service and nothing else. {"AWS": "*"} is read as the same
+// principal everywhere else, but no page read says it reaches a service
+// principal; it, and a Deny on "*" through a web identity's or SAML's
+// action, keep the second face unevaluated.
+//
+// A SAML provider's sign-ins are not modelled, so its grant admits
+// everything, declared; but a Deny of one provider that writes no condition
+// refuses every sign-in through it, whoever it signs in, which needs
+// nothing modelled, and is read so, with every other finding on the
+// principal kept (namesOneSAMLProvider).
+func (p principal) faces(s Statement, src string) []principal {
+	if p.kind == principalSAML && s.Effect == trust.Deny && len(s.Conditions.constraints) == 0 && namesOneSAMLProvider(p.text) {
+		p.findings = p.findings.without(samlNotModelled(p.text, src))
+		return []principal{p}
+	}
 	if p.kind != principalAnyone {
 		return []principal{p}
 	}
 	var granted []string
 	for _, action := range []string{assumeRole, assumeWithWebIdentity, assumeWithSAML} {
-		if actions.mayGrant(action) {
+		if s.Actions.mayGrant(action) {
 			granted = append(granted, action)
 		}
 	}
@@ -281,8 +306,18 @@ func (p principal) faces(actions ActionSet, src string) []principal {
 		whose = "identity providers' tokens"
 	}
 	other := principal{kind: principalAnyIssuer, member: p.member, start: p.start, end: p.end, text: p.text, findings: p.findings.clone()}
-	other.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: "Principal", Message: "the statement applies to every principal, and which " + whose + " it covers through " + spellActions(granted) + " is not known", Source: src})
+	if !s.deniesEveryService(p) {
+		other.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: "Principal", Message: "the statement applies to every principal, and which " + whose + " it covers through " + spellActions(granted) + " is not known", Source: src})
+	}
 	return []principal{p, other}
+}
+
+// deniesEveryService reports whether the second face of p refuses every
+// AWS service (faces): the statement is a Deny that writes no condition,
+// p is "*" itself, and its actions are sts:AssumeRole alone of the assume
+// actions.
+func (s Statement) deniesEveryService(p principal) bool {
+	return s.Effect == trust.Deny && p.kind == principalAnyone && p.member == "" && len(s.Conditions.constraints) == 0 && s.IssuerlessPopulation() == AWSServices
 }
 
 // Population is who can present a credential that a grant naming no
@@ -335,14 +370,10 @@ const (
 // sts:AssumeRoleWithWebIdentity is every issuer, since any provider's token
 // may be presented through it.
 //
-// The actions are the Action member's and nothing else's. AWS's grammar
-// spells the member literally, <action_block> = ("Action" | "NotAction"),
-// and "Elements that must be literal strings are enclosed in double
-// quotation marks (")."
-// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html),
-// so a member this parser does not read grants no action, and a condition
-// only narrows who the actions let in: neither moves the answer, though
-// either leaves the grants unevaluated.
+// A condition only narrows who the actions let in, so it never moves the
+// answer, though one this parser could not read leaves the grants
+// unevaluated. A member this parser does not model may name an action
+// (ActionSet), and makes the answer every issuer.
 //
 // Only actions written out in full are read. Actions this parser could not
 // read, and a pattern with a wildcard whatever it covers, make the answer
@@ -563,7 +594,7 @@ func federatedPrincipal(text, src string) principal {
 			return unreadable(Malformed, "is not an IAM provider ARN")
 		case IsSAMLIssuer(trust.IssuerRef(text)):
 			// SAML assertions are not tokens this parser models.
-			return unmodelled(principalSAML, text, trust.IssuerRef(text), trust.Anomaly{Kind: trust.Unmodelled, Construct: "SAML", Message: "SAML federation through " + strconv.QuoteToASCII(text) + " is not modelled by this parser, so which identities it admits is not known", Source: src})
+			return unmodelled(principalSAML, text, trust.IssuerRef(text), samlNotModelled(text, src))
 		case !strings.HasPrefix(fields[5], "oidc-provider/"):
 			return unreadable(trust.Unmodelled, "is neither an OIDC nor a SAML provider")
 		}
@@ -577,6 +608,35 @@ func federatedPrincipal(text, src string) principal {
 		return unreadable(Malformed, notAProvider)
 	}
 	return oidcPrincipal(text, identifier, issuer)
+}
+
+// samlNotModelled is the finding that the sign-ins through the SAML
+// provider text names are not modelled, src being where it is written.
+func samlNotModelled(text, src string) trust.Anomaly {
+	return trust.Anomaly{Kind: trust.Unmodelled, Construct: "SAML", Message: "SAML federation through " + strconv.QuoteToASCII(text) + " is not modelled by this parser, so which identities it admits is not known", Source: src}
+}
+
+// namesOneSAMLProvider reports whether text is the ARN of one SAML
+// provider of an account, as IAM writes it,
+// "arn:aws:iam::AWS-account-ID:saml-provider/provider-name" on AWS's
+// principal page
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html):
+// a partition, no region, a 12-digit account id, and a provider's name,
+// which CreateSAMLProvider takes as "Pattern: [\w._-]+", of 1 to 128
+// characters
+// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateSAMLProvider.html).
+// A name holding a wildcard, an empty name or a region names no one
+// provider, and a Deny on it is not said to refuse the sign-ins through
+// any.
+func namesOneSAMLProvider(text string) bool {
+	fields, ok := arnFields(text)
+	if !ok || fields[1] == "" || fields[2] != "iam" || fields[3] != "" || !isAccountID(fields[4]) {
+		return false
+	}
+	name, ok := strings.CutPrefix(fields[5], "saml-provider/")
+	return ok && len(name) >= 1 && len(name) <= 128 && !strings.ContainsFunc(name, func(c rune) bool {
+		return !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '.' || c == '-')
+	})
 }
 
 // IsSAMLIssuer reports whether issuer is a SAML provider's. IAM gives a SAML
@@ -698,12 +758,21 @@ func servicePrincipal(text, src string) principal {
 // can assume a role, and that who they are is not read; one whose row
 // records other uses names that use as one among others, and keeps that
 // who can make it act is not read. Any other says what is not read, in
-// words true of every service. None says a service is AWS's own: nobody
+// words true of every service. A service the table of workloads lists
+// says it acts for the account's own resources, which ones and who can
+// make them act not read, and names that use as one among others where its
+// row records other uses. None says a service is AWS's own: nobody
 // surveyed the services the table does not list. The note is carried by
 // every grant the principal projects, a Deny's and one granting no assume
 // action among them, so it speaks of a role the service can assume, never
 // of this one.
 func serviceNote(text string) string {
+	if w, ok := WorkloadOf(text); ok {
+		if w.HasOtherUses() {
+			return text + " can assume a role for " + w.ActsFor + ", among other uses; who can make it act, or receives its session, is not read"
+		}
+		return text + " can assume a role for " + w.ActsFor + "; which ones, and who can make them act, is not read"
+	}
 	i, ok := IntermediaryOf(text)
 	switch {
 	case !ok:
@@ -763,6 +832,11 @@ const (
 	arnClaim     trust.ClaimKey = "aws:principalarn"
 	accountClaim trust.ClaimKey = "aws:principalaccount"
 )
+
+// PrincipalARNClaim is aws:PrincipalArn as this parser files it: an exact
+// value of it in a grant's term is the ARN of the one role or user the
+// principal names, kept as written (awsPrincipal).
+const PrincipalARNClaim = arnClaim
 
 // identity is the constraint the principal itself places on the claims of
 // the pseudo-issuer, as the Term the conditions are met into. For an OIDC

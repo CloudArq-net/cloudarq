@@ -25,7 +25,10 @@ import (
 type Explanation struct {
 	V     int    `json:"v"`
 	Error string `json:"error,omitempty"`
-	Token Token  `json:"token"`
+	// Unwrapped is Answer's: what was taken off the bytes given to reach
+	// the trust policy the token is explained against.
+	Unwrapped string `json:"unwrapped,omitempty"`
+	Token     Token  `json:"token"`
 	// Result is the policy's answer as a value, which the heading words: a
 	// page reads it rather than the heading's words, and never decides it
 	// itself. It is absent when the policy or the token was not read.
@@ -43,8 +46,10 @@ type Explanation struct {
 	// ring's state, and a ring printed as exact is printed with the bounds
 	// that were not read, in the same view.
 	Bounds *Bounds `json:"bounds,omitempty"`
-	// beyondABound is Answer's, for the same reason and on the same terms.
+	// beyondABound and shapeNamed are Answer's, for the same reasons and
+	// on the same terms.
 	beyondABound bool
+	shapeNamed   bool
 }
 
 // Token is the pasted token as the engine read it.
@@ -89,6 +94,9 @@ type Outcome struct {
 	// than the token describes, as ofAnotherKind says: the grant neither
 	// admits nor refuses it, and no claim is what keeps it out.
 	otherKind bool
+	// describes is the kind of principal the token describes, as the
+	// engine reads it.
+	describes caller
 }
 
 // Excluded is the engine's explanation of a rejection: the claim whose
@@ -173,9 +181,14 @@ func explainWith(dst, policy, tokenText, owners []byte) []byte {
 
 func explain(policy, tokenText, owners []byte) Explanation {
 	e := Explanation{V: Version, Heading: []Span{}, Spans: []Span{}, Grants: []Outcome{}}
-	r, err := readPolicy(policy)
+	g := givenAs(policy)
+	if g.refused != "" {
+		e.Error, e.shapeNamed = g.refused, g.named
+		return e
+	}
+	r, err := readPolicy(g.policy)
 	if err != nil {
-		e.Error, e.beyondABound = err.Error(), beyondABound(err)
+		e.Error, e.beyondABound, e.shapeNamed = g.notRead(err), beyondABound(err), g.unread != ""
 		return e
 	}
 	declared := ring.ReadDeclarations(string(owners))
@@ -183,6 +196,7 @@ func explain(policy, tokenText, owners []byte) Explanation {
 		e.Error, e.beyondABound = overrunWords(*declared.Overrun), true
 		return e
 	}
+	e.Unwrapped = g.unwrapped
 	tok, err := readToken(tokenText)
 	if err != nil {
 		e.Token.Error = err.Error()
@@ -196,16 +210,16 @@ func explain(policy, tokenText, owners []byte) Explanation {
 		e.Result, e.Heading = notKnownResult, stripped(noStatementForTokenWords())
 		return e
 	}
-	placed := r.place(declared.Owners)
+	placed := r.place(declared, "")
 	e.Declarations, e.Bounds = declarationsOf(declared, placed), boundsOf(placed, "")
 	var grants []Grant
 	for i := range r.grants {
-		grant, err := r.grant(i, placed[i].placement)
+		grant, err := r.grant(i, &placed[i])
 		if err != nil {
 			return Explanation{V: Version, Error: "grant " + strconv.Itoa(i+1) + ": " + err.Error(), Grants: []Outcome{}}
 		}
 		grants = append(grants, grant)
-		o := r.outcome(grant, tok)
+		o := r.outcome(&grant, tok)
 		o.Placement, o.PlacementState, _ = placementOf(placed[i].placement)
 		e.Grants = append(e.Grants, o)
 	}
@@ -293,7 +307,7 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 		if i > 0 {
 			sentence = append(sentence, Span{Text: "; "})
 		}
-		sentence = append(sentence, rollCall(grants[i], outcomes[i])...)
+		sentence = append(sentence, rollCall(&grants[i], outcomes[i])...)
 	}
 	sentence[0].Text = capitalised(sentence[0].Text)
 	if result == refusedResult {
@@ -303,7 +317,7 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 }
 
 // rollCall is what one grant did with the token, as a clause.
-func rollCall(g Grant, o Outcome) []Span {
+func rollCall(g *Grant, o Outcome) []Span {
 	n := "grant " + strconv.Itoa(o.Number)
 	switch trust.Effect(o.Effect) {
 	case trust.Deny:
@@ -358,7 +372,7 @@ func effectsUnread(numbers []int) string {
 // claims the grant does not name, in the token's order. Each condition key
 // is read from the claim AWS reads it from, and a claim so read is named by
 // the grant.
-func (r *reading) outcome(g Grant, tok token) Outcome {
+func (r *reading) outcome(g *Grant, tok token) Outcome {
 	grant := r.grants[g.Number-1]
 	o := Outcome{
 		Number: g.Number, Statement: g.Statement, Sid: g.Sid, Issuer: g.Issuer, Effect: g.Effect, Exact: g.Exact,
@@ -374,7 +388,7 @@ func (r *reading) outcome(g Grant, tok token) Outcome {
 		}
 	}
 	statement := r.doc.Statements[g.Statement]
-	noToken := takesNoToken(grant, statement)
+	noToken := g.byService || takesNoToken(grant, statement)
 	issuerRuledOut := false
 	// Each reading AWS may take of what kind of principal the token
 	// describes decides the grant before its claims: a grant of another kind
@@ -386,7 +400,7 @@ func (r *reading) outcome(g Grant, tok token) Outcome {
 	var by *kindRead
 	first, kinds := "", tok.kindReads()
 	for i := range kinds {
-		row, other := issuerRow(g, kinds[i], noToken), ofAnotherKind(grant, statement, kinds[i].kind)
+		row, other := issuerRow(g, kinds[i], noToken), ofAnotherKind(g, grant, statement, kinds[i].kind)
 		decides := ""
 		if !other {
 			if decides = row.Result; decides != fails && decides != notEvaluated {
@@ -395,7 +409,7 @@ func (r *reading) outcome(g Grant, tok token) Outcome {
 		}
 		switch {
 		case i == 0:
-			issuer, first, o.otherKind = row, decides, other
+			issuer, first, o.otherKind, o.describes = row, decides, other, kinds[i].kind
 		case by == nil && first != notEvaluated && decides != first:
 			by = &kinds[i]
 		}
@@ -424,7 +438,7 @@ func (r *reading) outcome(g Grant, tok token) Outcome {
 		case issuer.Result == fails:
 			o.Admitted, issuerRuledOut = false, true
 			if o.Excludes == nil || noToken {
-				o.Excludes = &Excluded{Claim: "iss", Constraint: g.Issuer}
+				o.Excludes = &Excluded{Claim: "iss", Constraint: issuer.Rendered}
 			}
 		case issuer.Result == notEvaluated && grant.Effect == trust.Deny:
 			// A Deny is applied only where it refuses under every reading,
@@ -553,14 +567,19 @@ func takesNoToken(g trust.Grant, s aws.Statement) bool {
 }
 
 // ofAnotherKind reports that the grant trusts another kind of principal
-// than the one the token describes: a token an identity provider issued,
-// through a grant whose principal takes no token; or an AWS principal,
-// through a grant of an identity provider, a service or a SAML provider,
-// none of which is one. A grant that names no issuer, a face of "*", may
-// admit either, and so may a principal the parser did not model, as
-// takesNoToken says; a token that describes neither is read on its claims
-// alone, as before.
-func ofAnotherKind(g trust.Grant, s aws.Statement, c caller) bool {
+// than the one the token describes: whatever the token describes, through a
+// grant an AWS service assumes the role through, as byService says, since a
+// service holds no token and is no AWS principal; a token an identity
+// provider issued, through a grant whose principal takes no token; or an
+// AWS principal, through a grant of an identity provider, a service or a
+// SAML provider, none of which is one. Any other grant that names no
+// issuer, a face of "*", may admit either, and so may a principal the
+// parser did not model, as takesNoToken says; a token that describes
+// neither is read on its claims alone.
+func ofAnotherKind(out *Grant, g trust.Grant, s aws.Statement, c caller) bool {
+	if out.byService {
+		return true
+	}
 	switch c {
 	case issuedToken:
 		return takesNoToken(g, s)
@@ -586,8 +605,10 @@ func assumesWithoutAToken(g trust.Grant, s aws.Statement) bool {
 // presents. A grant whose issuer is not a URL names none a token could
 // carry, and the row says so. A token that names no issuer is read on its
 // claims alone, as an AWS principal's are, which is how the admits view
-// witnesses such a grant: its row has no result, and is not shown.
-func issuerRow(g Grant, r kindRead, noToken bool) ClaimOutcome {
+// witnesses such a grant: its row has no result, and is not shown. The
+// face of "*" that only services assume names no issuer, and its row
+// renders what it admits in words, AWS services, as its heading does.
+func issuerRow(g *Grant, r kindRead, noToken bool) ClaimOutcome {
 	row := ClaimOutcome{Claim: "iss", Value: r.iss, Constraint: Constraint{Kind: issuerKind, Value: g.Issuer}, Rendered: g.Issuer, Written: []Written{}}
 	if g.IssuerWritten != nil {
 		row.Written = []Written{*g.IssuerWritten}
@@ -597,6 +618,9 @@ func issuerRow(g Grant, r kindRead, noToken bool) ClaimOutcome {
 	case noToken:
 		row.Result = fails
 		row.Why = plain(whySpans(row, g.Number))
+		if g.Issuer == "" {
+			row.Rendered = trusted("")
+		}
 	case !strings.HasPrefix(g.Issuer, "https://"):
 		row.Result, row.Rendered = notNamed, "any"
 	case ok && string(normalised) == g.Issuer:
@@ -624,7 +648,7 @@ func mayBeIssuer(token, grant trust.IssuerRef) bool {
 
 // claimRow is one named claim of the term against what AWS reads for it
 // from the token.
-func claimRow(g Grant, at statementLayout, k trust.ClaimKey, s eval.StringSet, r keyRead) ClaimOutcome {
+func claimRow(g *Grant, at statementLayout, k trust.ClaimKey, s eval.StringSet, r keyRead) ClaimOutcome {
 	c, err := constraintOf(s)
 	if err != nil {
 		// The grant rendered this same term without error.
@@ -664,7 +688,7 @@ func claimRow(g Grant, at statementLayout, k trust.ClaimKey, s eval.StringSet, r
 // parser did not apply name. The parser keeps no term for such a Deny, whose
 // set is empty, so they are read from the claims its caveats are filed under
 // and from the condition keys its statement writes.
-func unappliedClaims(g Grant, at statementLayout) []string {
+func unappliedClaims(g *Grant, at statementLayout) []string {
 	named := at.claimsNamed(trust.IssuerRef(g.Issuer))
 	for _, n := range g.Notes {
 		if n.Kind == "caveat" && n.Claim != "" {
@@ -679,7 +703,7 @@ func unappliedClaims(g Grant, at statementLayout) []string {
 // constraint of such a Deny is compared with the token, so the claim is not
 // evaluated, and its note is the caveat on the claim or, where the claim has
 // none, the one on the whole grant, which says why the Deny was not applied.
-func unappliedRow(g Grant, at statementLayout, claim string, r keyRead) ClaimOutcome {
+func unappliedRow(g *Grant, at statementLayout, claim string, r keyRead) ClaimOutcome {
 	row := ClaimOutcome{
 		Claim: claim, Value: r.value, Constraint: Constraint{Kind: kindUnknown}, Rendered: unappliedConstraint, Mark: "unknown",
 		Result: notEvaluated, Note: cmp.Or(noteOn(g.Notes, claim), noteOn(g.Notes, "")),
@@ -816,8 +840,10 @@ func mismatch(c Constraint, value string) []Span {
 
 // beyondMark colours a claim the grant leaves unconstrained when the grant
 // constrains no identity at all.
-func beyondMark(g Grant) string {
-	if g.Beyond {
+func beyondMark(g *Grant) string {
+	// A grant an AWS service assumes the role through admits no token, so
+	// no claim of one is beyond it.
+	if g.Beyond && !g.byService {
 		return "beyond"
 	}
 	return ""
@@ -825,7 +851,7 @@ func beyondMark(g Grant) string {
 
 // wording is the heading and the sentence of an outcome, in the words of
 // the grant's effect.
-func wording(g Grant, o Outcome, reads map[trust.ClaimKey]keyRead) (heading, sentence []Span) {
+func wording(g *Grant, o Outcome, reads map[trust.ClaimKey]keyRead) (heading, sentence []Span) {
 	n := "grant " + strconv.Itoa(g.Number)
 	var failing, satisfied, unknown, unnamed []ClaimOutcome
 	var issuer *ClaimOutcome
@@ -873,11 +899,17 @@ func wording(g Grant, o Outcome, reads map[trust.ClaimKey]keyRead) (heading, sen
 		return notAppliedSpans(n), g.Spans
 	case o.otherKind:
 		// The iss row, when the token carries one, says why in the same
-		// words as the sentence; an AWS principal carries no such row.
-		if issuer != nil {
+		// words as the sentence; an AWS principal carries no such row, nor
+		// does a token that names no issuer, which a service's grant takes
+		// no more than one that does, and which is not said to be presented
+		// through any one action.
+		switch {
+		case issuer != nil:
 			sentence = whySpans(*issuer, g.Number)
-		} else {
+		case o.describes == awsPrincipal:
 			sentence = notAnAWSPrincipalsSpans(n, trust.IssuerRef(g.Issuer))
+		default:
+			sentence = holdsNoTokenSpans(n, trust.IssuerRef(g.Issuer))
 		}
 		sentence = append(sentence, Span{Text: "."})
 		sentence[0].Text = capitalised(sentence[0].Text)

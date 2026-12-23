@@ -22,8 +22,9 @@ const subject trust.ClaimKey = "sub"
 // report the role narrower than it is, and never exactly, since it may be a
 // Deny that admits nobody. Every other grant has each alternative of its
 // admitted set placed on its own, and lands at the outermost of them. An
-// alternative no token the issuer mints satisfies is left out, and a grant
-// whose every alternative is so admits nobody, which its placement says.
+// alternative nothing the issuer presents satisfies is left out, and a
+// grant whose every alternative is so admits nobody, which its placement
+// says.
 func Classify(g trust.Grant, facts Facts, declared []Declaration) Placement {
 	switch {
 	case g.Effect == trust.Deny:
@@ -31,7 +32,8 @@ func Classify(g trust.Grant, facts Facts, declared []Declaration) Placement {
 	case g.Admits.IsEmpty():
 		return Placement{Outcome: Nobody}
 	}
-	c := classifier{grant: g, facts: facts, declared: declared}
+	c := classifier{grant: g, facts: facts}
+	c.declared, c.notYours = answers(declared)
 	var populations []Population
 	minted := false
 	for i, term := range g.Admits.Terms() {
@@ -53,10 +55,17 @@ func Classify(g trust.Grant, facts Facts, declared []Declaration) Placement {
 	return outermost(populations)
 }
 
-// mintsNone reports whether no token the issuer mints satisfies term: the
-// issuer is an OIDC issuer whose tenancy the census records, and its
-// subject is held to values the census's facts show no subject can be.
+// mintsNone reports whether nothing the issuer presents satisfies term:
+// the statement's conditions on aws:SourceAccount and aws:SourceArn admit
+// no request (aws.SourceReading.AdmitsNone), or none from a resource of
+// the account read where the issuer is a service acting for no other
+// account's (Facts.ActsForTheAccountAlone, Facts.ShutOut); or the issuer is
+// an OIDC issuer whose tenancy the census records, and its subject is held
+// to values the census's facts show no subject can be.
 func (c *classifier) mintsNone(term eval.Term) bool {
+	if c.facts.Sources != nil && c.facts.Sources.AdmitsNone() || c.facts.ActsForTheAccountAlone(c.grant.Issuer) && c.facts.ShutOut() {
+		return true
+	}
 	issuer, t := c.grant.Issuer, c.facts.Tenancy
 	switch {
 	case t == nil || !c.facts.PrincipalModelled || issuer == "" || issuer == aws.AWSPrincipalIssuer:
@@ -67,14 +76,34 @@ func (c *classifier) mintsNone(term eval.Term) bool {
 	return c.subject(term, t).none
 }
 
+// answers splits what the user said of owners into what the classifier
+// places owners as the user's by, the owners declared and the memberships
+// beside them, and the user's Nos, which settle owners as not theirs. What
+// holds no No is returned whole.
+func answers(said []Declaration) (declared, notYours []Declaration) {
+	if !slices.ContainsFunc(said, func(d Declaration) bool { return d.NotYours }) {
+		return said, nil
+	}
+	for _, d := range said {
+		if d.NotYours {
+			notYours = append(notYours, d)
+		} else {
+			declared = append(declared, d)
+		}
+	}
+	return declared, notYours
+}
+
 // classifier is one grant being placed. Among the owners declared may be
 // memberships (HeldMember), which declare nothing: no declaration of one
 // names an owner, and one raises a doubt only as the account it holds
 // would declared by hand, where that account is the user's (doubts).
+// notYours are the user's Nos, kept apart from what is declared.
 type classifier struct {
 	grant    trust.Grant
 	facts    Facts
 	declared []Declaration
+	notYours []Declaration
 	// like is the rest of the name a pattern on the repository writes
 	// after the owner's, as repositoryOwner reads it, in the alternative
 	// being read, and "" where none does.
@@ -98,7 +127,7 @@ func (c *classifier) place(term eval.Term) []Population {
 	case aws.IsSAMLIssuer(issuer):
 		return []Population{c.samlProvider()}
 	case strings.HasPrefix(string(issuer), aws.ServiceIssuerPrefix):
-		return []Population{service(issuer)}
+		return []Population{c.service(issuer)}
 	case issuer == aws.AWSPrincipalIssuer:
 		return []Population{c.awsPrincipal(term)}
 	}
@@ -111,11 +140,49 @@ func (c *classifier) place(term eval.Term) []Population {
 // which AWS documents as assuming a role for identities outside IAM, is
 // placed as that. A condition naming the account or the trust anchor it
 // acts for would not change the state: it names nobody who receives the
-// session, as a certificate holder does from IAM Roles Anywhere.
-func service(issuer trust.IssuerRef) Population {
+// session, as a certificate holder does from IAM Roles Anywhere. A service
+// acting for the account's own resources alone (Facts.ActsForTheAccountAlone)
+// is placed so whatever its statement writes, but for a condition naming
+// accounts where nobody said which account was read (Facts.PinsUnread),
+// which may name none but others, and then it is a service like any
+// other; a statement whose conditions name only other accounts, or need
+// aws:SourceAccount present and refuse the account read in it, admits none
+// of its requests (mintsNone). Any other service the table of held
+// workloads lists acts for them where the statement's conditions hold
+// every request to the account read (Facts.HeldByStatement); where nobody
+// said which account was read, or no condition was read, it is a service
+// like any other. A service acting through its own role for the AWS
+// Organization the account read is in (Facts.ActsForTheOrganisation) is
+// placed with that Organization, whoever makes it act being in it, as an
+// aws:PrincipalOrgID condition naming it places an AWS principal: the
+// user's once they declare it, another company's once they answer that it
+// is not theirs, and a named outsider while they have said neither.
+//
+// The ground is one rule for every service, apart from the place: where
+// the trust binds the service to the account read by a condition of its
+// own (Facts.Bound), the condition binds it; otherwise, where a row records
+// that the role is passed to it (aws.Passed), IAM's rule on passing does,
+// whatever the statement writes; otherwise, where the role is a linked
+// workload's service-linked role, AWS's making it so does; otherwise
+// nothing read binds it.
+func (c *classifier) service(issuer trust.IssuerRef) Population {
 	pop := Population{Place: Service, Basis: ServicePrincipal}
-	if _, ok := aws.IntermediaryOf(strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)); ok {
+	name := strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	if c.facts.ActsForTheOrganisation(issuer) {
+		organisation := Owner{Issuer: issuer, Namespace: NamespaceAWS, Scope: ScopeOrganisation, Kind: KindID, Value: c.facts.Organisation}
+		pop = c.pinned([]pin{{owners: []Owner{organisation}}}, nil, subjectRead{}, ServiceOrganisationWorkload)
+	} else if _, ok := aws.IntermediaryOf(name); ok {
 		pop.Basis = ServiceIntermediary
+	} else if _, held := aws.HeldWorkloadOf(name); c.facts.ActsForTheAccountAlone(issuer) && !c.facts.PinsUnread() || held && c.facts.HeldByStatement() {
+		pop.Basis = ServiceAccountWorkload
+	}
+	switch {
+	case c.facts.Bound:
+		pop.Ground = TrustCondition
+	case aws.Passed(name):
+		pop.Ground = PassRule
+	case c.facts.linked(name):
+		pop.Ground = ServiceLinked
 	}
 	return pop
 }
@@ -138,14 +205,21 @@ func issuerless(p aws.Population) []Population {
 	return []Population{{Place: Anyone, Basis: AnyIssuer}}
 }
 
-// samlProvider places a SAML provider's sign-ins beside the rings, and in
-// the user's people once the user declares the provider. Who the
-// provider signs in is set in its metadata, which no trust policy carries,
-// so the place is never exact.
+// samlProvider places a SAML provider's sign-ins beside the rings, in the
+// user's people once the user declares the provider, and with a named
+// outsider once they answer that it is not theirs: the No of every owner
+// moves its way in outward, and here into the rings, where another
+// company's sign-ins are, rather than leaving it beside them unasked. Who
+// the provider signs in is set in its metadata, which no trust policy
+// carries, so the place is never exact.
 func (c *classifier) samlProvider() Population {
 	owner := Owner{Issuer: c.grant.Issuer, Namespace: NamespaceSAML, Scope: ScopeProvider, Kind: KindName, Value: string(c.grant.Issuer), Recyclable: true}
 	pop := Population{Place: SAML, Basis: SAMLProvider}
-	if c.covered(owner) {
+	switch {
+	case c.saidNotYours(owner):
+		owner.NotYours = true
+		pop.Place = Outsider
+	case c.covered(owner):
 		owner.Declared = true
 		pop.Place = People
 	}
@@ -233,25 +307,308 @@ func (c *classifier) sharedReading(term eval.Term, t *Tenancy) reading {
 
 // awsPrincipal places an AWS principal's alternative by the tenancy facts
 // the parser keeps for its pseudo-issuer: an account or an organisation an
-// exact value names, or an ARN whose prefix runs through the account;
-// otherwise anyone with an AWS account.
+// exact value names, or an ARN whose prefix runs through the account's
+// closing colon; anyone with an AWS account, not known, where a value or a
+// pattern on a tenancy claim settles none, as awsReading says; otherwise
+// anyone with an AWS account. The Denies of its policy that spare AWS
+// principals by alternatives on those claims alone pin it as its own
+// constraints would (spared), and say so on the population. A Deny makes no
+// answer more certain than the Allow alone does: the population is no more
+// exact than the alternative's own constraints leave it, and where those
+// hold it to owners, or one of its own conditions was not read, an owner that
+// only those Denies name is not proven to get in (Owner.Unproven). So where
+// its own pins hold it to owners declared as the user's, a No about one that
+// is not proven says nothing of who gets in: it stays the user's, not known.
 func (c *classifier) awsPrincipal(term eval.Term) Population {
-	return c.decide(c.awsReading(term))
+	r := c.awsReading(term)
+	pop := c.decide(r)
+	pop.SparedBy, pop.SparesNone, pop.DeniesNarrow = r.sparedBy, r.sparesNone, r.deniesNarrow
+	pop.RefusedBy, pop.Together, pop.OwnUnread = r.refusedBy, r.together, r.ownDoubt
+	if r.alone == nil {
+		return pop
+	}
+	if r.alone.State == StateUnknown && !r.alone.DeniedUnread {
+		pop.State = StateUnknown
+	}
+	own, proven := pin{owners: r.alone.Owners}, false
+	for i := range pop.Owners {
+		o := &pop.Owners[i]
+		o.Unproven = (own.owners != nil || r.ownDoubt) && !own.names(o.Value)
+		proven = proven || !o.Declared && !o.Unproven
+	}
+	if own.owners != nil && !proven && pop.Place == Outsider {
+		pop.Place, pop.State = Yours, StateUnknown
+	}
+	return pop
 }
 
 // awsReading is what the tenancy claims of an AWS principal say of one
-// alternative.
+// alternative. A value of one of them, or a pattern's literal prefix, that
+// settles no tenant (aws.TenantOfValue, aws.TenantOfPrefix) is a
+// constraint left unread, never one read that pins nothing. AWS, on its
+// page of account identifiers
+// (https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-identifiers.html),
+// read 20 December 2026: "AWS assigns the following unique identifiers to
+// each AWS account:", the first "A 12-digit number, such as 012345678901,
+// that uniquely identifies an AWS account." So a caller does not choose
+// the account it belongs to, and a pattern that does not write one whole
+// holds callers to the accounts it may match, which nobody named and which
+// may be the user's own, not to anyone with an AWS account. AWS, on the
+// global condition keys page
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html),
+// read the same day, lists aws:PrincipalAccount and aws:PrincipalOrgID
+// among the sensitive condition keys: "The use of wildcards in these
+// condition keys does not have any valid use cases, even with a substring
+// of the key value with a wildcard. This is because the wildcard might
+// match the condition key to any value, which could pose a security
+// risk." Of aws:PrincipalArn, the same page writes each value it holds as
+// an ARN whose account is that id, "arn:aws:iam::123456789012:role/role-name"
+// for a role; and the condition operators page
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html),
+// read the same day, gives StringLike as "Case-sensitive matching. The
+// values can include multi-character match wildcards (*) and
+// single-character match wildcards (?) anywhere in the string.", so a
+// wildcard before the account may run across the colons that would place
+// it, and a prefix in another case than AWS writes an ARN may match no
+// value at all. So an ARN pattern settles an account only where its
+// literal prefix runs through the account's closing colon, and an account
+// or an organisation only an exact value that is its id; whatever else is
+// written on one of the three, the place is not known. A wildcard over the
+// whole account, as "arn:aws:iam::*:role/deploy", is one such pattern: the
+// prefix settles nothing, and what may hold the account's field is not
+// read.
 func (c *classifier) awsReading(term eval.Term) reading {
 	var r reading
 	for _, claim := range aws.TenancyClaims() {
-		value := func(v string) []Owner { return c.awsOwner(aws.TenantOfValue(claim, v)) }
-		prefix := func(p string) []Owner { return c.awsOwner(aws.TenantOfPrefix(claim, p)) }
+		value := settles(func(v string) []Owner { return c.awsOwner(aws.TenantOfValue(claim, v)) })
+		prefix := settles(func(p string) []Owner { return c.awsOwner(aws.TenantOfPrefix(claim, p)) })
 		scope, _ := awsScopeOf(aws.ScopeNamedBy(claim))
 		names := []naming{{scope, KindID}}
-		r.add(claim, names, c.confine(term, claim, exactly(value), prefix))
+		r.add(claim, names, c.confine(term, claim, value, prefix))
 	}
 	c.orgPaths(&r)
+	c.spared(&r, term)
 	return r
+}
+
+// spared reads, beside an AWS principal's alternative, each Deny of its
+// policy that spares AWS principals by alternatives on the tenancy claims
+// alone (Facts.Spared), as one more constraint of the alternative: a caller
+// it lets in meets an alternative of every such Deny, since "An explicit
+// deny in either of these policies overrides the allow."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html).
+// Whom a Deny spares is read only inside whom the alternative admits, under
+// every name they may have where only another lets them in (aws.AnyName). A
+// Deny whose every alternative settles owners (spareOwners) is a pin to
+// all of them, as a condition of the alternative's own naming them would
+// be, or, where it spares none the alternative admits, refuses every caller
+// of it (sparesNone); one whose alternative settles none, as a pattern over
+// the account does, is a constraint left unread, which leaves the
+// alternative not known where nothing else pins it, and may name an owner
+// declared as the user's where something does. The pins then name only the
+// owners that let a caller in (leaveTogether).
+func (c *classifier) spared(r *reading, term eval.Term) {
+	own, ownUnread, before := len(r.pins), r.unread, *r
+	term = aws.AnyName(c.grant, term)
+	var pinnedBy []int
+	for _, d := range c.facts.Spared {
+		r.sparedBy = append(r.sparedBy, d.Number)
+		var owners []Owner
+		settled := true
+		for _, alt := range d.Alternatives {
+			found, all := c.spareOwners(alt, term)
+			owners, settled = append(owners, found...), settled && all
+		}
+		switch {
+		case !settled:
+			for _, alt := range d.Alternatives {
+				scope, _ := awsScopeOf(aws.ScopeNamedBy(alt.Claim))
+				r.add(alt.Claim, []naming{{scope, KindID}}, confinement{unread: true, doubt: UnreadConstraint})
+			}
+			r.deniedUnread = !ownUnread
+		case owners == nil:
+			r.sparesNone, r.refusedBy = true, append(r.refusedBy, d.Number)
+		default:
+			pinnedBy = append(pinnedBy, d.Number)
+			// each owner once: many values may name one, as the roles of an
+			// account do
+			r.add(d.Alternatives[0].Claim, nil, confinement{owners: distinct(owners)})
+		}
+	}
+	if len(r.pins) > own {
+		alone, pins := ownersOf(r.pins[:own]), r.pins
+		if len(r.pins) > 1 {
+			r.leaveTogether()
+		}
+		if r.sparesNone {
+			r.refusers(pins[:own], pins[own:], pinnedBy)
+		}
+		r.deniesNarrow = !slices.Equal(alone, ownersOf(r.pins))
+		// last, since it marks the owners it reads as declared
+		pop := c.decide(before)
+		r.alone, r.ownDoubt = &pop, ownUnread || c.requestUnread()
+	}
+}
+
+// ownersOf are the owners pins name, each once, in one order.
+func ownersOf(pins []pin) []Owner {
+	var out []Owner
+	for _, p := range pins {
+		out = append(out, p.owners...)
+	}
+	return distinct(out)
+}
+
+// leaveTogether holds the pins of an alternative, its own and its policy's
+// Denies', to the owners that let a caller in. A caller belongs to one
+// account, and to one organisation at most: "A member account can belong to
+// only one organization at a time."
+// (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started_concepts.html,
+// read 22 December 2026). So it meets every pin by one owner that is in all
+// of them, or by an account and an organisation that are in all of them
+// between the two, neither alone; which accounts an organisation holds is
+// not read. An owner that is neither lets nobody in, and no pin names it:
+// an account a Deny spares beside the organisation the alternative asks
+// for is one. Where none is left, the Denies refuse every caller the
+// alternative admits (sparesNone), and the caller leaves the population out
+// as a Deny refusing it whole.
+func (r *reading) leaveTogether() {
+	pins, read := make([]pin, len(r.pins)), map[string]bool{}
+	for i, p := range r.pins {
+		pins[i].caseOpen = p.caseOpen
+		for _, o := range p.owners {
+			if r.letsIn(o, read, false) {
+				pins[i].owners = append(pins[i].owners, o)
+			}
+		}
+		if pins[i].owners == nil {
+			r.sparesNone = true
+			return
+		}
+	}
+	r.pins = pins
+}
+
+// refusers sets which of the Denies that leave an alternative nobody refuse
+// it, given the alternative's own pins and each Deny's, and the numbers of
+// those: each that by itself spares no owner a caller the own pins let in may
+// be of; or, where none does, those that do it together, without one that
+// spares every owner an own pin names, which takes nothing from that pin.
+func (r *reading) refusers(own, denies []pin, numbers []int) {
+	mine, read := reading{pins: own}, map[string]bool{}
+	for i, d := range denies {
+		if !slices.ContainsFunc(d.owners, func(o Owner) bool { return mine.letsIn(o, read, true) }) {
+			r.refusedBy = append(r.refusedBy, numbers[i])
+		}
+	}
+	if r.refusedBy != nil {
+		return
+	}
+	r.together = true
+	for i, d := range denies {
+		if !slices.ContainsFunc(own, func(p pin) bool {
+			return !slices.ContainsFunc(p.owners, func(o Owner) bool { return !d.names(o.Value) })
+		}) {
+			r.refusedBy = append(r.refusedBy, numbers[i])
+		}
+	}
+}
+
+// letsIn reports whether being of o lets a caller in, as leaveTogether says:
+// every pin names o, or every one names o or another a caller may be of
+// beside it, which not every one names; or, where beside is set, whether a
+// caller of o may get in at all, whether or not o is why, as one of an
+// organisation every pin names may be. It is one answer for every owner of
+// a scope the same pins name, which read keeps by those pins, so that Denies
+// that each list many are not read again for each owner they list.
+func (r *reading) letsIn(o Owner, read map[string]bool, beside bool) bool {
+	at := r.without(o.Value, o.Value)
+	if at < 0 {
+		return true
+	}
+	of := []byte{byte(o.Scope)}
+	for _, p := range r.pins {
+		named := byte(0)
+		if p.names(o.Value) {
+			named = 1
+		}
+		of = append(of, named)
+	}
+	if in, known := read[string(of)]; known {
+		return in
+	}
+	in := false
+	for _, other := range r.pins[at].owners {
+		if other.Scope != o.Scope && r.without(o.Value, other.Value) < 0 && (beside || r.without(other.Value, other.Value) >= 0) {
+			in = true
+			break
+		}
+	}
+	read[string(of)] = in
+	return in
+}
+
+// without is the first pin that names neither a nor b, ids of accounts or
+// organisations, -1 where each names one.
+func (r *reading) without(a, b string) int {
+	for i, p := range r.pins {
+		if !p.names(a) && !p.names(b) {
+			return i
+		}
+	}
+	return -1
+}
+
+// names reports whether the pin names the account or the organisation whose
+// id is id: no id of the one is an id of the other.
+func (p pin) names(id string) bool {
+	for i := range p.owners {
+		if p.owners[i].Value == id {
+			return true
+		}
+	}
+	return false
+}
+
+// spareOwners are the owners one alternative of a Deny spares callers by
+// (aws.Spare): for each value it lists, the tenant an exact value names,
+// or a pattern's literal prefix settles, as the alternative's own
+// constraints are read. settled is false where one of them settles none,
+// since the callers it spares are then ones nothing names. A value that
+// shares nothing with what term, the Allow's alternative, admits of the claim
+// spares none of its callers, and is left out: read as a pattern, a value is
+// itself, or more where it holds a wildcard's letter. Of callers of one
+// account the first value that spares any settles it. An account that term
+// refuses by another claim is left out where that claim pins the accounts
+// (leaveTogether), and stays beside a pattern that settles none.
+func (c *classifier) spareOwners(alt aws.Spare, term eval.Term) (owners []Owner, settled bool) {
+	admitted := term[alt.Claim]
+	_, one := aws.TenantOfPrefix(alt.Claim, eval.LiteralPrefix(eval.ShapeOf(admitted).Text))
+	shape := eval.ShapeOf(alt.Values)
+	members := []eval.Shape{shape}
+	if shape.Kind == eval.ShapeUnion {
+		members = shape.Members
+	}
+	for _, m := range members {
+		if admitted != nil && m.Text != "" && !aws.MayShare(admitted, m.Text) {
+			continue
+		}
+		var found []Owner
+		switch m.Kind {
+		case eval.ShapeExact:
+			found = c.awsOwner(aws.TenantOfValue(alt.Claim, m.Text))
+		case eval.ShapeGlob:
+			found = c.awsOwner(aws.TenantOfPrefix(alt.Claim, eval.LiteralPrefix(m.Text)))
+		}
+		if found == nil {
+			return nil, false
+		}
+		owners = append(owners, found...)
+		if one {
+			break
+		}
+	}
+	return owners, true
 }
 
 // orgPaths adds what the statement's conditions on aws:PrincipalOrgPaths say
@@ -320,22 +677,9 @@ func (c *classifier) awsOwner(t aws.Tenant, ok bool) []Owner {
 	return []Owner{o}
 }
 
-// heldIn is the organisation the memberships hold account in, and "" where
-// none holds it, or where two hold it in two organisations: which one it
-// is in is then not known, and neither is held.
-func (c *classifier) heldIn(account string) string {
-	in := ""
-	for _, m := range c.declared {
-		switch {
-		case !m.IsHeldMember() || m.Value != account:
-		case in != "" && in != m.Organisation:
-			return ""
-		default:
-			in = m.Organisation
-		}
-	}
-	return in
-}
+// heldIn is the organisation the memberships declared hold account in
+// (HeldIn).
+func (c *classifier) heldIn(account string) string { return HeldIn(account, c.declared) }
 
 // awsScopeOf is a scope of the parser's tenants in this package's words. A
 // scope the parser adds later names no owner here until this names it.
@@ -382,6 +726,25 @@ type reading struct {
 	// sub is the subject, where a form the census records reads it, which
 	// idsDeclared reads again for each name pinned beside it.
 	sub subjectRead
+	// sparedBy, sparesNone, deniesNarrow and deniedUnread are what the
+	// Denies of the policy that spare AWS principals said of the
+	// alternative (spared): the numbers of those read, whether they and its
+	// own constraints leave nobody, whether they change the owners
+	// its own pins name, and whether one of them settled no owner where
+	// every constraint of the alternative's own was read.
+	sparedBy     []int
+	sparesNone   bool
+	deniesNarrow bool
+	deniedUnread bool
+	// alone is the place the alternative's own constraints give it, read
+	// where a Deny pins it and otherwise nil, and ownDoubt is set there
+	// where one of its own conditions was not read.
+	alone    *Population
+	ownDoubt bool
+	// refusedBy and together are the Denies that refuse the alternative
+	// whole, where sparesNone is set (refusers).
+	refusedBy []int
+	together  bool
 }
 
 // subjectRead is a subject's shape, and whether the subject pins an owner
@@ -782,7 +1145,7 @@ func (c *classifier) decide(r reading) Population {
 	switch {
 	case len(r.pins) > 0:
 		pop := c.pinned(r.pins, r.ownerIDs, r.sub, Pinned)
-		if pop.Place == Outsider {
+		if pop.Place == Outsider && !c.heldNotYours(r.pins) {
 			pop.Doubts = c.doubts(r)
 			if r.caseOpen && !c.oneInEveryCase() || len(pop.Doubts) > 0 {
 				pop.State = StateUnknown
@@ -790,9 +1153,14 @@ func (c *classifier) decide(r reading) Population {
 		}
 		return r.boundedIn(pop)
 	case r.unread:
-		return Population{Place: Platform, Basis: r.doubt}
+		return Population{Place: Platform, Basis: r.doubt, DeniedUnread: r.deniedUnread && !c.requestUnread()}
 	case c.requestUnread():
 		return Population{Place: Platform, Basis: UnreadConstraint}
+	case c.facts.DeniedUnread:
+		// A Deny whose reading is not whole may refuse every caller but one
+		// account's: the alternative is not known to be anyone's, as one
+		// under a condition of its own that was not read is not.
+		return Population{Place: Platform, Basis: UnreadConstraint, DeniedUnread: true}
 	}
 	return r.boundedIn(Population{Place: Platform, State: StateExact, Basis: Unpinned, OwnerStarts: r.starts})
 }
@@ -827,9 +1195,34 @@ type pin struct {
 	caseOpen bool
 }
 
+// saidNotYours reports whether the user said o is not theirs: a No of
+// theirs is about o (Declaration.Answers). Such an owner is not theirs,
+// and in no doubt of being, whatever a declaration or a membership would
+// make of it: an explicit answer about an owner beats what is inferred of
+// it, as an account is inferred to be theirs from the Organization
+// declared that holds it, or one no membership holds from the
+// Organization declared that may. What was read as theirs is not
+// inferred, so a No about an owner recognised is refused where the
+// declaration is read beside what is recognised (RecognisedAsYours).
+func (c *classifier) saidNotYours(o Owner) bool {
+	return slices.ContainsFunc(c.notYours, func(d Declaration) bool { return d.Answers(o, c.facts) })
+}
+
 // pinned places an alternative confined by pins: yours when every owner of
 // some pin is declared, since that pin alone holds every credential
 // admitted, and a named outsider otherwise. Declaring moves nothing else.
+// An owner the user said is not theirs is neither declared nor may be
+// (saidNotYours). Where some pin holds every credential to such owners the
+// alternative is a named outsider exactly, whatever another pin declared
+// would make of it (heldNotYours); where one does not, but pins one beside
+// a pin every owner of which is declared, the owner answered may be
+// admitted or held out, as the pins meet, which no pin says, so the
+// alternative is a named outsider not known. A No about an Organization
+// answers for none of its accounts, and one not the user's may hold
+// accounts that are, as a reseller's holds its customers': beside a pin
+// every owner of which is an account declared or recognised, a No about
+// Organizations alone takes nothing from the user, and the alternative is
+// theirs, as it was without the No.
 // A named outsider is not exact when some pin's every owner is declared or
 // may be: a name declared in another letter case, where the census does not
 // say whether names that differ so are one owner. A pin open to every
@@ -843,11 +1236,16 @@ type pin struct {
 // reads it.
 func (c *classifier) pinned(pins []pin, ids []ownerIDRead, sub subjectRead, basis Basis) Population {
 	pop := Population{Place: Outsider, State: StateExact, Basis: basis}
-	maybe, open := false, false
+	maybe, open, accounts := false, false, false
 	oneInEveryCase := c.oneInEveryCase()
 	for k, p := range pins {
 		all, may := true, true
 		for i := range p.owners {
+			if c.saidNotYours(p.owners[i]) {
+				p.owners[i].NotYours = true
+				all, may = false, false
+				continue
+			}
 			declared, doubt := c.coveredBeside(p.owners[i], pins, k, ids, sub)
 			p.owners[i].Declared = declared
 			all = all && declared
@@ -861,15 +1259,36 @@ func (c *classifier) pinned(pins []pin, ids []ownerIDRead, sub subjectRead, basi
 		}
 		if all {
 			pop.Place = Yours
+			accounts = accounts || !slices.ContainsFunc(p.owners, func(o Owner) bool { return o.Scope != ScopeAccount })
 		}
 		maybe = maybe || may
 		pop.Owners = append(pop.Owners, p.owners...)
 	}
-	if pop.Place == Outsider && (maybe || open) {
+	switch {
+	case accounts && !slices.ContainsFunc(pop.Owners, func(o Owner) bool { return o.NotYours && o.Scope != ScopeOrganisation }):
+		// an account of the user's, whatever Organization holds it
+	case c.heldNotYours(pins):
+		pop.Place = Outsider
+	case pop.Place == Yours && slices.ContainsFunc(pop.Owners, func(o Owner) bool { return o.NotYours }):
+		pop.Place, pop.State = Outsider, StateUnknown
+	case pop.Place == Outsider && (maybe || open):
 		pop.State = StateUnknown
 	}
 	pop.Owners = distinct(pop.Owners)
 	return pop
+}
+
+// heldNotYours reports whether some pin holds every credential the
+// alternative admits to owners the user said are not theirs: the
+// alternative is then another company's, and no declaration, no
+// membership and no constraint left unread can leave it to the user, since
+// a constraint beside a pin only narrows what the pin admits. A pin open to
+// every casing holds a credential to no owner alone where the census does
+// not say names are unique regardless of case, as pinned says.
+func (c *classifier) heldNotYours(pins []pin) bool {
+	return slices.ContainsFunc(pins, func(p pin) bool {
+		return len(p.owners) > 0 && !(p.caseOpen && !c.oneInEveryCase()) && !slices.ContainsFunc(p.owners, func(o Owner) bool { return !c.saidNotYours(o) })
+	})
 }
 
 // oneInEveryCase reports whether the census says the issuer's names are
@@ -908,10 +1327,24 @@ func exactly(value func(string) []Owner) func(string) confinement {
 	return func(v string) confinement { return confinement{owners: value(v)} }
 }
 
+// settles is a reader, of exact values or of patterns' literal prefixes,
+// on a claim whose every value names a tenant: what it reads pins the
+// owners read names, and where they are none, it is left unread, since the
+// value or the pattern holds its callers to tenants the reading does not
+// name, as awsReading says.
+func settles(read func(string) []Owner) func(string) confinement {
+	return func(text string) confinement {
+		if owners := read(text); owners != nil {
+			return confinement{owners: owners}
+		}
+		return confinement{unread: true, doubt: UnreadConstraint}
+	}
+}
+
 // confine reads claim's constraint in term. value reads one exact value
-// for the owners it confines to, and prefix the owners every value beginning with
-// a pattern's literal prefix does, or is nil where a pattern on the claim
-// cannot be read for an owner. An absent claim is unconstrained, which
+// for the owners it confines to, and prefix a pattern's literal prefix for
+// the owners every value beginning with it does, or for why it confines to
+// none, or is nil where a pattern on the claim cannot be read for an owner. An absent claim is unconstrained, which
 // pins nothing. What was read and pins nothing is unread all the same when
 // the grant carries a caveat that may be on the claim: an Unknown met with
 // another constraint vanishes from the term (Meet's identity), so a claim
@@ -921,8 +1354,9 @@ func exactly(value func(string) []Owner) func(string) confinement {
 // an Unknown resting on how AWS folds a letter outside ASCII: the claim
 // holds the value one of them lists or nothing, so the alternative may
 // admit nobody, and a pin read beside that Unknown, or where it vanished,
-// is not exact.
-func (c *classifier) confine(term eval.Term, claim trust.ClaimKey, value func(string) confinement, prefix func(string) []Owner) confinement {
+// is not exact. So is the name of a grant that lets nobody in under the names
+// its account gives now (aws.RestsOnAName).
+func (c *classifier) confine(term eval.Term, claim trust.ClaimKey, value, prefix func(string) confinement) confinement {
 	var read confinement
 	if set, present := term[claim]; present {
 		read = confineShape(eval.ShapeOf(set), value, prefix)
@@ -930,7 +1364,7 @@ func (c *classifier) confine(term eval.Term, claim trust.ClaimKey, value func(st
 	if read.owners == nil && !read.unread && c.widenedOn(claim) {
 		read = confinement{unread: true, doubt: UnreadConstraint}
 	}
-	read.bounded = read.bounded || c.foldedOn(claim)
+	read.bounded = read.bounded || c.foldedOn(claim) || claim == aws.PrincipalARNClaim && aws.RestsOnAName(c.grant)
 	return read
 }
 
@@ -962,7 +1396,7 @@ func (c *classifier) foldedOn(claim trust.ClaimKey) bool {
 // reader of a value knows its forms as written and not their other
 // casings. Unknown pins nothing and says so, and so does a pattern with no
 // prefix reader; Any and None, which no term holds, name no owner.
-func confineShape(s eval.Shape, value func(string) confinement, prefix func(string) []Owner) confinement {
+func confineShape(s eval.Shape, value, prefix func(string) confinement) confinement {
 	switch s.Kind {
 	case eval.ShapeExact:
 		return value(s.Text)
@@ -970,7 +1404,7 @@ func confineShape(s eval.Shape, value func(string) confinement, prefix func(stri
 		if prefix == nil {
 			return confinement{unread: true, doubt: UnreadConstraint}
 		}
-		return confinement{owners: prefix(eval.LiteralPrefix(s.Text))}
+		return prefix(eval.LiteralPrefix(s.Text))
 	case eval.ShapeUnion:
 		members := slices.DeleteFunc(slices.Clone(s.Members), func(m eval.Shape) bool { return confineShape(m, value, prefix).none })
 		if len(members) == 0 {
@@ -1017,7 +1451,7 @@ func confineShape(s eval.Shape, value func(string) confinement, prefix func(stri
 }
 
 // confineUnion reads a union by its members, as confineShape says.
-func confineUnion(members []eval.Shape, value func(string) confinement, prefix func(string) []Owner) confinement {
+func confineUnion(members []eval.Shape, value, prefix func(string) confinement) confinement {
 	var read confinement
 	var bound *confinement
 	for _, m := range members {
@@ -1050,7 +1484,7 @@ func (c *classifier) widenedOn(claim trust.ClaimKey) bool {
 // noOwner is a pattern on a claim whose whole value is the tenant: it
 // admits values beyond its literal prefix, and whoever registers one of
 // them, so it pins nothing.
-func noOwner(string) []Owner { return nil }
+func noOwner(string) confinement { return confinement{} }
 
 // patternOn is how a pattern on a claim naming a tenant is read for an
 // owner: as pinning nothing, where the claim's whole value is the tenant,
@@ -1061,7 +1495,7 @@ func noOwner(string) []Owner { return nil }
 // is composed. Read as pinning nothing, the grant would be placed with
 // anyone on the platform, exactly, under a sentence saying no condition
 // confines it.
-func patternOn(claim TenancyClaim) func(string) []Owner {
+func patternOn(claim TenancyClaim) func(string) confinement {
 	if claim.Scope == ScopeRepository && claim.Kind == KindName {
 		return nil
 	}
@@ -1125,7 +1559,7 @@ func (c *classifier) subject(term eval.Term, t *Tenancy) confinement {
 		}
 		return confinement{owners: c.subjectOwners(t, eval.LiteralPrefix(v), false), bounded: true}
 	}
-	prefix := func(p string) []Owner { return c.subjectOwners(t, p, false) }
+	prefix := func(p string) confinement { return confinement{owners: c.subjectOwners(t, p, false)} }
 	read := c.confine(term, subject, value, prefix)
 	if set, present := term[subject]; present && read.owners == nil && !read.unread {
 		read.starts = c.ownerStarts(t, eval.ShapeOf(set), value, prefix)
@@ -1173,7 +1607,7 @@ func unreadSubject(s eval.Shape) confinement {
 // begins with, or is the beginning of, a start of the other, no subject
 // begins with both, and none is written. The starts are written as
 // shortest says.
-func (c *classifier) ownerStarts(t *Tenancy, s eval.Shape, value func(string) confinement, prefix func(string) []Owner) []string {
+func (c *classifier) ownerStarts(t *Tenancy, s eval.Shape, value, prefix func(string) confinement) []string {
 	switch s.Kind {
 	case eval.ShapeGlob:
 		if start := c.writtenStart(t, eval.LiteralPrefix(s.Text)); start != "" {
@@ -2182,6 +2616,49 @@ func (t *Tenancy) repositoryOwner(name string) (owner string, read bool) {
 		return "", false
 	}
 	return run, true
+}
+
+// Without is the placement with every population refused names left out:
+// one a Deny of the grant's policy refuses every request of, as the
+// caller reads the policy's Denies against it, so that nobody gets in by
+// it, "An explicit deny in either of these policies overrides the allow."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html).
+// What a Deny refuses of a population, short of all of it, is not a set the
+// lattice takes away, so a population is left out whole or kept whole. A
+// placement whose every population is left out is with nobody, Denied; the
+// rest land where their outermost lands, as Classify places them.
+func (p Placement) Without(refused func(Population) bool) Placement {
+	if p.Outcome != Placed {
+		return p
+	}
+	kept := slices.DeleteFunc(slices.Clone(p.Populations), refused)
+	switch len(kept) {
+	case len(p.Populations):
+		return p
+	case 0:
+		return Placement{Outcome: Nobody, Denied: true}
+	}
+	return outermost(kept)
+}
+
+// NotFollowed is the placement with every population moved to anyone, not
+// known, on basis CallersNotFollowed, where moved reports that whoever can
+// act as the principals it is pinned to was not followed to the user's
+// own: each keeps its term, the owners it is pinned to, which still name
+// whom the grant trusts, and what the Denies of its policy did to it, which
+// does not turn on whose the owners are, and nothing else. A placement that
+// admits nobody, or is a refusal, is kept, and so is one moved holds none of.
+func (p Placement) NotFollowed(moved func(Population) bool) Placement {
+	if p.Outcome != Placed || !slices.ContainsFunc(p.Populations, moved) {
+		return p
+	}
+	populations := slices.Clone(p.Populations)
+	for i, pop := range populations {
+		if moved(pop) {
+			populations[i] = Population{Term: pop.Term, Place: Anyone, State: StateUnknown, Basis: CallersNotFollowed, Owners: pop.Owners, SparedBy: pop.SparedBy, SparesNone: pop.SparesNone, RefusedBy: pop.RefusedBy, Together: pop.Together, DeniesNarrow: pop.DeniesNarrow}
+		}
+	}
+	return outermost(populations)
 }
 
 // outermost is where a grant lands: the outermost ring any population

@@ -1,0 +1,72 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "aws",
+  "account": "123456789012",
+  "partition": "aws",
+  "alias": null,
+  "collected_at": "2026-12-19T00:00:00Z",
+  "collector": "cloudarq-collect 0.2.0",
+  "pages": [
+    {
+      "Roles": [
+        {
+          "Path": "/service-role/",
+          "RoleName": "function-refusing-its-account",
+          "RoleId": "AROAEXAMPLEFNREFUSES",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/function-refusing-its-account",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"Null\":{\"aws:SourceAccount\":\"false\"},\"StringNotEquals\":{\"aws:SourceAccount\":\"123456789012\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/service-role/",
+          "RoleName": "task-refusing-its-account-where-sent",
+          "RoleId": "AROAEXAMPLETASKREFUSES",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/task-refusing-its-account-where-sent",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs-tasks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringLike\":{\"aws:SourceAccount\":\"*\"},\"StringNotEqualsIfExists\":{\"aws:SourceAccount\":\"123456789012\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/service-role/",
+          "RoleName": "instance-refusing-its-account-among-others",
+          "RoleId": "AROAEXAMPLEEC2REFUSES",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/instance-refusing-its-account-among-others",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"Null\":{\"aws:SourceAccount\":\"false\"},\"StringNotLike\":{\"aws:SourceAccount\":[\"111122223333\",\"123456789012\"]}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/service-role/",
+          "RoleName": "function-refusing-its-account-if-sent",
+          "RoleId": "AROAEXAMPLEFNIFSENT",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/function-refusing-its-account-if-sent",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringNotEquals\":{\"aws:SourceAccount\":\"123456789012\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/service-role/",
+          "RoleName": "function-refusing-another-account",
+          "RoleId": "AROAEXAMPLEFNANOTHER",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/function-refusing-another-account",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"Null\":{\"aws:SourceAccount\":\"false\"},\"StringNotEquals\":{\"aws:SourceAccount\":\"111122223333\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/service-role/",
+          "RoleName": "task-refusing-its-account-arns",
+          "RoleId": "AROAEXAMPLETASKARNS",
+          "Arn": "arn:aws:iam::123456789012:role/service-role/task-refusing-its-account-arns",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ecs-tasks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"Null\":{\"aws:SourceArn\":\"false\"},\"ArnNotLike\":{\"aws:SourceArn\":\"arn:*:*:*:123456789012:*\"}}}]}",
+          "MaxSessionDuration": 3600
+        }
+      ],
+      "IsTruncated": false
+    }
+  ],
+  "refused": [],
+  "limits": []
+}

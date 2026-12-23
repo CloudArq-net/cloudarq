@@ -761,6 +761,9 @@ func joinEvery(sets []StringSet) StringSet {
 // the sort: rendering both terms of every comparison cost more than the
 // sort.
 func newUnion(members []StringSet) StringSet {
+	if len(members) == 1 {
+		return members[0]
+	}
 	keys := make([]string, len(members))
 	for i, m := range members {
 		keys[i] = m.String()

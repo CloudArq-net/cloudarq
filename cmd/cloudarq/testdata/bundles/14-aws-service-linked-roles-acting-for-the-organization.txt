@@ -1,0 +1,218 @@
+"AWSServiceRoleForAmazonEKS"  "arn:aws:iam::123456789012:role/aws-service-role/eks.amazonaws.com/AWSServiceRoleForAmazonEKS"
+
+AWS made this role for eks.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make eks.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+
+read as an aws trust policy · version 2012-10-17 · 127 bytes · 1 line · 1 statement
+sha256 aa1676154b09f9f74a0da257d05361b8a28fc633b2bb5bcf9e743c8029228d0d
+
+eks.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  eks.amazonaws.com can assume this role; who can make it act is not read.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:eks.amazonaws.com · service · unknown
+This role admits eks.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  eks.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 88 bytes · line 1 · issuer at line 1 Principal · sha256 420c45357c92e9283cd9099b720366a1c76d45b88b5730c7296c2de7de245c55
+
+"AWSServiceRoleForOrganizations"  "arn:aws:iam::123456789012:role/aws-service-role/organizations.amazonaws.com/AWSServiceRoleForOrganizations"
+
+AWS made this role for organizations.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make organizations.amazonaws.com act, and that is someone in this account's AWS Organization, aws:o-exampleorgid: someone this account lets call it, the Organization's management account, or a member account registered as the service's delegated administrator. The engine does not read who among them.
+
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.
+
+read as an aws trust policy · version 2012-10-17 · 137 bytes · 1 line · 1 statement
+sha256 244ba2f598bfaa12111592c6b246d3dee9ea67b86cce9b9a1f79dae9a919e2f6
+
+A named outsider can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  aws:o-exampleorgid can make organizations.amazonaws.com assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · outsider · exact
+This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5
+
+"AWSServiceRoleForSSO"  "arn:aws:iam::123456789012:role/aws-service-role/sso.amazonaws.com/AWSServiceRoleForSSO"
+
+AWS made this role for sso.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make sso.amazonaws.com act, and that is someone in this account's AWS Organization, aws:o-exampleorgid: someone this account lets call it, the Organization's management account, or a member account registered as the service's delegated administrator. The engine does not read who among them.
+
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.
+
+read as an aws trust policy · version 2012-10-17 · 127 bytes · 1 line · 1 statement
+sha256 c6d282c2b5d5a9118d68fd575272c508f4ee11c137c741fb1320ddcf10d6a06a
+
+A named outsider can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  aws:o-exampleorgid can make sso.amazonaws.com assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:sso.amazonaws.com · outsider · exact
+This role admits sso.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  sso.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 88 bytes · line 1 · issuer at line 1 Principal · sha256 871348470bf09c0fa3fd8a3c635434853e0f43d0f3525979ec65cefec8785f93
+
+"AWSServiceRoleForTrustedAdvisor"  "arn:aws:iam::123456789012:role/aws-service-role/trustedadvisor.amazonaws.com/AWSServiceRoleForTrustedAdvisor"
+
+AWS made this role for trustedadvisor.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make trustedadvisor.amazonaws.com act, and that is someone in this account's AWS Organization, aws:o-exampleorgid: someone this account lets call it, the Organization's management account, or a member account registered as the service's delegated administrator. The engine does not read who among them.
+
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.
+
+read as an aws trust policy · version 2012-10-17 · 138 bytes · 1 line · 1 statement
+sha256 dc98af69b1c2ca7c2813d048ded82dfec537864ef49019dfd5d5e8f9b2d10a98
+
+A named outsider can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  aws:o-exampleorgid can make trustedadvisor.amazonaws.com assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:trustedadvisor.amazonaws.com · outsider · exact
+This role admits trustedadvisor.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  trustedadvisor.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 99 bytes · line 1 · issuer at line 1 Principal · sha256 944479f35be318b7a6fbc61b072ed4e53490b62035ee63f860f1e9cc85e10647
+
+"AWSServiceRoleForAmazonGuardDuty"  "arn:aws:iam::123456789012:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"
+
+AWS made this role for guardduty.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make guardduty.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+
+read as an aws trust policy · version 2012-10-17 · 133 bytes · 1 line · 1 statement
+sha256 f81c23e4f389c397ac7d304b1a59db11517eda6e8187a1014abd3addd79810fa
+
+guardduty.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  guardduty.amazonaws.com can assume this role; who can make it act is not read.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:guardduty.amazonaws.com · service · unknown
+This role admits guardduty.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  guardduty.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 94 bytes · line 1 · issuer at line 1 Principal · sha256 d1313d5734f70ad036498df9d35f4ed34f9ece8847c317c6f25259b709ea9eac
+
+"AWSServiceRoleForConfig"  "arn:aws:iam::123456789012:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig"
+
+AWS made this role for config.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
+Who gets in through it is whoever can make config.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+
+read as an aws trust policy · version 2012-10-17 · 130 bytes · 1 line · 1 statement
+sha256 2b97146c532e4ac82fc43d260c1d8f449f368c78c8947db07fc442cc3486e329
+
+config.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  config.amazonaws.com can assume this role; who can make it act is not read.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:config.amazonaws.com · service · unknown
+This role admits config.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  config.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 91 bytes · line 1 · issuer at line 1 Principal · sha256 0f80fd2524ce277684b3a900f661e49f14309432f2a619741d909bd1c9b2b744
+
+"sso-automation"  "arn:aws:iam::123456789012:role/sso-automation"
+
+read as an aws trust policy · version 2012-10-17 · 127 bytes · 1 line · 1 statement
+sha256 c6d282c2b5d5a9118d68fd575272c508f4ee11c137c741fb1320ddcf10d6a06a
+
+sso.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  sso.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:sso.amazonaws.com · service · unknown
+This role admits sso.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  sso.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 88 bytes · line 1 · issuer at line 1 Principal · sha256 871348470bf09c0fa3fd8a3c635434853e0f43d0f3525979ec65cefec8785f93

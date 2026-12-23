@@ -1,0 +1,89 @@
+"ecs-service-role"  "arn:aws:iam::123456789012:role/ecs-service-role"
+
+read as an aws trust policy · version 2012-10-17 · 127 bytes · 1 line · 1 statement
+sha256 704b8ba2ad2c3050ccff99f5f16eaeb801e7f9e1fe83fab788a3b7a4766db896
+
+ecs.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  ecs.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:ecs.amazonaws.com · service · unknown
+This role admits ecs.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  ecs.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 88 bytes · line 1 · issuer at line 1 Principal · sha256 0f8c0a5e32be692d9737d1349d1bf9dae0cd3ce0c985f064be20a3eecec95940
+
+"elb-service-role"  "arn:aws:iam::123456789012:role/service-role/elb-service-role"
+
+read as an aws trust policy · version 2012-10-17 · 144 bytes · 1 line · 1 statement
+sha256 c37baa38e83914f745753059ace7a17882d0749ffb1b5e0501c041170dda2fcf
+
+elasticloadbalancing.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  elasticloadbalancing.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:elasticloadbalancing.amazonaws.com · service · unknown
+This role admits elasticloadbalancing.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  elasticloadbalancing.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 105 bytes · line 1 · issuer at line 1 Principal · sha256 095118c934c8b45a42f6c8125060c98b311fbb6b203d11eaaa3b385b8604e0c4
+
+"support-access"  "arn:aws:iam::123456789012:role/support-access"
+
+read as an aws trust policy · version 2012-10-17 · 131 bytes · 1 line · 1 statement
+sha256 dae02e76fb58ab381479638654b56d9933597a3ae3f80b01824a87a784cf52e4
+
+support.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  support.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:support.amazonaws.com · service · unknown
+This role admits support.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  support.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+
+statement[0] · offset 37 · 92 bytes · line 1 · issuer at line 1 Principal · sha256 54c387af46436b9548df3ea1535ba193c9892570d241416392ebc3402ae5bbf7

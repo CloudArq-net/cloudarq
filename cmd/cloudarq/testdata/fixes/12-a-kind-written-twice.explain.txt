@@ -12,6 +12,6 @@ cloudarq admits, who and how:
     ask  aws:111122223333 · Is aws:111122223333 yours?
     fix  No fix the engine can prove yet: with the principal removed, grant 2 would not be placed as it is now.
   grant 2
-    who  aws:444455556666, declared as yours, can assume this role.
+    who  Anyone could assume this role: it trusts the principals of aws:444455556666, declared as yours; who can act as them is not followed.
          written 444455556666 at line 7 Principal.AWS
     how  Statement 1 ("TwoCopies"), lines 4-9, names this account, with no condition, so the set shown is an upper bound.

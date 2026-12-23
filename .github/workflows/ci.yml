@@ -8,11 +8,30 @@ permissions: {}
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The runner the repository's CI_RUNNER variable names, as JSON, or
+    # GitHub's where none is set.
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      # Before the checkout and setup-go, the job starts from an emptied
+      # workspace, an empty HOME and Go folders of its own, with no user go
+      # env file, no go.work and no system git config.
+      - name: a fresh workspace, an empty HOME and Go folders of this job's own
+        run: |
+          [ -d "$GITHUB_WORKSPACE" ] && [ ! -L "$GITHUB_WORKSPACE" ] || { echo "the workspace $GITHUB_WORKSPACE is not a plain folder" >&2; exit 1; }
+          find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          mkdir "$RUNNER_TEMP/home" "$RUNNER_TEMP/go-cache" "$RUNNER_TEMP/go-mod" "$RUNNER_TEMP/go"
+          {
+            echo "HOME=$RUNNER_TEMP/home"
+            echo "GOENV=off"
+            echo "GOWORK=off"
+            echo "GOCACHE=$RUNNER_TEMP/go-cache"
+            echo "GOMODCACHE=$RUNNER_TEMP/go-mod"
+            echo "GOPATH=$RUNNER_TEMP/go"
+            echo "GIT_CONFIG_NOSYSTEM=1"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -23,6 +42,10 @@ jobs:
           go-version: '1.27.1'
           cache: false
       - run: make build
+      - name: the WebAssembly entry builds from the files TinyGo compiles, with the tinygo tag
+        run: make wasm
+      - name: jsonread reads over jsontext, natively and for js/wasm with the tinygo tag
+        run: make jsonread
       - run: make vet
       - run: make test
       - name: pure packages reach no IO
@@ -33,5 +56,7 @@ jobs:
         run: make cover
       - name: the collector, a module of its own, verifies, builds, vets and passes
         run: make collect
+      - name: install.sh, as curl | sh runs it, installs only a binary SHA256SUMS confirms
+        run: scripts/install/install_test.sh
       - name: no secret, routable IP address or .env file is committed
         run: ./scripts/preflight.sh

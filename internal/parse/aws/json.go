@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"unicode/utf8"
+
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 )
 
 // value is one JSON value and where it sits in the source. Object members
@@ -76,7 +78,7 @@ func parseTree(raw []byte) (*value, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, errors.New("empty input")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := jsonread.NewDecoder(raw)
 	dec.UseNumber()
 	r := &reader{dec: dec, raw: raw}
 	root, err := r.readValue()
@@ -115,7 +117,7 @@ func firstInvalidUTF8(raw []byte) int {
 // truncated end, and a reader that trusted it would have one truncation
 // path per implementation.
 type reader struct {
-	dec   *json.Decoder
+	dec   *jsonread.Decoder
 	raw   []byte
 	depth int // objects and arrays open around the token being read
 }

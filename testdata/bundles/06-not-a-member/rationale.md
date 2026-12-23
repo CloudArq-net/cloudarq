@@ -7,8 +7,8 @@ A bundle `cloudarq-collect` writes from an account AWS Organizations says is in 
 - `OrganizationAccountAccessRole`, trusting `arn:aws:iam::111122223333:root`.
 
 **Expected.** The findings write `"organization": {"status": "not-a-member"}` and ask nothing:
-`suggested` is empty and every `would_move` is empty. `break-glass` is recognised as yours, as in
-case 04. `OrganizationAccountAccessRole` reads *"A named outsider can assume this role."*: with no
+`suggested` is empty and every `would_move` is empty. `break-glass`'s owner is recognised as yours, and
+the role reads *"Not ruled out: anyone, through aws:123456789012."*, as in case 04. `OrganizationAccountAccessRole` reads *"A named outsider can assume this role."*: with no
 Organization, nothing names `111122223333` but the trust policy, and an account nobody declared is
 an outsider. The command exits 0 and says nothing on standard error: an account in no Organization
 is a whole read.

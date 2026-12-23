@@ -10,13 +10,24 @@ import (
 // A role AWS made for one of its services sits in the account like any
 // other, and its answer is the same as any role's with that trust:
 // the service, acting for whoever can make it act, which is not read. What
-// the findings add is what the role is. It is said beside the answer and
-// never in it, so it cannot move where a grant lands: who can make the
-// service act is set where the engine does not read, in the account's
-// identity policies and, for a service its AWS Organization gives trusted
-// access, by the Organization's management account and delegated
-// administrators, and saying whose role it is answers nothing about who
-// gets in.
+// the findings add is what the role is, said beside the answer: who can
+// make the service act is set where the engine does not read, in the
+// account's identity policies and, for a service its AWS Organization
+// gives trusted access, by the Organization's management account and
+// delegated administrators, and saying whose role it is answers nothing
+// about who gets in. It moves the answer for two kinds of service: one the
+// table of linked workloads lists (aws.LinkedWorkloadOf) acts through its
+// own role only for the account's resources, since its own pages say so
+// and no Organization can give it trusted access, so its grant is placed
+// as that service's acting for them (ring.ServiceLinked), still never
+// exactly; and one the table of organisation workloads lists
+// (aws.OrganisationWorkloadOf), in an account read in an AWS
+// Organization, acts through its own role for that Organization, so its
+// grant is placed with it (ring.ServiceOrganisationWorkload). One of
+// those the table of standalone workloads lists (aws.StandaloneWorkloadOf),
+// in an account AWS answered is in no Organization, acts through its own
+// role for the account alone, and is placed as a linked workload's
+// service is.
 
 // Managed is what the findings say of a role AWS made and manages for one
 // of its services: who made it, for which service, and in words, what it
@@ -43,8 +54,13 @@ const serviceLinkedPath = "/aws-service-role/"
 // admits that service and nobody else. A bundle is a file, and a path in
 // one is a claim, so the claim is held to the trust the role carries: a
 // role on that path whose trust admits anyone beside the service is not
-// explained, and neither is one whose path is not known.
-func managedBy(path *string, document []byte) *Managed {
+// explained, and neither is one whose path is not known. organisation is
+// the AWS Organization the bundle holds the role's account in
+// (ring.HeldIn), "" where it holds it in none, which the caption names
+// where the service acts for it (managedWords); inNone is whether AWS
+// answered that the account is in no Organization, which the caption
+// says where that makes the service act for the account alone.
+func managedBy(path *string, document []byte, organisation string, inNone bool) *Managed {
 	if path == nil {
 		return nil
 	}
@@ -56,7 +72,7 @@ func managedBy(path *string, document []byte) *Managed {
 	if !ok || service == "" || strings.Contains(service, "/") || !admitsOnly(document, service) {
 		return nil
 	}
-	sentence, caption := managedWords(service)
+	sentence, caption := managedWords(service, organisation, inNone)
 	return &Managed{By: "aws", Service: service, Sentence: sentence, Caption: caption}
 }
 

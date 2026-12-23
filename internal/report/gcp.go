@@ -232,14 +232,14 @@ func GCPAnswerFor(document, owners []byte) GCPAnswer {
 	}
 	a := &out.Answer
 	a.Document = r.document()
-	placed := placeParts(r.grants, numbered(len(r.grants)), declared.Owners, nil)
+	placed := placeParts(r.grants, numbered(len(r.grants)), declared, nil)
 	for i := range r.grants {
 		grant, err := r.grant(i, placed[i].placement)
 		if err != nil {
 			return GCPAnswer{Answer: Answer{V: gcpVersion, Error: fmt.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, Dialect: gcpDialect}
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = placed[i].landed()
-		partWays(placed[i], &grant, a.Document.Statements[i], r.lay.providers[i].writesAConstraint(), poolProviders)
+		partWays(&placed[i], &grant, a.Document.Statements[i], r.lay.providers[i].writesAConstraint(), poolProviders)
 		a.Grants = append(a.Grants, grant)
 	}
 	a.gcpFixes(placed)
@@ -645,7 +645,7 @@ func (a *Answer) gcpFixes(placed []placed) {
 			var fix *Fix
 			switch pop.Place {
 			case ring.Platform:
-				fix = gcpPlatformFix(placed[i], pop, i, st)
+				fix = gcpPlatformFix(&placed[i], pop, i, st)
 			case ring.Outsider, ring.Yours:
 				fix = inWords(slices.Concat(spans(Span{Text: "Tightening the attributeCondition of "}), partRef(poolProviders, i, st, false), spans(Span{Text: " so that it admits none of them would stop it exchanging their credentials, though a provider of the pool this document does not hold may still; " + noRevocationWords + "; the engine does not prove that change yet."})))
 			default:
@@ -664,7 +664,7 @@ func (a *Answer) gcpFixes(placed []placed) {
 // named are the ones the census records as naming an owner, sub first
 // where it records the forms of sub that lead with one; an AWS account is
 // the assertion's account.
-func gcpPlatformFix(g placed, pop ring.Population, i int, st Statement) *Fix {
+func gcpPlatformFix(g *placed, pop ring.Population, i int, st Statement) *Fix {
 	if pop.Basis != ring.Unpinned && pop.Basis != ring.UnreadConstraint {
 		return unproven(checkCondition, spans(Span{Text: unconfined(pop.Basis, pop.Bounded, g.issuer) + ", so no attributeCondition the engine can name would pin it; " + noRevocationWords + "."}))
 	}
@@ -693,7 +693,7 @@ func gcpPlatformFix(g placed, pop ring.Population, i int, st Statement) *Fix {
 // as Google names it, assertion.account. A claim naming a repository or an
 // enterprise is not one: a condition on it lets in less, or more, than an
 // owner's.
-func ownerAttributes(g placed) []string {
+func ownerAttributes(g *placed) []string {
 	t := g.facts.Tenancy
 	if t == nil {
 		return nil

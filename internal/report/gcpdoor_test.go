@@ -14,6 +14,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/parse/gcp"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
+	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
 // The pool, the principals and the roles the door tests bind, all of the
@@ -1756,7 +1757,7 @@ func TestARepositoryBesideAnOwnerIsSaidByItsOwnPhrase(t *testing.T) {
 // behind them, and owners where two are.
 func TestTwoRepositoriesOfOneOwnerAreSaidByItsOwner(t *testing.T) {
 	const issuer = "https://token.actions.githubusercontent.com"
-	facts, _ := factsOf(issuer, nil)
+	facts, _ := factsOf(trust.Grant{Issuer: trust.IssuerRef(issuer)}, nil)
 	repository := func(name string) ring.Owner {
 		return ring.Owner{Issuer: issuer, Namespace: ring.NamespaceGitHub, Scope: ring.ScopeRepository, Kind: ring.KindName, Value: name, Declared: true, Recyclable: true}
 	}

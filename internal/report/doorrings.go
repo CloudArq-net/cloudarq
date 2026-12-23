@@ -81,6 +81,7 @@ func (a *Answer) doorRingsListed(placed []placed, declared ring.Declarations, d 
 	if len(lines) > 0 || rows[ring.People].uncertain() || notWhole(listed) {
 		rows[ring.Anyone].state = ring.StateUnknown
 	}
+	a.partsNotWhole = notWhole(listed)
 	for _, r := range rows {
 		a.Rings = append(a.Rings, r.doorAnswer(d))
 	}
@@ -93,7 +94,7 @@ func (a *Answer) doorRingsListed(placed []placed, declared ring.Declarations, d 
 	}
 	a.Headline = sentence(headline)
 	if len(refused) > 0 {
-		a.Refused = listing(refused, refusedWords(refused))
+		a.Refused = listing(refused, refusedWords(refused, nil))
 	}
 	if len(nobody) > 0 {
 		a.Nobody = listing(nobody, nobodyWords(nobody))

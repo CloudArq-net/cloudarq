@@ -20,11 +20,8 @@
 #                                     to a new temporary directory
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source web/engine/module.sh
 
-# The most bytes the module may take compressed with brotli -q 11, as the
-# size step below measures it. Raising it again needs measured options
-# first: what each way of keeping the module within it saves and costs.
-budget_brotli=410000
 work=${WORK:-$(mktemp -d)}
 mkdir -p "$work"
 
@@ -58,58 +55,13 @@ echo "registry on wasip1: PASS, $registry_passed tests passed under Node's WASI,
 
 echo
 echo "── build ──"
-# web/wasm/target.json is TinyGo's wasm target with a 1 MB linear-memory
-# stack in place of the toolchain's 64 KB: the readers recurse once per
-# nesting level, the entry refuses a document at 1000 levels and a token at
-# 500 (internal/report/nesting.go states the trap depths those sit under),
-# and the small stack overflowed at 125. The second build, on the stock
-# target, is the fixture that proves the loader recovers from a trap; it is
-# not the module anyone runs.
-#
-# -opt=z and wasm-opt -Oz rather than s. With its findings, the engine built
-# at s is past the brotli budget above, and z keeps the whole engine in the
-# browser within it. z is the slower of the two, and a caller that re-reads a
-# policy as it is edited calls the engine on every change, so the time z adds
-# is measured with the bytes it saves by the last step below, on every build,
-# and the choice can be revisited from numbers.
-#
-# -panic=trap: a panic is a trap, without its message text, which is the
-# only thing given up. It measured about 6.3 KB smaller gzipped, at no
-# measurable cost in time, and the loader replaces an instance that trapped
-# (web/engine/engine.ts). The trapping fixture is built the same way, so that
+# The module, by web/engine/module.sh, which holds how it is built and why.
+# The second build, on TinyGo's stock target, whose stack is 64 KB, is the
+# fixture that proves the loader recovers from a trap; it is not the module
+# anyone runs. It is built with a panic as a trap, as the module is, so that
 # the recovery it proves is the real module's.
-#
-# The version the findings name is the commit's, as scripts/version.sh
-# describes it: the tag alone on a release, as `go install …@v0.2.0` records
-# it for the command, and the same rule make release names its files by.
-version=$(scripts/version.sh)
-export CLOUDARQ_ENGINE_VERSION="$version"
-stamp=(-ldflags "-X main.version=$version")
-# The custom sections are stripped: wasm-opt drops TinyGo's name section on
-# its own and keeps producers and target_features, which no browser reads
-# (the custom sections step below holds the module to that). The -opt=s
-# build below is stripped the same way, so that what it is compared on is
-# the code alone.
-strip=(--strip-debug --strip-producers --strip-target-features)
-#
-# --dae-optimizing runs once before -Oz, where it removes the parameters no
-# callee reads, the arguments every caller passes as the same constant and
-# the results no caller uses, and -Oz then works on the smaller calls. -Oz
-# runs the same pass among its own, so after it the pass finds nothing more
-# and the module is the same byte for byte; before it, with version "fixed",
-# it took 946 bytes off the brotli size (390,774 to 389,828 with the strip
-# above), and twice before it took no more than once. These were measured
-# with Binaryen's wasm-opt version 132. TinyGo's release carries a wasm-opt
-# of its own, version 116, which answers first when TinyGo's directory comes
-# first on the PATH; on 116 this line writes a module 659 bytes larger under
-# brotli than it does without the pass, so Binaryen's must come first. The
-# -opt=s build below takes the same pass before -Os, for the same reason the
-# strip is shared; there it took 850 bytes off.
-tinygo build -o "$work/engine.wasm" -target web/wasm/target.json -buildmode=c-shared -scheduler=none -opt=z -no-debug -panic=trap "${stamp[@]}" ./web/wasm
+build_module z "$work/engine.wasm" "$work/cloudarq.wasm"
 tinygo build -o "$work/trapping.wasm" -target wasm -buildmode=c-shared -scheduler=none -opt=z -no-debug -panic=trap "${stamp[@]}" ./web/wasm
-wasm-opt --dae-optimizing -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
-  --enable-mutable-globals --enable-reference-types --enable-multivalue \
-  "${strip[@]}" "$work/engine.wasm" -o "$work/cloudarq.wasm"
 go build -o "$work/native" ./web/wasm/native
 echo "built $work/cloudarq.wasm"
 
@@ -117,7 +69,7 @@ echo
 echo "── size ──"
 raw=$(stat -f %z "$work/cloudarq.wasm" 2>/dev/null || stat -c %s "$work/cloudarq.wasm")
 gz=$(gzip -9 -c "$work/cloudarq.wasm" | wc -c | tr -d ' ')
-br=$(brotli -q 11 -c "$work/cloudarq.wasm" | wc -c | tr -d ' ')
+br=$(brotli_bytes "$work/cloudarq.wasm")
 before=$(stat -f %z "$work/engine.wasm" 2>/dev/null || stat -c %s "$work/engine.wasm")
 echo "tinygo:   $before bytes raw"
 echo "wasm-opt: $raw bytes raw, $gz bytes gzip -9, $br bytes brotli -q 11"
@@ -150,11 +102,7 @@ if [ "$checked" -eq 0 ]; then
 fi
 echo "census: none of the $checked keys only the census whole carries is in the engine; it links the tenancy data alone ($census_dir)"
 
-if [ "$br" -gt "$budget_brotli" ]; then
-  echo "FAIL: $br bytes brotli exceeds the budget of $budget_brotli"
-  exit 1
-fi
-echo "size: $br bytes brotli is within the budget of $budget_brotli"
+hold_to_budget "$br"
 
 echo
 echo "── custom sections ──"
@@ -244,11 +192,8 @@ echo "── what -opt=s would cost ──"
 # Not spent, and measured rather than remembered: the same engine built for
 # speed, its compressed size against the budget and its time on the
 # 50-statement policy the differential wrote.
-tinygo build -o "$work/engine-s.wasm" -target web/wasm/target.json -buildmode=c-shared -scheduler=none -opt=s -no-debug -panic=trap "${stamp[@]}" ./web/wasm
-wasm-opt --dae-optimizing -Os --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
-  --enable-mutable-globals --enable-reference-types --enable-multivalue \
-  "${strip[@]}" "$work/engine-s.wasm" -o "$work/cloudarq-s.wasm"
-br_s=$(brotli -q 11 -c "$work/cloudarq-s.wasm" | wc -c | tr -d ' ')
+build_module s "$work/engine-s.wasm" "$work/cloudarq-s.wasm"
+br_s=$(brotli_bytes "$work/cloudarq-s.wasm")
 opt_s="$work/cloudarq-s.wasm" opt_z="$work/cloudarq.wasm" fifty="$work/fifty-statements.json" \
 br_s="$br_s" br_z="$br" budget="$budget_brotli" node --input-type=module -e '
 import { readFileSync } from "node:fs";

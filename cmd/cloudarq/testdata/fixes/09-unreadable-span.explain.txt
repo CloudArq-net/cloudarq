@@ -12,9 +12,9 @@ cloudarq admits, who and how:
     ask  aws:111122223333 · Is aws:111122223333 yours?
     fix  In statement 1 ("Partner"), lines 4-10, remove "111122223333" from Principal.AWS.
          Grant 1 is taken out, and no grant left lets aws:111122223333 in by name.
-         after it: Nothing outside your company can assume this role.
+         after it: Not ruled out: anyone, through aws:444455556666.
          sha256 of the policy after it: 46d8dafd4c08bd854d9643c65e28b7564a174141f0c7cb17e5927a62f48a4aa6
   grant 2
-    who  aws:444455556666, declared as yours, can assume this role.
+    who  Anyone could assume this role: it trusts the principals of aws:444455556666, declared as yours; who can act as them is not followed.
          written 444455556666 at line 7 Principal.AWS
     how  Statement 1 ("Partner"), lines 4-10, names this account, on condition that aws:sourceaccount was not evaluated, so the set shown is an upper bound.

@@ -5,13 +5,13 @@ sha256 fdf8a1b114c1062dc6938cc6804bb3a196edd2d5aede9e3c39c5bea8e514d191
 
 lambda.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
   ──
-  Cloud services        unknown  grant 1  lambda.amazonaws.com can assume this role; who can make it act is not read.
+  Cloud services        unknown  grant 1  lambda.amazonaws.com can assume this role for functions in this account, among other uses; who can make it act is not read.
 
 This can narrow the rings and was not read: the organisation's resource control policies.
 
@@ -20,16 +20,11 @@ This role admits lambda.amazonaws.com, acting for whoever can make it act: no co
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
-  1  lambda.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+  1  lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 91 bytes · line 1 · issuer at line 1 Principal · sha256 94e5ece07fb279ac5f206c4e51b9e91fc5a7ec133f72576d4b05654af96a3844
 
@@ -40,7 +35,7 @@ sha256 244ba2f598bfaa12111592c6b246d3dee9ea67b86cce9b9a1f79dae9a919e2f6
 
 organizations.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -55,16 +50,11 @@ This role admits organizations.amazonaws.com, acting for whoever can make it act
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
   1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5
 
@@ -75,7 +65,7 @@ sha256 244ba2f598bfaa12111592c6b246d3dee9ea67b86cce9b9a1f79dae9a919e2f6
 
 organizations.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -90,16 +80,11 @@ This role admits organizations.amazonaws.com, acting for whoever can make it act
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
   1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5
 
@@ -110,7 +95,7 @@ sha256 1d12a562c56350ba1aa04466b436c355f3f2d5b1f22a3a388f2f4bcf266af600
 
 A named outsider can assume this role; so can a cloud service.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact    grant 2  aws:111122223333 can assume this role and is not declared as yours.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -127,16 +112,11 @@ This role admits organizations.amazonaws.com, acting for whoever can make it act
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
   1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5
 
@@ -163,7 +143,7 @@ sha256 244ba2f598bfaa12111592c6b246d3dee9ea67b86cce9b9a1f79dae9a919e2f6
 
 organizations.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -178,16 +158,11 @@ This role admits organizations.amazonaws.com, acting for whoever can make it act
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
   1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5
 
@@ -198,7 +173,7 @@ sha256 244ba2f598bfaa12111592c6b246d3dee9ea67b86cce9b9a1f79dae9a919e2f6
 
 organizations.amazonaws.com can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -213,15 +188,10 @@ This role admits organizations.amazonaws.com, acting for whoever can make it act
 Who can make the service act, or receives its session, is not read: who gets in through it is not known.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
-sub              any     any subject · no condition names it
 any other claim  any     unconstrained · no condition names it
 
 notes
   1  organizations.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
      anomaly · service-principal · Service · statement[0].Principal
-
-a token this grant admits
-  {}
-The decoded payload. A claim not shown is unconstrained by this grant, and none of the claims shown names an identity: whoever holds a token like this is admitted.
 
 statement[0] · offset 37 · 98 bytes · line 1 · issuer at line 1 Principal · sha256 7a9faa06ce0bee115770b5a6e7002a454806d26734b66ffc7ec0525edd8387a5

@@ -6,9 +6,10 @@ declared as yours.
 
 **Expected.** The partner is a named outsider with a proven fix: in statement 1 (`Partnér`, as
 the Sid decodes), lines 4-9, remove `"arn:aws:iam::111122223333:r\u006fot"` from `Principal.AWS`,
-quoted as it is written so that it can be found in the file. The policy then opens on "Nothing
-outside your company can assume this role." Your role has the fix it would have as an outsider's,
-quoted with its `\/` as written.
+quoted as it is written so that it can be found in the file. The policy then opens on "Not ruled
+out: anyone, through role deploy.": the role is in the account declared, not in the read, so who can
+assume it is not followed, and anyone is not ruled out through it. Your role has the fix it
+would have as an outsider's, quoted with its `\/` as written; `--explain` does not print it.
 
 **Why.** Where a principal is written is read from the decoder's offsets, never searched for: the
 literal's bytes run from its opening quote to just past its closing one, escapes and all, and decode

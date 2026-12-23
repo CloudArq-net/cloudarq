@@ -41,7 +41,7 @@ func fakeGcloud(mode string, args []string) int {
 		fmt.Fprintf(os.Stderr, "fake gcloud: asked %q\n", args)
 		return 3
 	}
-	fmt.Fprintln(os.Stderr, "WARNING: you are signed in as "+gcloudAccount+"; your home is "+os.Getenv("HOME"))
+	fmt.Fprintln(os.Stderr, "WARNING: you are signed in as "+gcloudAccount+"; your home is "+os.Getenv(homeVariable))
 	if mode == "renewal-fails" {
 		called := os.Getenv(fakeGcloudCalled)
 		if _, err := os.Stat(called); err == nil {
@@ -101,14 +101,8 @@ func gcpEnvironment(t *testing.T, mode string, script map[string]func() (int, st
 	gcpEndpoints.resourceManager, gcpEndpoints.iam, gcpEndpoints.cloudAsset = server.URL, server.URL, server.URL
 	t.Cleanup(func() { gcpEndpoints = saved })
 
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := t.TempDir()
-	if err := os.Symlink(binary, filepath.Join(bin, "gcloud")); err != nil {
-		t.Fatal(err)
-	}
+	asCommand(t, bin, "gcloud")
 	t.Setenv("PATH", bin)
 	t.Setenv(fakeGcloudMode, mode)
 	return stand
@@ -270,7 +264,7 @@ func TestAGoogleCloudReadNamesAProjectByNumberToo(t *testing.T) {
 func TestGcloudThatFailsWritesNoBundleNamesNoOneAndExits1(t *testing.T) {
 	stand := gcpEnvironment(t, "refuse", gcpProjectScript())
 	home := filepath.Join(t.TempDir(), "janequill")
-	t.Setenv("HOME", home)
+	t.Setenv(homeVariable, home)
 	code, out, said := ran(t, "gcp", "--project", gcpProject)
 	if code != exitFailed || out != "" {
 		t.Fatalf("exit %d, stdout %+q", code, out)

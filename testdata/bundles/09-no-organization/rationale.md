@@ -17,7 +17,8 @@ The findings say the Organization was not read, `"organization": {"status": "not
 nothing of it: `suggested` and every `would_move` are empty.
 
 The account the scan read, `123456789012`, is recognised as yours in every bundle, this one too:
-the findings' `recognised` names it, and each answer's echo carries it under `recognitions`. No
+the findings' `recognised` names it, and each answer's echo carries it under `recognitions`, with
+`memberships` empty beside it: the bundle read no Organization, so it held no account in one. No
 grant here is pinned to it, so it moves nothing, and each answer is the one `AdmitsFor` gives its
 trust policy alone, byte for byte, but for that echo.
 

@@ -368,7 +368,7 @@ func TestEveryGrantBindsAgainFromItsBytes(t *testing.T) {
 	}
 	a := Answer{Document: r.document(), Grants: []Grant{{Populations: []Population{{}}}}}
 	pop := ring.Population{Place: ring.Outsider, Owners: []ring.Owner{{Value: "acme"}}}
-	placed := placeParts([]trust.Grant{r.grants[0].grant}, []int{1}, nil, nil)
+	placed := placeParts([]trust.Grant{r.grants[0].grant}, []int{1}, ring.Declarations{}, nil)
 	fix := r.prove(0, pop, a.Document.Statements[0], placed, ring.Declarations{}, nil, 1)
 	if fix.Check != checkGrants || fix.Sentence != "No fix the engine can prove yet: grant 1, bound again from its member's and its provider's bytes, states another grant than it does in this bundle, so what removing this member leaves is not known." {
 		t.Errorf("%+v", fix)

@@ -78,7 +78,9 @@ const issuedBefore = "Tokens and sessions issued before the change keep working 
 // policy opens on after it and the digest of the policy it leaves, which is
 // the digest of the policy with the principal removed by hand, or of the
 // policy that lets no one in where removing it would leave no statement;
-// or why no fix can be proven yet.
+// or why no fix can be proven yet. The partner's account declared as
+// yours is left after the fix, with anyone not ruled out through it, since
+// who can act as its principals is not read.
 func TestExplainSaysTheFix(t *testing.T) {
 	const policy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"},{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":["arn:aws:iam::111122223333:root","444455556666"]},"Action":"sts:AssumeRole"}]}`
 	const twice = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["111122223333","arn:aws:iam::111122223333:root"]},"Action":"sts:AssumeRole"}]}`
@@ -100,7 +102,7 @@ func TestExplainSaysTheFix(t *testing.T) {
 		{"a principal removed", []string{"--owner", "aws:444455556666", path}, []string{
 			`    fix  In statement 2 ("Partner"), line 1, remove "arn:aws:iam::111122223333:root" from Principal.AWS.`,
 			"         Grant 2 is taken out, and no grant left lets aws:111122223333 in by name.",
-			"         after it: ec2.amazonaws.com can assume this role.",
+			"         after it: Not ruled out: anyone, through aws:444455556666; a cloud service can assume it.",
 			"         sha256 of the policy after it: " + hex.EncodeToString(sum[:]),
 		}},
 		{"the policy replaced", []string{only}, []string{
@@ -154,14 +156,15 @@ func TestExplainSaysAWSManagedRolesCannotBeEdited(t *testing.T) {
 
 // With --explain, the reader's own account is never told how to shut
 // itself out: no fix is printed for the population declared as yours,
-// while the partner beside it keeps its own.
+// which is with anyone, not known, since who can act as its principals
+// is not read, while the partner beside it keeps its own.
 func TestExplainPrintsNoFixForWhatIsYours(t *testing.T) {
 	path := "../../testdata/fixes/07-statement-holding-your-own-account/aws.json"
 	got := ask(t, "--explain", "--owner", "aws:444455556666", path)
 	if got.code != 0 {
 		t.Fatalf("exit %d, %s", got.code, got.stderr)
 	}
-	_, yours, ok := strings.Cut(got.stderr, "\n    who  aws:444455556666, declared as yours, can assume this role.\n")
+	_, yours, ok := strings.Cut(got.stderr, "\n    who  Anyone could assume this role: it trusts the principals of aws:444455556666, declared as yours; who can act as them is not followed.\n")
 	if !ok {
 		t.Fatalf("no population is declared as yours:\n%s", got.stderr)
 	}

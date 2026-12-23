@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1933,7 +1934,7 @@ func TestUnreadableForms(t *testing.T) {
 func TestShapesNoTermHolds(t *testing.T) {
 	pins := func(string) []Owner { return []Owner{githubName("acme")} }
 	for _, s := range []eval.StringSet{eval.Any(), eval.None()} {
-		if got := confineShape(eval.ShapeOf(s), exactly(pins), pins); got.owners != nil || got.unread {
+		if got := confineShape(eval.ShapeOf(s), exactly(pins), exactly(pins)); got.owners != nil || got.unread {
 			t.Errorf("%s confines to %+v", s, got)
 		}
 	}
@@ -1941,9 +1942,18 @@ func TestShapesNoTermHolds(t *testing.T) {
 
 // TestAWSPrincipals: the pseudo-issuer's tenancy facts are the parser's. An
 // account or organisation pinned exactly, or an ARN whose prefix runs
-// through the account's closing colon, is a named outsider; anything else
-// read exactly is anyone with an AWS account; an Unknown on a tenancy claim
-// leaves that unknown.
+// through the account's closing colon, is a named outsider. A value or a
+// pattern on a tenancy claim that settles no account or organisation leaves
+// anyone with an AWS account unknown, whoever is declared: AWS gives an
+// account or an organisation its id, so such a pattern confines callers to
+// the accounts it may match, which nobody chose and which may hold the
+// user's own, and such a value may match none. That holds of an ARN cut
+// before the account's closing colon, one whose account holds a wildcard,
+// one with a wildcard before the account, and one in another case than
+// AWS writes; of an account or organisation by pattern; and of a value no
+// account or organisation id is. Nothing on a tenancy claim, or only
+// claims that name no tenant, is anyone with an AWS account, exactly; an
+// Unknown on a tenancy claim leaves that unknown.
 func TestAWSPrincipals(t *testing.T) {
 	account := awsTenant(ScopeAccount, "111122223333")
 	cases := []struct {
@@ -1957,12 +1967,31 @@ func TestAWSPrincipals(t *testing.T) {
 		{"an organisation", eval.Term{"aws:principalorgid": eval.Exact("o-a1b2c3d4e5")}, "", "outsider exact [" + awsTenant(ScopeOrganisation, "o-a1b2c3d4e5").String() + "]", Pinned},
 		{"a role", eval.Term{"aws:principalarn": eval.Exact("arn:aws:iam::111122223333:role/deploy")}, "", "outsider exact [" + account.String() + "]", Pinned},
 		{"a role pattern closed", eval.Term{"aws:principalarn": like("arn:aws:iam::111122223333:role/*")}, "", "outsider exact [" + account.String() + "]", Pinned},
-		{"an account not closed", eval.Term{"aws:principalarn": like("arn:aws:iam::11112222333*")}, "", "platform exact", Unpinned},
-		{"any account", eval.Term{"aws:principalarn": like("arn:aws:iam::*:role/deploy")}, "", "platform exact", Unpinned},
-		{"an account by pattern", eval.Term{"aws:principalaccount": like("11112222333?")}, "", "platform exact", Unpinned},
-		{"anonymous", eval.Term{"aws:principalaccount": eval.Exact("anonymous")}, "", "platform exact", Unpinned},
+		{"a role pattern closed, the account declared", eval.Term{"aws:principalarn": like("arn:aws:iam::111122223333:*")}, "aws:111122223333", "yours exact [" + declaredAs(account).String() + "]", Pinned},
+		{"an account not closed", eval.Term{"aws:principalarn": like("arn:aws:iam::11112222333*")}, "", "platform unknown", UnreadConstraint},
+		{"an account's digits, the colon not written", eval.Term{"aws:principalarn": like("arn:aws:iam::111122223333*")}, "", "platform unknown", UnreadConstraint},
+		{"an account's digits, the colon not written, the account declared", eval.Term{"aws:principalarn": like("arn:aws:iam::111122223333*")}, "aws:111122223333", "platform unknown", UnreadConstraint},
+		{"a digit of the account left open", eval.Term{"aws:principalarn": like("arn:aws:iam::11112222333?:*")}, "", "platform unknown", UnreadConstraint},
+		{"a digit of the account left open, the account declared", eval.Term{"aws:principalarn": like("arn:aws:iam::11112222333?:*")}, "aws:111122223333", "platform unknown", UnreadConstraint},
+		{"a wildcard before the account", eval.Term{"aws:principalarn": like("arn:*:iam::111122223333:*")}, "", "platform unknown", UnreadConstraint},
+		{"a wildcard before the account, the account declared", eval.Term{"aws:principalarn": like("arn:*:iam::111122223333:*")}, "aws:111122223333", "platform unknown", UnreadConstraint},
+		{"an ARN in upper case", eval.Term{"aws:principalarn": like("ARN:AWS:IAM::111122223333:*")}, "", "platform unknown", UnreadConstraint},
+		{"an ARN in upper case, the account declared", eval.Term{"aws:principalarn": like("ARN:AWS:IAM::111122223333:*")}, "aws:111122223333", "platform unknown", UnreadConstraint},
+		{"any account", eval.Term{"aws:principalarn": like("arn:aws:iam::*:role/deploy")}, "", "platform unknown", UnreadConstraint},
+		{"an ARN with no resource", eval.Term{"aws:principalarn": eval.Exact("arn:aws:iam::111122223333")}, "", "platform unknown", UnreadConstraint},
+		{"an ARN in upper case, exactly", eval.Term{"aws:principalarn": eval.Exact("ARN:AWS:IAM::111122223333:role/deploy")}, "", "platform unknown", UnreadConstraint},
+		{"an account by pattern", eval.Term{"aws:principalaccount": like("11112222333?")}, "", "platform unknown", UnreadConstraint},
+		{"an account by its start, the account declared", eval.Term{"aws:principalaccount": like("1111*")}, "aws:111122223333", "platform unknown", UnreadConstraint},
+		{"an account holding a wildcard, exactly", eval.Term{"aws:principalaccount": eval.Exact("1111*")}, "", "platform unknown", UnreadConstraint},
+		{"anonymous", eval.Term{"aws:principalaccount": eval.Exact("anonymous")}, "", "platform unknown", UnreadConstraint},
+		{"an organisation by pattern", eval.Term{"aws:principalorgid": like("o-exampleorgi?")}, "", "platform unknown", UnreadConstraint},
+		{"an organisation by its start, the organisation declared", eval.Term{"aws:principalorgid": like("o-a1b2*")}, "aws:o-a1b2c3d4e5", "platform unknown", UnreadConstraint},
+		{"an organisation holding a wildcard, exactly", eval.Term{"aws:principalorgid": eval.Exact("o-a1b2*")}, "", "platform unknown", UnreadConstraint},
+		{"an organisation id too short", eval.Term{"aws:principalorgid": eval.Exact("o-abc")}, "", "platform unknown", UnreadConstraint},
 		{"two accounts", eval.Term{"aws:principalaccount": either(eval.Exact("111122223333"), eval.Exact("444455556666"))}, "", "outsider exact [" + account.String() + "; " + awsTenant(ScopeAccount, "444455556666").String() + "]", Pinned},
-		{"an account or anyone", eval.Term{"aws:principalaccount": either(eval.Exact("111122223333"), like("4*"))}, "", "platform exact", Unpinned},
+		{"an account or a pattern", eval.Term{"aws:principalaccount": either(eval.Exact("111122223333"), like("4*"))}, "", "platform unknown", UnreadConstraint},
+		{"an account beside an ARN that settles none", eval.Term{"aws:principalaccount": eval.Exact("111122223333"), "aws:principalarn": like("arn:aws:iam::1111*")}, "", "outsider exact [" + account.String() + "]", Pinned},
+		{"an account beside an ARN that settles none, the account declared", eval.Term{"aws:principalaccount": eval.Exact("111122223333"), "aws:principalarn": like("arn:aws:iam::1111*")}, "aws:111122223333", "yours exact [" + declaredAs(account).String() + "]", Pinned},
 		{"an external id", eval.Term{"sts:externalid": eval.Exact("vendor-abc")}, "", "platform exact", Unpinned},
 		{"a principal type", eval.Term{"aws:principaltype": eval.Exact("AssumedRole")}, "", "platform exact", Unpinned},
 		{"everyone", eval.Term{}, "", "platform exact", Unpinned},
@@ -2147,7 +2176,9 @@ func TestIssuerlessGrants(t *testing.T) {
 // and nothing else does. A service the parser's table of intermediaries
 // lists is placed as one assuming a role for identities outside IAM, on the
 // same line and as unknown: who receives its session is set in the
-// service's own resources.
+// service's own resources. One its table of workloads lists is placed as
+// acting for the account's own resources, and the services held out of
+// that table as any service.
 func TestSAMLAndServices(t *testing.T) {
 	const other trust.IssuerRef = "arn:aws:iam::123456789012:saml-provider/CompanySSO"
 	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
@@ -2161,13 +2192,30 @@ func TestSAMLAndServices(t *testing.T) {
 		{"a SAML provider", samlVendor, "", "saml unknown [" + samlOwner(samlVendor).String() + "]", SAMLProvider},
 		{"the provider declared", samlVendor, "saml:" + string(samlVendor), "people unknown [" + declaredAs(samlOwner(samlVendor)).String() + "]", SAMLProvider},
 		{"another provider declared", samlVendor, "saml:" + string(other), "saml unknown [" + samlOwner(samlVendor).String() + "]", SAMLProvider},
-		{"a service", service("ec2.amazonaws.com"), "saml:" + string(samlVendor), "service unknown", ServicePrincipal},
+		{"a service", service("events.amazonaws.com"), "saml:" + string(samlVendor), "service unknown", ServicePrincipal},
 		{"IAM Roles Anywhere", service("rolesanywhere.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"the IoT credentials provider", service("credentials.iot.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"Systems Manager", service("ssm.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"EKS Pod Identity", service("pods.eks.amazonaws.com"), "aws:111122223333", "service unknown", ServiceIntermediary},
 		{"Transfer Family", service("transfer.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"a partition's suffix no row holds", service("rolesanywhere.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
+		{"Lambda", service("lambda.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"Lambda spelled in capitals", service("Lambda.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"ECS tasks, held to no account", service("ecs-tasks.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"ECS tasks spelled in capitals, held to no account", service("ECS-Tasks.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"ECS tasks in another partition's suffix", service("ecs-tasks.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
+		{"ECS's own principal, which is not the tasks'", service("ecs.amazonaws.com"), "", "service unknown", ServicePrincipal},
+		{"Lambda in another partition's suffix", service("lambda.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
+		{"EC2", service("ec2.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"EC2 in another partition's suffix", service("ec2.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
+		// held out of the table of workloads: Bedrock and Config act for the
+		// account's own resources only where the trust names the account,
+		// which is not read, and no sentence says whose rules or trails
+		// EventBridge and CloudTrail act for
+		{"Bedrock", service("bedrock.amazonaws.com"), "", "service unknown", ServicePrincipal},
+		{"Config", service("config.amazonaws.com"), "", "service unknown", ServicePrincipal},
+		{"EventBridge", service("events.amazonaws.com"), "", "service unknown", ServicePrincipal},
+		{"CloudTrail", service("cloudtrail.amazonaws.com"), "", "service unknown", ServicePrincipal},
 	}
 	for _, c := range cases {
 		p := Classify(grantOf(c.issuer, eval.Term{}), Facts{PrincipalModelled: true}, declare(t, c.declared))
@@ -2323,7 +2371,7 @@ func TestRendering(t *testing.T) {
 		{Place(7).String(), "place(7)"},
 		{Place(-1).String(), "place(-1)"},
 		{State(2).String(), "state(2)"},
-		{Basis(17).String(), "basis(17)"},
+		{Basis(20).String(), "basis(20)"},
 		{Outcome(3).String(), "outcome(3)"},
 		{Scope(8).String(), "scope(8)"},
 		{Kind(2).String(), "kind(2)"},
@@ -2343,6 +2391,9 @@ func TestRendering(t *testing.T) {
 		{tenantOwner(eksIssuer, "x", KindID).Declaration(), "issuer:" + string(eksIssuer)},
 		{(Declaration{Namespace: NamespaceGitHub, Name: "acme"}).String(), "github:acme"},
 		{(Declaration{Namespace: NamespaceAWS, Value: "111122223333"}).String(), "aws:111122223333"},
+		{hcpTerraformName("acme").Declaration(), "terraform:acme"},
+		{(Owner{Issuer: hcpIssuer, Namespace: NamespaceTerraform, Scope: ScopeOwner, Kind: KindID, Value: "org-AbC123"}).Declaration(), ""},
+		{(Declaration{Namespace: NamespaceTerraform, Scope: ScopeOwner, Name: "acme"}).String(), "terraform:acme"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -2554,7 +2605,7 @@ func TestAnIntersectionIsABoundOrAdmitsNobodyWhenAPatternOfItIs(t *testing.T) {
 	} {
 		value := func(string) confinement { return c.read }
 		s := eval.Shape{Kind: eval.ShapeIntersection, Members: []eval.Shape{pattern, {Kind: eval.ShapeExact, Text: "repo:acme/*"}}}
-		got := confineShape(s, value, pins)
+		got := confineShape(s, value, exactly(pins))
 		if got.owners == nil || got.bounded != c.bounded || got.none != c.none {
 			t.Errorf("%s, met with a pattern: read %+v, want owners, bounded %v, none %v", c.name, got, c.bounded, c.none)
 		}
@@ -3520,4 +3571,366 @@ func TestAHeldMembershipMovesOnlyItsAccountInward(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestAServiceIsBoundToTheAccountByWhatItsReadingRestsOn: the ground of a
+// service's population says what binds it to the role's own account. A
+// service whose row records that its role is passed to it, Lambda, EC2 and
+// ECS tasks, rests on IAM's rule on passing whatever its statement writes,
+// unless the trust binds it by a condition of its own (Facts.Bound), which
+// binds any service; either way it acts for the account's own resources,
+// on basis ServiceAccountWorkload, except where nobody said which account
+// was read and a condition of its statement pins accounts, which may not
+// be the role's own: then it is a service like any other, on ground
+// pass-rule still. A Deny moves no other service's basis.
+// Config and Bedrock record no passing, and a service no table lists,
+// another partition's suffix, an intermediary and the face of "*" are
+// bound by nothing else read.
+func TestAServiceIsBoundToTheAccountByWhatItsReadingRestsOn(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
+	held := func(accounts ...string) *aws.SourceReading { return &aws.SourceReading{Pins: [][]string{accounts}} }
+	bare := func(name string) trust.Grant { return grantOf(service(name), eval.Term{}) }
+	unread := func(name string) trust.Grant {
+		g := bare(name)
+		g.Admits = g.Admits.WithCaveat(eval.Caveat{Claim: "aws:sourceaccount", Reason: "not read", Source: "test"})
+		return g
+	}
+	narrowed := grantOf(service("ecs-tasks.amazonaws.com"), eval.Term{"aws:principaltag/team": eval.Exact("a")})
+	read := Facts{PrincipalModelled: true, Account: own}
+	for _, c := range []struct {
+		name   string
+		grant  trust.Grant
+		facts  Facts
+		basis  Basis
+		ground Ground
+	}{
+		{"Lambda", bare("lambda.amazonaws.com"), read, ServiceAccountWorkload, PassRule},
+		{"Lambda under a condition held to the account or another", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: held(own, other)}, ServiceAccountWorkload, PassRule},
+		{"Lambda under a condition pinning an account, no account read", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal, PassRule},
+		{"EC2, no account read", bare("ec2.amazonaws.com"), Facts{PrincipalModelled: true}, ServiceAccountWorkload, PassRule},
+		{"ECS tasks with no condition", bare("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}}, ServiceAccountWorkload, PassRule},
+		{"ECS tasks with no condition, no account read", bare("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Sources: &aws.SourceReading{}}, ServiceAccountWorkload, PassRule},
+		{"ECS tasks in capitals", bare("ECS-Tasks.amazonaws.com"), read, ServiceAccountWorkload, PassRule},
+		{"ECS tasks held to the account read", unread("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: held(own), Bound: true}, ServiceAccountWorkload, TrustCondition},
+		{"Config held to the account read", unread("config.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: held(own), Bound: true}, ServiceAccountWorkload, TrustCondition},
+		// bound by a Deny, the place of a service resting on passing
+		// does not move, and no other's does
+		{"ECS tasks bound by a Deny", bare("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}, Bound: true}, ServiceAccountWorkload, TrustCondition},
+		{"Config bound by a Deny", bare("config.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}, Bound: true}, ServicePrincipal, TrustCondition},
+		{"Lambda bound by its condition", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Bound: true}, ServiceAccountWorkload, TrustCondition},
+		{"a service no table lists, bound", bare("sns.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Bound: true}, ServicePrincipal, TrustCondition},
+		{"an intermediary, bound", bare("rolesanywhere.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Bound: true}, ServiceIntermediary, TrustCondition},
+		// held by its conditions without being told it is bound, as no
+		// caller says, a service rests on passing or on nothing
+		{"ECS tasks held, told nothing of a binding", unread("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload, PassRule},
+		{"ECS tasks under a condition pinning an account, no account read", unread("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal, PassRule},
+		{"ECS tasks under a condition not read", unread("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}}, ServiceAccountWorkload, PassRule},
+		{"ECS tasks narrowed by a condition read", narrowed, read, ServiceAccountWorkload, PassRule},
+		{"Config with no condition", bare("config.amazonaws.com"), read, ServicePrincipal, GroundNotRead},
+		{"Bedrock with no condition", bare("bedrock.amazonaws.com"), read, ServicePrincipal, GroundNotRead},
+		{"a service no table lists", bare("sns.amazonaws.com"), read, ServicePrincipal, GroundNotRead},
+		{"ECS tasks in another partition's suffix", bare("ecs-tasks.amazonaws.com.cn"), read, ServicePrincipal, GroundNotRead},
+		{"an intermediary", bare("rolesanywhere.amazonaws.com"), read, ServiceIntermediary, GroundNotRead},
+	} {
+		p := Classify(c.grant, c.facts, nil)
+		if len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Ground != c.ground || p.Populations[0].Place != Service || p.Populations[0].State != StateUnknown {
+			t.Errorf("%s: %+v, want one unknown service on %v, ground %v", c.name, p.Populations, c.basis, c.ground)
+		}
+	}
+	for _, pop := range Classify(grantOf("", eval.Term{}), Facts{PrincipalModelled: true, Issuerless: aws.AWSServicesAndAccountSAMLProviders}, nil).Populations {
+		if pop.Ground != GroundNotRead {
+			t.Errorf("the face of *: %v on ground %v", pop.Basis, pop.Ground)
+		}
+	}
+	for g, want := range map[Ground]string{GroundNotRead: "not-read", PassRule: "pass-rule", TrustCondition: "trust-condition"} {
+		if g.String() != want {
+			t.Errorf("ground %d is written %q, want %q", g, g.String(), want)
+		}
+	}
+}
+
+// TestAHeldServiceIsTheAccountsOwnOnlyWhereTheTrustHoldsIt: Config and
+// Bedrock assume a role for a resource of whichever account a request
+// names, so each is placed as acting for the account's own resources only
+// where the conditions of its statement, together, hold every request to
+// the account read, and where nobody said which account was read, or the
+// conditions name another, it stays a service like any other. ECS tasks
+// are given their role by passing it, which IAM confines to the role's own
+// account, so they act for the account's own tasks wherever the conditions
+// may hold a request to it, as Lambda does; where nobody said which
+// account was read and the conditions pin one, whether it is the role's
+// own is not known, and they are a service like any other. A service the
+// held table does not list is not moved by such a condition. Conditions
+// that share no account admit no request, so the grant admits nobody,
+// whether or not an account was read.
+func TestAHeldServiceIsTheAccountsOwnOnlyWhereTheTrustHoldsIt(t *testing.T) {
+	const own, other, third = "111122223333", "444455556666", "777788889999"
+	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
+	held := func(accounts ...string) *aws.SourceReading { return &aws.SourceReading{Pins: [][]string{accounts}} }
+	for _, c := range []struct {
+		name    string
+		service string
+		facts   Facts
+		basis   Basis
+	}{
+		{"Config held to the account read", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
+		{"Bedrock held to the account read", "bedrock.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
+		{"ECS tasks held to the account read", "ecs-tasks.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
+		{"ECS tasks held to the account or another", "ecs-tasks.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own, other)}, ServiceAccountWorkload},
+		{"ECS tasks held to an account, no account read", "ecs-tasks.amazonaws.com", Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal},
+		{"ECS tasks with no condition read", "ecs-tasks.amazonaws.com", Facts{PrincipalModelled: true, Account: own}, ServiceAccountWorkload},
+		{"Config in capitals", "Config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
+		{"Config held to another account", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(other)}, ServicePrincipal},
+		{"Config held to the account or another", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own, other)}, ServicePrincipal},
+		{"Config held to the account by conditions that each name another", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{Pins: [][]string{{own, other}, {third, own}}}}, ServiceAccountWorkload},
+		{"Config with no account read", "config.amazonaws.com", Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal},
+		{"Config with no condition read", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own}, ServicePrincipal},
+		{"Config held to nothing", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}}, ServicePrincipal},
+		{"EventBridge held to the account read", "events.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServicePrincipal},
+		{"Lambda held to the account read", "lambda.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
+		{"Lambda held to an account, no account read", "lambda.amazonaws.com", Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal},
+	} {
+		p := Classify(grantOf(service(c.service), eval.Term{}), c.facts, nil)
+		if len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Place != Service || p.Populations[0].State != StateUnknown {
+			t.Errorf("%s: %+v, want one unknown service on %v", c.name, p.Populations, c.basis)
+		}
+	}
+	apart := &aws.SourceReading{Pins: [][]string{{own}, {other}}}
+	for _, account := range []string{own, ""} {
+		if p := Classify(grantOf(service("config.amazonaws.com"), eval.Term{}), Facts{PrincipalModelled: true, Account: account, Sources: apart}, nil); p.Outcome != Nobody || !p.MintsNone {
+			t.Errorf("Config held to the account and to another apart, account read %q: placed %s, MintsNone %v; want nobody", account, p, p.MintsNone)
+		}
+	}
+}
+
+// TestAServicePassedItsRoleIsShutOutWhereItsConditionsNameOnlyOtherAccounts:
+// IAM lets only the role's own account pass it to a service ("You can only
+// use the PassRole permission to pass an IAM role to a service that shares
+// the same AWS account."), so Lambda, EC2 and ECS tasks assume it only for
+// a resource of the account read, and AWS sends that account as
+// aws:SourceAccount ("The calling service passes the account ID of the
+// original resource to the called service."), a key absent from the
+// request failing a condition that needs it. Where the statement's
+// conditions name only other accounts, no request satisfies them, and the
+// grant admits nobody, as one whose conditions share no account does.
+// Where they name the account read among others, it is not shut out; read
+// with no account, which account they name is not known to be another, so
+// the grant is placed (TestAServiceIsBoundToTheAccountByWhatItsReadingRestsOn).
+// A service given its role otherwise, Config, is held to the other account
+// and stays a service like any other.
+func TestAServicePassedItsRoleIsShutOutWhereItsConditionsNameOnlyOtherAccounts(t *testing.T) {
+	const own, other, third = "111122223333", "444455556666", "777788889999"
+	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
+	for _, name := range []string{"lambda.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "ECS-Tasks.amazonaws.com"} {
+		for _, sources := range []aws.SourceReading{
+			{Pins: [][]string{{other}}},
+			{Pins: [][]string{{other, third}}},
+			{Pins: [][]string{{other}, {other}}},
+			{Pins: [][]string{{other, third}, {third, other}}},
+		} {
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: &sources}, nil)
+			if p.Outcome != Nobody || !p.MintsNone || p.Populations != nil {
+				t.Errorf("%s held to %v, read in %s: placed %s, MintsNone %v; want nobody", name, sources.Pins, own, p, p.MintsNone)
+			}
+		}
+		for _, c := range []struct {
+			name    string
+			account string
+			sources aws.SourceReading
+			basis   Basis
+		}{
+			{"held to the account read and another", own, aws.SourceReading{Pins: [][]string{{other, own}}}, ServiceAccountWorkload},
+			{"held to another, no account read", "", aws.SourceReading{Pins: [][]string{{other}}}, ServicePrincipal},
+			{"held by no pin", own, aws.SourceReading{}, ServiceAccountWorkload},
+		} {
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Sources: &c.sources}, nil)
+			if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Ground != PassRule {
+				t.Errorf("%s %s: placed %s, %+v; want one population on %v, ground pass-rule", name, c.name, p, p.Populations, c.basis)
+			}
+		}
+	}
+	p := Classify(grantOf(service("config.amazonaws.com"), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{Pins: [][]string{{other}}}}, nil)
+	if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != ServicePrincipal {
+		t.Errorf("Config held to another account: placed %s, %+v; want a service like any other", p, p.Populations)
+	}
+}
+
+// TestAServicePassedItsRoleIsShutOutWhereItsConditionsRefuseTheAccount:
+// Lambda, EC2 and ECS tasks assume a role passed to them for a resource of
+// the role's own account alone, and a request carrying aws:SourceAccount
+// carries that resource's account. Where the statement needs the key
+// present and refuses the account read in it, under StringNotEquals and
+// its kin (aws.SourceReading.ShutsOut), no request satisfies it, and the
+// grant admits nobody. Refusing it beside nothing that needs the key
+// present, which a request may then lack, or refusing another account, or
+// read with no account, the grant is placed as before, and so is Config's
+// under the same conditions, which acts for a resource of whichever
+// account a request comes from.
+func TestAServicePassedItsRoleIsShutOutWhereItsConditionsRefuseTheAccount(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
+	reading := func(conditions string) *aws.SourceReading {
+		r := aws.SourceAccounts([]byte(`{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{` + conditions + `}}`))
+		return &r
+	}
+	present := `"Null":{"aws:SourceAccount":"false"},`
+	refusing := reading(present + `"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`)
+	for _, name := range []string{"lambda.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "ECS-Tasks.amazonaws.com"} {
+		p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: refusing}, nil)
+		if p.Outcome != Nobody || !p.MintsNone || p.Populations != nil {
+			t.Errorf("%s refusing %s where it needs the key, read in it: placed %s, MintsNone %v; want nobody", name, own, p, p.MintsNone)
+		}
+		for _, c := range []struct {
+			name    string
+			account string
+			sources *aws.SourceReading
+		}{
+			{"refusing the account read alone", own, reading(`"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`)},
+			{"refusing another account where it needs the key", own, reading(present + `"StringNotEquals":{"aws:SourceAccount":"` + other + `"}`)},
+			{"refusing an account where it needs the key, no account read", "", refusing},
+		} {
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Sources: c.sources}, nil)
+			if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != ServiceAccountWorkload || p.Populations[0].Ground != PassRule {
+				t.Errorf("%s %s: placed %s, %+v; want one population acting for the account's own resources, ground pass-rule", name, c.name, p, p.Populations)
+			}
+		}
+	}
+	p := Classify(grantOf(service("config.amazonaws.com"), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: refusing}, nil)
+	if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != ServicePrincipal {
+		t.Errorf("Config refusing the account read: placed %s, %+v; want a service like any other", p, p.Populations)
+	}
+}
+
+// TestWithoutLeavesTheRefusedPopulationsOut: a placement that is not placed
+// is kept as it is, and so is one whose populations are all kept; one
+// whose every population is refused lets nobody in, by Denies; and the
+// rest land where the outermost population kept lands, the places, state
+// and owners of the refused ones dropped with them, the placement given
+// left as it was.
+func TestWithoutLeavesTheRefusedPopulationsOut(t *testing.T) {
+	acme := Owner{Issuer: "https://token.actions.githubusercontent.com", Value: "acme"}
+	anyone := Population{Term: 0, Place: Anyone, State: StateExact}
+	outsider := Population{Term: 1, Place: Outsider, State: StateUnknown, Owners: []Owner{acme}}
+	service := Population{Term: 2, Place: Service, State: StateExact}
+	whole := Placement{Outcome: Placed, Places: []Place{Anyone, Service}, State: StateExact, Populations: []Population{anyone, outsider, service}}
+	every := func(Population) bool { return true }
+	none := func(Population) bool { return false }
+
+	for _, p := range []Placement{{Outcome: Refused}, {Outcome: Nobody, MintsNone: true}} {
+		if got := p.Without(every); !reflect.DeepEqual(got, p) {
+			t.Errorf("%v without every population is %+v; want it as it was", p, got)
+		}
+	}
+	if got := whole.Without(none); !reflect.DeepEqual(got, whole) {
+		t.Errorf("without nothing refused, %+v; want %+v", got, whole)
+	}
+	if got, want := whole.Without(every), (Placement{Outcome: Nobody, Denied: true}); !reflect.DeepEqual(got, want) {
+		t.Errorf("without every population, %+v; want %+v", got, want)
+	}
+	got := whole.Without(func(pop Population) bool { return pop.Place == Anyone })
+	want := Placement{Outcome: Placed, Places: []Place{Outsider, Service}, State: StateUnknown, Owners: []Owner{acme}, Populations: []Population{outsider, service}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("without anyone, %+v; want %+v", got, want)
+	}
+	if got := whole.Without(func(pop Population) bool { return pop.Place != Service }); got.String() != "service exact" {
+		t.Errorf("without all but the service, %v; want service exact", got)
+	}
+	if !reflect.DeepEqual(whole.Populations, []Population{anyone, outsider, service}) {
+		t.Errorf("Without changed the placement it was given: %+v", whole.Populations)
+	}
+}
+
+// TestNotFollowedMovesWhatWasNotFollowedToAnyone: a placement that is not
+// placed is kept as it is, and so is one none of whose populations is
+// moved; each population moved lands with anyone, not known, on basis
+// CallersNotFollowed, keeping its term, the owners it is pinned to and what
+// the Denies of its policy did to it and nothing else, and the placement lands where its outermost population
+// then lands, the placement given left as it was.
+func TestNotFollowedMovesWhatWasNotFollowedToAnyone(t *testing.T) {
+	account := declaredAs(awsTenant(ScopeAccount, "111122223333"))
+	yours := Population{Term: 0, Place: Yours, State: StateExact, Basis: Pinned, Owners: []Owner{account}, SparedBy: []int{2, 3}, SparesNone: true, DeniesNarrow: true}
+	service := Population{Term: 1, Place: Service, State: StateExact, Basis: ServicePrincipal}
+	whole := Placement{Outcome: Placed, Places: []Place{Yours, Service}, State: StateExact, Owners: []Owner{account}, Populations: []Population{yours, service}}
+	every := func(Population) bool { return true }
+	none := func(Population) bool { return false }
+
+	for _, p := range []Placement{{Outcome: Refused}, {Outcome: Nobody, MintsNone: true}} {
+		if got := p.NotFollowed(every); !reflect.DeepEqual(got, p) {
+			t.Errorf("%v with every population not followed is %+v; want it as it was", p, got)
+		}
+	}
+	if got := whole.NotFollowed(none); !reflect.DeepEqual(got, whole) {
+		t.Errorf("with nothing moved, %+v; want %+v", got, whole)
+	}
+	got := whole.NotFollowed(func(pop Population) bool { return pop.Place == Yours })
+	moved := Population{Term: 0, Place: Anyone, State: StateUnknown, Basis: CallersNotFollowed, Owners: []Owner{account}, SparedBy: []int{2, 3}, SparesNone: true, DeniesNarrow: true}
+	want := Placement{Outcome: Placed, Places: []Place{Anyone, Service}, State: StateUnknown, Owners: []Owner{account}, Populations: []Population{moved, service}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("with yours not followed, %+v; want %+v", got, want)
+	}
+	if !reflect.DeepEqual(whole.Populations, []Population{yours, service}) {
+		t.Errorf("NotFollowed changed the placement it was given: %+v", whole.Populations)
+	}
+}
+
+// TestALinkedServicesOwnRoleActsForTheAccountsOwnResources: a service the
+// table of linked workloads lists acts for the account's own resources
+// where the role is the service-linked role AWS made for it
+// (Facts.ServiceLinked), on ground service-linked; the same service in a
+// role the account made, and a service-linked role of a service the table
+// does not list, are services like any other. A condition of the trust that
+// binds the service, and IAM's rule on passing, keep the ground they give:
+// the role being AWS's binds it only where neither does. Its statement's
+// conditions are read as for a service given its role by passing it, which
+// acts for the account's own resources too: shutting out the account read
+// (Facts.ShutOut), they admit nobody; pinning an account where nobody said
+// which was read (Facts.PinsUnread), the service is one like any other.
+func TestALinkedServicesOwnRoleActsForTheAccountsOwnResources(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	service := func(name string) trust.Grant {
+		return grantOf(trust.IssuerRef(aws.ServiceIssuerPrefix+name), eval.Term{})
+	}
+	linked := Facts{PrincipalModelled: true, Account: own, ServiceLinked: true}
+	for _, c := range []struct {
+		name   string
+		grant  trust.Grant
+		facts  Facts
+		basis  Basis
+		ground Ground
+	}{
+		{"ECS's own role", service("ecs.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"ECS's own role in capitals", service("ECS.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"ECS's own role, no account read", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, ServiceLinked: true}, ServiceAccountWorkload, ServiceLinked},
+		{"Support's own role", service("support.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"Elastic Load Balancing's own role", service("elasticloadbalancing.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"ECS's own role, bound by a condition", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, ServiceLinked: true, Bound: true}, ServiceAccountWorkload, TrustCondition},
+		{"ECS's own role, pinned where no account was read", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, ServiceLinked: true, Sources: &aws.SourceReading{Pins: [][]string{{other}}}}, ServicePrincipal, ServiceLinked},
+		{"Lambda's own role rests on passing", service("lambda.amazonaws.com"), linked, ServiceAccountWorkload, PassRule},
+		{"a role the account made trusting ECS", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, Account: own}, ServicePrincipal, GroundNotRead},
+		{"Organizations' own role", service("organizations.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
+		{"Trusted Advisor's own role", service("trustedadvisor.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
+		{"Config's own role", service("config.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
+		{"ECS in another partition's suffix", service("ecs.amazonaws.com.cn"), linked, ServicePrincipal, GroundNotRead},
+		{"an intermediary's own role", service("rolesanywhere.amazonaws.com"), linked, ServiceIntermediary, GroundNotRead},
+	} {
+		p := Classify(c.grant, c.facts, nil)
+		if len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Ground != c.ground || p.Populations[0].Place != Service || p.Populations[0].State != StateUnknown {
+			t.Errorf("%s: %+v, want one unknown service on %v, ground %v", c.name, p.Populations, c.basis, c.ground)
+		}
+	}
+	for _, sources := range []aws.SourceReading{{Pins: [][]string{{other}}}, {Pins: [][]string{{other, own}}, Refused: []string{own}}} {
+		p := Classify(service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, ServiceLinked: true, Sources: &sources}, nil)
+		if p.Outcome != Nobody || !p.MintsNone || p.Populations != nil {
+			t.Errorf("ECS's own role held to %v, refusing %v, read in %s: placed %s, MintsNone %v; want nobody", sources.Pins, sources.Refused, own, p, p.MintsNone)
+		}
+	}
+	for _, pop := range Classify(grantOf("", eval.Term{}), Facts{PrincipalModelled: true, Issuerless: aws.AWSServices, ServiceLinked: true}, nil).Populations {
+		if pop.Basis != AnyService || pop.Ground != GroundNotRead {
+			t.Errorf("the face of * in a role AWS made: %v on ground %v", pop.Basis, pop.Ground)
+		}
+	}
+	if ServiceLinked.String() != "service-linked" {
+		t.Errorf("the ground of a linked service's own role is written %q", ServiceLinked.String())
+	}
 }

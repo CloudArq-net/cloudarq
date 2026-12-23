@@ -149,7 +149,11 @@ export interface Way {
  *  enterprise, account, organisation, tenant or provider; `kind` is name or
  *  id. `listed` is written for an AWS account a vendor publishes as its
  *  own, where the grant names it by an ARN in the partition the vendor
- *  publishes it in, declared or not; it names the owner and moves no ring. */
+ *  publishes it in, declared or not; it names the owner and moves no ring.
+ *  `notYours` is written where the reader answered that the owner is not
+ *  theirs, which leaves it theirs by nothing else: pinned so, it is a named
+ *  outsider, a SAML provider's sign-ins too, not known, since the answer
+ *  says whose the provider is and not whom it signs in. */
 export interface Owner {
 	label: string;
 	declaration?: string;
@@ -160,6 +164,7 @@ export interface Owner {
 	declared: boolean;
 	recognised?: boolean;
 	recyclable: boolean;
+	notYours?: boolean;
 	listed?: Listed;
 }
 
@@ -180,7 +185,12 @@ export interface ListedUse {
 
 /** One of whom a finding's way in lets in. `kind` is platform, everyone
  *  with an account on the platform the grant's issuer is on, whose `value`
- *  is null; or aws-account, one AWS account, whose `value` is its id. */
+ *  is null; aws-account, one AWS account, whose `value` is its id;
+ *  github-owner, whoever runs a workflow in any repository of one GitHub
+ *  owner, whose `value` is the owner as the subject writes it, with its id
+ *  after an @ where it writes one; or github-repository, whoever runs one
+ *  in one repository, whose `value` is owner/repository as the subject
+ *  writes it. */
 export interface Caller {
 	kind: string;
 	value: string | null;
@@ -192,8 +202,10 @@ export interface Caller {
  *  and leaves to a wildcard, as the policy writes them, in byte order, each
  *  once and none beginning with another, and is empty where it writes
  *  none; `externalId` is required, absent, not-applicable or not-known;
- *  `management` is yes, no or not-known; `refs`, `reach` and `used` are
- *  not-read; `registrableName` and `danglingIssuer` are not-checked. */
+ *  `management` is yes, no or not-known; `refs` is any-branch,
+ *  branch-pattern or not-known for a github/ rule's finding, and not-read
+ *  for every other; `reach` and `used` are not-read; `registrableName` and
+ *  `danglingIssuer` are not-checked. */
 export interface Inputs {
 	noSecret: string;
 	ownerLeftOpen: string[];
@@ -208,17 +220,23 @@ export interface Inputs {
 
 /** What the engine finds of one way in when it meets a rule. `rule` is
  *  web-identity/no-owner, web-identity/owner-left-open,
- *  aws-account/no-external-id or aws-account/any-account. `id` and
+ *  aws-account/no-external-id, aws-account/any-account,
+ *  github/any-repository, github/any-branch or github/branch-pattern. `id` and
  *  `pairingKey` are given to the findings of a role a scan's bundle lists,
  *  and to no finding of a policy read alone, which names no role.
  *  `callers` are who the way in lets in that the rule is about, never
  *  empty. `through` is the identity provider's ARN or the service the
  *  principal names, and null for an AWS principal. `condition` is each
- *  claim the way in's term holds, written claim=rendering, empty where it
- *  holds none. `unread` are the conditions its statement writes that the
- *  grant does not read, written "operator key values", empty where it reads
- *  every one. Either is null where it is not known, never where there are
- *  none. */
+ *  claim the way in's term holds, written claim=rendering, and after them,
+ *  where Denies of the policy change whom the way in names, what each Deny
+ *  leaves of its callers, written "deny unless claim=rendering", " or "
+ *  between two claims it spares by, "claim=sha256:" with the digest of the
+ *  rendering where it lists several Organizations beside a way in held to
+ *  an account, or the like, and one "deny unless sha256:" with the digest
+ *  of them all where they take more than 512 bytes; empty where there is
+ *  neither. `unread` are the conditions its statement writes that the grant
+ *  does not read, written "operator key values", empty where it reads every
+ *  one. Either is null where it is not known, never where there are none. */
 export interface Finding {
 	rule: string;
 	id?: string;
@@ -234,12 +252,25 @@ export interface Finding {
  *  owners that pin it, its way in, and what the engine finds of it.
  *  `place` is anyone, platform, outsider, yours, people, saml or service;
  *  `state` is exact or unknown. A population with no finding is not one the
- *  engine found clean: its state and basis say how far it was read. */
+ *  engine found clean: its state and basis say how far it was read.
+ *  `ground` is what binds a service to the role's own account, apart from
+ *  the basis, by one rule for every service: trust-condition where the
+ *  trust binds it to the account read by a condition of its own, the
+ *  statement's on aws:SourceAccount or aws:SourceArn, or a Deny's sparing
+ *  that account alone; otherwise pass-rule where a row records that the
+ *  role is passed to the service (Lambda, EC2, ECS tasks), IAM's rule that
+ *  a role can be passed only to a service of its own account, whatever the
+ *  statement writes; otherwise service-linked where the role is the
+ *  service-linked role AWS made for a service whose own pages say it acts
+ *  through it for the account's resources and which AWS Organizations
+ *  gives no trusted access (ECS, RDS, Support and others). It is absent
+ *  where none holds, and on every population that is not one service's. */
 export interface Population {
 	term: number;
 	place: string;
 	state: string;
 	basis: string;
+	ground?: string;
 	owners: Owner[];
 	way?: Way;
 	finding?: Finding;
@@ -287,6 +318,10 @@ export interface Answer {
 	v: number;
 	error?: string;
 	stopped?: boolean;
+	/** What was taken off the bytes given to reach the trust policy
+	 * answered: the output of aws iam get-role or list-roles around it, or
+	 * its URL encoding. Absent when the bytes given were the policy. */
+	unwrapped?: string;
 	document?: DocumentReport;
 	grants: Grant[];
 	/** Why the organisation's resource control policies cannot narrow who
@@ -305,6 +340,11 @@ export interface Answer {
 	 *  a per-tenant issuer's tenant take none. Absent where there is
 	 *  nothing to remark. */
 	remarks?: string[];
+	/** True on every answer `remark` gives, and absent from every read: the
+	 *  answer kept was placed again for the owners declared now, and what
+	 *  it quotes of the document, and the document's digests, are as the
+	 *  last read wrote them. */
+	placedAgain?: boolean;
 }
 
 /** The token as the engine read it. */
@@ -357,6 +397,8 @@ export interface Explanation {
 	v: number;
 	error?: string;
 	stopped?: boolean;
+	/** What was taken off the bytes given, as Answer's. */
+	unwrapped?: string;
 	token: TokenReport;
 	heading: Span[];
 	sentence: string;

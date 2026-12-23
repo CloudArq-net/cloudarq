@@ -31,7 +31,7 @@ type ListedUse struct {
 // account; nil for any other owner. A principal written as the account id
 // alone writes no partition, and the same id in another partition is
 // another account, so the list names no account but one an ARN places.
-func (p placed) listed(o ring.Owner) *Listed {
+func (p *placed) listed(o ring.Owner) *Listed {
 	if o.Namespace != ring.NamespaceAWS || o.Scope != ring.ScopeAccount || o.Kind != ring.KindID {
 		return nil
 	}

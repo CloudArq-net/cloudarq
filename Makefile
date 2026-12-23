@@ -1,16 +1,57 @@
 SHELL := bash
 GO    ?= go
 
+# Every target runs the Go that go.mod's toolchain line names. The go command
+# takes that line for the least version, so a newer Go installed would run in
+# its place, and what it counts, builds or passes is not what a release's does.
+# Where the Go installed is another, the go command downloads the one named.
+export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" { print $$2 }' go.mod)
+ifeq ($(GOTOOLCHAIN),)
+$(error go.mod has no toolchain line, so the Go to run is not known)
+endif
+
 # Packages held to 100% statement coverage. Adding one is deliberate.
 PURE_PKGS = eval trust parse ring
 PKG   := ./...
 
-.PHONY: all build test vet purity licence determinism cover collect release check preflight clean
+.PHONY: all build wasm size jsonread test vet purity licence determinism cover collect release check check-go preflight clean
 
 all: check
 
 build:
 	$(GO) build $(PKG)
+
+## wasm: the WebAssembly entry, and every package it imports, builds for
+## js/wasm with the tinygo tag, so from the files TinyGo compiles, here with
+## Go's own compiler. A file TinyGo leaves out (//go:build !tinygo) may
+## declare a name that a file it compiles uses; no other target here builds
+## with the tag, so this is the one that fails on it. web/engine/build.sh
+## builds and checks the module itself, with TinyGo.
+# -o /dev/null: the entry is a main package, and the gate keeps no binary.
+wasm:
+	GOOS=js GOARCH=wasm $(GO) build -tags tinygo -o /dev/null ./web/wasm
+
+## size: the WebAssembly engine, built as it ships, stays within its size
+## budget (web/engine/module.sh). It needs TinyGo, Binaryen's wasm-opt and
+## brotli, and fails without them: a size nobody measured is not within it.
+size:
+	@web/engine/size.sh
+
+## jsonread: internal/jsonread reads over encoding/json/jsontext only where
+## the jsonv2 experiment builds it, and falls back to encoding/json, in
+## older.go, where it does not. The fallback reads the same, but links
+## encoding/json's decoder into the WebAssembly engine, about 80 KB brotli,
+## and no other check fails. This fails unless both of the jsontext
+## reader's files build, for the host and for js/wasm with the tinygo tag.
+JSONREAD_FILES = decoder.go unmarshal.go
+jsonread:
+	@host=$$($(GO) list -f '{{join .GoFiles " "}}' ./internal/jsonread) || exit 1; \
+	wasm=$$(GOOS=js GOARCH=wasm $(GO) list -tags tinygo -f '{{join .GoFiles " "}}' ./internal/jsonread) || exit 1; \
+	for f in $(JSONREAD_FILES); do \
+		[[ " $$host " == *" $$f "* ]] || { echo "internal/jsonread builds from $$host here, not $$f: is the jsonv2 experiment off?"; exit 1; }; \
+		[[ " $$wasm " == *" $$f "* ]] || { echo "internal/jsonread builds from $$wasm for js/wasm with the tinygo tag, not $$f: is the jsonv2 experiment off?"; exit 1; }; \
+	done; \
+	echo "internal/jsonread builds from $$host here and from $$wasm for js/wasm with the tinygo tag"
 
 vet:
 	$(GO) vet $(PKG)
@@ -61,26 +102,54 @@ determinism:
 	  fi; \
 	done; echo "determinism: 20/20 fresh processes agree, $(DETERMINISM_TESTS) tests each"
 
-# Every package in PURE_PKGS must be at 100% statement coverage. A figure is
-# read only from a run that built every package and passed every test: a
-# package that does not compile writes no profile, and coverage read beside
-# a failing test measures code that is wrong. Either fails the gate, with go
-# test's own output, and so does a run that exits cleanly with no profile or
-# with a profile of no statements, which would be 100% of nothing.
+# Every package in PURE_PKGS must be at 100% statement coverage: every
+# statement of its coverage profile ran. The gate reads the profile itself,
+# block by block, since the figure go test prints is rounded to one decimal
+# and says 100.0% with one statement of 4,003 never run; it names each block
+# that never ran and counts the statements the package leaves uncovered.
+# A profile is read only from a run that built every package and passed
+# every test: a package that does not compile writes no profile, and
+# coverage read beside a failing test measures code that is wrong. Either
+# fails the gate, with go test's own output, and so does a run that exits
+# cleanly with no profile, with a profile of no statements, which would be
+# 100% of nothing, or with a profile the gate cannot read. A PURE_PKGS naming
+# no package examines nothing and fails the same way.
+#
+# UNCOVERED reads one profile: its first line is the mode the recipe asks
+# for, mode: atomic, and any other is unreadable; after it, each line is a block,
+# file:line.column,line.column, its number of statements and the times it
+# ran, the last two being the line's last two fields, so a file name may
+# hold spaces. A block is counted once however many lines name it, and ran
+# if any of them says it did. A block of no statements, an empty function,
+# has nothing to cover and is neither named nor counted.
+define UNCOVERED
+NR == 1 { if ($$0 != "mode: atomic") { unread = 1; exit 1 }; next }
+!match($$0, / [0-9]+ [0-9]+$$/) || substr($$0, 1, RSTART - 1) !~ /.:[0-9]+\.[0-9]+,[0-9]+\.[0-9]+$$/ { unread = 1; exit 1 }
+{ key = substr($$0, 1, RSTART - 1); split(substr($$0, RSTART + 1), f, " ") }
+!(key in ran) { blocks[n++] = key; size[key] = f[1] + 0 }
+{ ran[key] += f[2] }
+END {
+	if (unread) { print "FAIL: " pkg ": the coverage profile could not be read"; exit 1 }
+	for (i = 0; i < n; i++) {
+		all += size[blocks[i]]
+		if (!ran[blocks[i]] && size[blocks[i]]) { missed += size[blocks[i]]; print pkg ": " blocks[i] " never ran (" size[blocks[i]] (size[blocks[i]] == 1 ? " statement)" : " statements)") }
+	}
+	if (all == 0) { print "FAIL: " pkg " has no statements, so its coverage measures nothing"; exit 1 }
+	if (missed) { print "FAIL: " pkg " must be at 100% statement coverage: " missed " of " all " statements never ran"; exit 1 }
+	print pkg ": all " all " statements covered"
+}
+endef
+export UNCOVERED
 cover:
+	@if [ -z "$(strip $(PURE_PKGS))" ]; then echo "FAIL: PURE_PKGS names no package, so make cover examined nothing"; exit 1; fi
 	@fail=0; for pkg in $(PURE_PKGS); do \
 	  profile=cover.$$pkg.out; rm -f $$profile; \
 	  if ! out=$$($(GO) test ./internal/$$pkg/... -count=1 -coverprofile=$$profile -covermode=atomic 2>&1); then \
 	    echo "$$out"; echo "FAIL: internal/$$pkg did not build or a test failed, so its coverage was not measured"; fail=1; \
 	  elif [ ! -s $$profile ]; then \
 	    echo "FAIL: internal/$$pkg: go test passed and wrote no coverage profile"; fail=1; \
-	  elif [ $$(grep -vc '^mode:' $$profile) -eq 0 ]; then \
-	    echo "FAIL: internal/$$pkg has no statements, so its coverage measures nothing"; fail=1; \
-	  elif ! pct=$$($(GO) tool cover -func=$$profile | awk '/^total:/{gsub("%","",$$3);print $$3}') || [ -z "$$pct" ]; then \
-	    echo "FAIL: internal/$$pkg: the coverage profile could not be read"; fail=1; \
-	  else \
-	    echo "internal/$$pkg coverage: $$pct%"; \
-	    awk -v p="$$pct" 'BEGIN{exit !(p+0 < 100)}' && { echo "FAIL: internal/$$pkg must be at 100% statement coverage"; fail=1; } || true; \
+	  elif ! awk -v pkg=internal/$$pkg "$$UNCOVERED" $$profile; then \
+	    fail=1; \
 	  fi; \
 	  rm -f $$profile; \
 	done; exit $$fail
@@ -93,11 +162,13 @@ collect:
 
 ## release: the files of a release, VERSION=v0.3.0, under dist/release/<VERSION>:
 ## the collector (cloudarq-collect_<os>_<arch>) and the command line
-## (cloudarq_<os>_<arch>) for macOS and Linux on Intel and ARM, static, built
-## without the build machine's paths and without a symbol table, and
-## SHA256SUMS over the eight. The collector is stamped with VERSION; the
-## command line says the version Go records for the module, which at a tag
-## is the tag.
+## (cloudarq_<os>_<arch>) for macOS, Linux and Windows on Intel and ARM, the
+## Windows files ending in .exe, static, built without the build machine's
+## paths and without a symbol table; the two install scripts, install.sh
+## (Linux and macOS) and install.ps1 (Windows), with VERSION written in
+## them; and SHA256SUMS over the fourteen. The collector is stamped with
+## VERSION; the command line says the version Go records for the module,
+## which at a tag is the tag.
 ##
 ## It builds only a tree git status lists nothing for, since Go records a
 ## binary built from any other tree as modified, and it refuses any binary
@@ -116,7 +187,7 @@ collect:
 # list, would otherwise build the release from modules the commit does not
 # hold. VERSION is read from the environment, where make puts a variable
 # given on its command line, and checked before it names a directory.
-RELEASE_TARGETS = darwin/arm64 darwin/amd64 linux/arm64 linux/amd64
+RELEASE_TARGETS = darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/arm64 windows/amd64
 MODULE          = github.com/CloudArq-net/cloudarq
 release:
 	@set -euo pipefail; export GOWORK=off; \
@@ -150,11 +221,17 @@ release:
 	out=$$PWD/dist/release/$$version; rm -rf "$$out"; mkdir -p "$$out"; \
 	finished=0; trap '[ $$finished = 1 ] || rm -rf "$$out"' EXIT; \
 	for target in $(RELEASE_TARGETS); do \
-	  os=$${target%/*}; arch=$${target#*/}; \
+	  os=$${target%/*}; arch=$${target#*/}; ext=; [ $$os != windows ] || ext=.exe; \
 	  ( cd internal/collect && CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -mod=readonly -buildvcs=true -trimpath \
-	      -ldflags "-s -w -X main.version=$${version#v}" -o "$$out/cloudarq-collect_$${os}_$${arch}" ./cmd/cloudarq-collect ); \
+	      -ldflags "-s -w -X main.version=$${version#v}" -o "$$out/cloudarq-collect_$${os}_$${arch}$$ext" ./cmd/cloudarq-collect ); \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -mod=readonly -buildvcs=true -trimpath \
-	      -ldflags "-s -w" -o "$$out/cloudarq_$${os}_$${arch}" ./cmd/cloudarq; \
+	      -ldflags "-s -w" -o "$$out/cloudarq_$${os}_$${arch}$$ext" ./cmd/cloudarq; \
+	done; \
+	for script in install.sh install.ps1; do \
+	  marks=$$(grep -c '@VERSION@' "scripts/install/$$script" || true); \
+	  if [ "$$marks" != 1 ]; then \
+	    echo "release: refused: scripts/install/$$script holds the mark @VERSION@ $${marks:-0} times, not once"; exit 1; fi; \
+	  sed "s/@VERSION@/$$version/" "scripts/install/$$script" > "$$out/$$script"; \
 	done; \
 	count=0; bad=0; \
 	for f in "$$out"/cloudarq-collect_* "$$out"/cloudarq_*; do \
@@ -168,15 +245,19 @@ release:
 	      echo "release: refused: Go recorded $(MODULE) in $$name at '$$recorded', not at the tag $$version"; bad=1; fi; \
 	  fi; \
 	done; \
-	if [ $$count -ne 8 ]; then echo "release: refused: read Go's record of $$count binaries, not 8"; bad=1; fi; \
+	if [ $$count -ne 12 ]; then echo "release: refused: read Go's record of $$count binaries, not 12"; bad=1; fi; \
 	if [ $$bad -ne 0 ]; then exit 1; fi; \
 	( cd "$$out" && shasum -a 256 $$(ls | LC_ALL=C sort) > SHA256SUMS ); \
 	cat "$$out/SHA256SUMS"; \
 	if [ $$ontag = 1 ]; then kind="the tag $$version"; else kind="$$version, a rehearsal and not a tag"; fi; \
-	finished=1; echo "release: $$count binaries, each recorded unmodified, and SHA256SUMS in $$out, built from $$kind"
+	finished=1; echo "release: $$count binaries, each recorded unmodified, the two install scripts, and SHA256SUMS in $$out, built from $$kind"
 
-check: build vet test purity licence determinism cover collect
+check: check-go size
 	@echo "all checks green"
+
+## check-go: every check that needs Go alone, for a machine without TinyGo.
+## The release workflow runs it: a release's files hold no WebAssembly engine.
+check-go: build wasm jsonread vet test purity licence determinism cover collect
 
 ## preflight: run before every push. A commit is recoverable; a pushed secret is not.
 preflight: check

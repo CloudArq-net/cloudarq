@@ -1,7 +1,6 @@
 package report
 
 import (
-	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
@@ -65,6 +65,15 @@ type Bundle struct {
 	// members are the memberships the bundle holds (heldMembers), which
 	// every role's answer is placed with.
 	members []ring.Declaration
+	// rolesNotWhole records that the list of the account's roles was
+	// refused or capped, or that its pages do not hold it whole
+	// (RolesNotWhole); rolesUnrecorded, the second alone, which no
+	// refusal or limit says (RolesUnrecorded).
+	rolesNotWhole, rolesUnrecorded bool
+	// followed is the bundle's roles followed for the owners followedFor
+	// (Following), nil until they are.
+	followed    *callers
+	followedFor string
 }
 
 // BundleRole is one role: its ARN, its name, its path, its trust policy's
@@ -131,13 +140,18 @@ type collected struct {
 	} `json:"organization"`
 	CollectedAt *string `json:"collected_at"`
 	Collector   *string `json:"collector"`
-	Pages       []struct {
-		Roles []struct {
+	// A page's Roles and IsTruncated are read as pointers, so that a page
+	// that holds no list of roles, or a last page that does not say whether
+	// more follow, which the collector never writes, is told from one that
+	// says so (rolesNotWhole).
+	Pages []*struct {
+		Roles *[]struct {
 			Path                     *string `json:"Path"`
 			RoleName                 string  `json:"RoleName"`
 			Arn                      string  `json:"Arn"`
 			AssumeRolePolicyDocument *string `json:"AssumeRolePolicyDocument"`
 		} `json:"Roles"`
+		IsTruncated *bool `json:"IsTruncated"`
 	} `json:"pages"`
 	Refused []struct {
 		Call    string `json:"call"`
@@ -153,8 +167,11 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	if len(raw) > MaxBundleBytes {
 		return Bundle{}, fmt.Errorf("this file is larger than %d MB, more than one AWS account's roles make, so it is not a bundle cloudarq-collect wrote", MaxBundleBytes>>20)
 	}
+	if err := nesting(raw, MaxBundleNesting, "bundle"); err != nil {
+		return Bundle{}, err
+	}
 	var c collected
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := jsonread.Unmarshal(raw, &c); err != nil {
 		return Bundle{}, fmt.Errorf("this file is not a CloudArq bundle (%v); give the engine the file cloudarq-collect aws writes", err)
 	}
 	// A member that differs from one read here only by case is refused
@@ -181,7 +198,10 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	prefix := "arn:" + c.Partition + ":iam::" + c.Account + ":role/"
 	seen := map[string]bool{}
 	for _, page := range c.Pages {
-		for _, role := range page.Roles {
+		if page == nil || page.Roles == nil {
+			continue
+		}
+		for _, role := range *page.Roles {
 			if !strings.HasPrefix(role.Arn, prefix) {
 				return Bundle{}, fmt.Errorf("the role %+q is not a role of account %s, so this bundle is not one account's", role.Arn, c.Account)
 			}
@@ -189,6 +209,9 @@ func ReadBundle(raw []byte) (Bundle, error) {
 				return Bundle{}, fmt.Errorf("the role %+q appears twice in this bundle", role.Arn)
 			}
 			seen[role.Arn] = true
+			if name := role.Arn[strings.LastIndexByte(role.Arn, '/')+1:]; role.RoleName != name {
+				return Bundle{}, fmt.Errorf("the role %+q is listed with the name %+q, and its ARN ends in %+q, so this bundle is not as cloudarq-collect wrote it", role.Arn, role.RoleName, name)
+			}
 			if role.Path != nil {
 				if err := listedPath(*role.Path, role.Arn, prefix); err != nil {
 					return Bundle{}, err
@@ -198,7 +221,7 @@ func ReadBundle(raw []byte) (Bundle, error) {
 			if role.AssumeRolePolicyDocument != nil {
 				document = []byte(*role.AssumeRolePolicyDocument)
 			}
-			b.Roles = append(b.Roles, BundleRole{Arn: role.Arn, Name: role.RoleName, Path: role.Path, Document: document, Managed: managedBy(role.Path, document)})
+			b.Roles = append(b.Roles, BundleRole{Arn: role.Arn, Name: role.RoleName, Path: role.Path, Document: document})
 		}
 	}
 	if len(b.Roles) > MaxBundleRoles {
@@ -213,14 +236,82 @@ func ReadBundle(raw []byte) (Bundle, error) {
 		b.Refused = append(b.Refused, BundleRefusal{Call: r.Call, Code: r.Code, Message: withoutPeople(r.Message)})
 	}
 	b.Limits = append(b.Limits, c.Limits...)
+	b.rolesNotWhole = c.rolesNotWhole()
+	b.rolesUnrecorded = c.rolesUnrecorded() && !c.rolesSaidNotWhole()
 	org, err := c.organization(b.Refused)
 	if err != nil {
 		return Bundle{}, err
 	}
 	b.Organization = org
 	b.members = heldMembers(b, raw)
+	// what the findings say of a role AWS made names the Organization the
+	// account is in where its service acts for it, so it is said once the
+	// memberships are read, and the account's being in none where AWS
+	// answered so
+	organisation := ring.HeldIn(b.Account, b.members)
+	for i, role := range b.Roles {
+		b.Roles[i].Managed = managedBy(role.Path, role.Document, organisation, b.inNoOrganisation())
+	}
 	return b, nil
 }
+
+// rolesNotWhole reports whether the bundle's list of roles may lack a
+// role: IAM refused iam:ListRoles, the collector stopped paging it at its
+// cap, which it says in a limit naming the call, the last page it kept
+// says more roles follow, or it holds no page at all, "pages" absent, null
+// or empty, a page that holds no list of roles, or a last page that does
+// not say whether more follow: the collector writes neither, and each
+// records less than the account's roles.
+func (c collected) rolesNotWhole() bool {
+	return c.rolesSaidNotWhole() || c.rolesUnrecorded()
+}
+
+// rolesSaidNotWhole reports whether the collector says the list of roles
+// is not whole: IAM refused iam:ListRoles, or the collector capped it.
+func (c collected) rolesSaidNotWhole() bool {
+	for _, r := range c.Refused {
+		if r.Call == listRolesCall {
+			return true
+		}
+	}
+	for _, limit := range c.Limits {
+		if strings.HasPrefix(limit, listRolesCall+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// rolesUnrecorded reports whether the bundle's pages, of themselves, do
+// not hold the list of roles whole: no page, a page with no list of roles,
+// or a last page that says more follow or does not say.
+func (c collected) rolesUnrecorded() bool {
+	if len(c.Pages) == 0 {
+		return true
+	}
+	for _, page := range c.Pages {
+		if page == nil || page.Roles == nil {
+			return true
+		}
+	}
+	last := c.Pages[len(c.Pages)-1]
+	return last.IsTruncated == nil || *last.IsTruncated
+}
+
+// listRolesCall is the call cloudarq-collect lists an account's roles
+// with, as its refusals and limits name it.
+const listRolesCall = "iam:ListRoles"
+
+// RolesNotWhole reports whether the bundle's list of the account's roles
+// was refused or capped, the bundle holds no page of it, or its pages do
+// not hold it whole, so that a role of the account, which could admit
+// anyone, may be missing from it.
+func (b Bundle) RolesNotWhole() bool { return b.rolesNotWhole }
+
+// RolesUnrecorded reports whether the bundle's pages do not of themselves
+// hold the account's list of roles whole, which no refusal or limit of the
+// collector says, so a reader says it in its own words.
+func (b Bundle) RolesUnrecorded() bool { return b.rolesUnrecorded }
 
 // heldMembers are the memberships a bundle holds: the account it was read
 // from and the account that manages its Organization are each in that
@@ -251,7 +342,7 @@ func heldMembers(b Bundle, raw []byte) []ring.Declaration {
 // Two names are taken as one wherever some case folding may make them one
 // (casefold.Wide), which can only withhold a membership.
 func organizationWrittenOnce(raw []byte) bool {
-	d := json.NewDecoder(bytes.NewReader(raw))
+	d := jsonread.NewDecoder(raw)
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return false
 	}
@@ -286,7 +377,7 @@ func organizationWrittenOnce(raw []byte) bool {
 // organizationWrittenOnce compares them. The members are as many as the
 // bundle writes, read or not, so each is looked up among those before it
 // rather than compared with every one.
-func organizationMembersOnce(d *json.Decoder) bool {
+func organizationMembersOnce(d *jsonread.Decoder) bool {
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return false
 	}
@@ -447,6 +538,7 @@ func AppendFindings(dst, bundle, owners []byte, engine string) []byte {
 		return e.b
 	}
 	recognised := b.recognised()
+	b = b.Following(owners)
 	e.str("provider", "aws")
 	e.str("account", b.Account)
 	e.optional("alias", b.Alias)
@@ -522,12 +614,28 @@ func (b Bundle) AnswerFor(role BundleRole, owners []byte) Answer {
 // answered is AnswerFor's answer and the placing it was built from, nil
 // when the policy or the owners were not read: each finding of it with
 // where the role is, which the bundle says, and its keys, which the role's
-// ARN is part of.
+// ARN is part of. A grant to a role of the bundle is followed through the
+// bundle's roles, followed again where the bundle was not followed for
+// these owners (Following).
 func (b Bundle) answered(role BundleRole, owners []byte) (Answer, *placing) {
-	a, p := answerPlaced(role.Document, owners, b.recognised(), b.rcpsDoNotApply(role))
+	c := b.followed
+	if c == nil || b.followedFor != string(owners) {
+		c = b.following(owners)
+	}
+	a, p := answerPlacedIn(role.Document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(role), b.inNoOrganisation(), c)
 	a.locate(b.management())
 	a.identify(role.Arn)
 	return a, p
+}
+
+// Following is the bundle with its roles followed for the owners declared,
+// one a line (following): every answer to one of its roles with those
+// owners follows a grant to another of them through what this found, and
+// one with other owners follows them again. Answering every role of a
+// bundle with the same owners, follow them once.
+func (b Bundle) Following(owners []byte) Bundle {
+	b.followed, b.followedFor = b.following(owners), string(owners)
+	return b
 }
 
 // management is whether the bundle's account is the management account of
@@ -543,6 +651,11 @@ func (b Bundle) management() string {
 	}
 	return inputNo
 }
+
+// inNoOrganisation reports whether AWS answered the scan that the
+// bundle's account is in no AWS Organization (not-a-member): an
+// Organization refused or not read is no such answer.
+func (b Bundle) inNoOrganisation() bool { return b.Organization.Status == orgNone }
 
 // What Answer.RCPsDoNotApply says beside orgNone, an account in no
 // Organization, which it writes as the bundle writes it.
@@ -725,11 +838,12 @@ func admittingProviders(document []byte, prefix string) []string {
 // Suggestion is an owner the findings ask the reader about, because the
 // bundle names it and only the reader can say whether it is theirs: the
 // declaration that answers yes, the question in words, and whether the
-// owners declared answer it already.
+// owners declared answer it already, yes (Declared) or no (NotYours).
 type Suggestion struct {
 	Declaration string
 	Question    string
 	Declared    bool
+	NotYours    bool
 	owner       ring.Declaration
 }
 
@@ -744,9 +858,10 @@ func (b Bundle) Suggested(owners []byte) []Suggestion {
 	if o.Status != orgMember {
 		return out
 	}
-	declared := ring.ReadDeclarations(string(owners)).Owners
+	declared := ring.ReadDeclarations(string(owners), b.recognised()...)
 	ask := func(owner ring.Declaration, question string) {
-		out = append(out, Suggestion{Declaration: owner.String(), Question: question, Declared: slices.Contains(declared, owner), owner: owner})
+		notYours := slices.ContainsFunc(declared.NotYours, func(d ring.Declaration) bool { return d.Yes() == owner })
+		out = append(out, Suggestion{Declaration: owner.String(), Question: question, Declared: slices.Contains(declared.Owners, owner), NotYours: notYours, owner: owner})
 	}
 	if o.ManagementAccount != b.Account {
 		ask(ring.Declaration{Namespace: ring.NamespaceAWS, Scope: ring.ScopeAccount, Value: o.ManagementAccount}, managementQuestionWords)
@@ -776,11 +891,12 @@ func (b Bundle) Finding(role BundleRole, owners []byte) (Answer, []Move) {
 }
 
 // placing is a policy's grants as an answer placed them: the policy as
-// read, the owners declared and those recognised, and where each grant
-// landed.
+// read, the owners declared, the account read and the owners recognised,
+// and where each grant landed.
 type placing struct {
-	read       reading
+	read       *reading
 	declared   ring.Declarations
+	account    string
 	recognised []ring.Declaration
 	placed     []placed
 }
@@ -802,11 +918,11 @@ func (p *placing) moves(asked []Suggestion) []Move {
 		return out
 	}
 	for _, s := range asked {
-		if s.Declared || !p.pinnedTo(s.owner) {
+		if s.Declared || s.NotYours || !p.pinnedTo(s.owner) || !readBeside(p.declared, s.owner, p.recognised) {
 			continue
 		}
-		yes := ring.Declarations{Owners: append(slices.Clone(p.declared.Owners), s.owner)}
-		placed := p.read.place(yes.Owners, p.recognised...)
+		yes := ring.Declarations{Owners: append(slices.Clone(p.declared.Owners), s.owner), NotYours: p.declared.NotYours}
+		placed := p.read.place(yes, p.account, p.recognised...)
 		if !landsElsewhere(p.placed, placed) {
 			continue
 		}
@@ -816,6 +932,19 @@ func (p *placing) moves(asked []Suggestion) []Move {
 		out = append(out, Move{Declaration: s.Declaration, Question: s.Question, Sentence: plain(spans), Spans: spans})
 	}
 	return out
+}
+
+// readBeside reports whether owner, declared beside the owners declared
+// and answered, is read, as ReadDeclarations reads it beside what is
+// recognised: a yes the owners answer the other way, about the owner or
+// through a membership recognised, is refused with the line it disagrees
+// with, and moves nothing.
+func readBeside(d ring.Declarations, owner ring.Declaration, recognised []ring.Declaration) bool {
+	var lines []string
+	for _, o := range slices.Concat(d.Owners, d.NotYours, []ring.Declaration{owner}) {
+		lines = append(lines, o.String())
+	}
+	return slices.Contains(ring.ReadDeclarations(strings.Join(lines, "\n"), recognised...).Owners, owner)
 }
 
 // pinnedTo reports whether owner names an owner a population of the
@@ -855,6 +984,9 @@ func (e *encoder) suggested(asked []Suggestion) {
 		e.str("declaration", s.Declaration)
 		e.str("question", s.Question)
 		e.boolean("declared", s.Declared)
+		if s.NotYours {
+			e.boolean("notYours", true)
+		}
 		e.end(saved)
 	}
 	e.b = append(e.b, ']')

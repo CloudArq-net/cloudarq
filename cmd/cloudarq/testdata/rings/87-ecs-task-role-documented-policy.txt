@@ -1,0 +1,39 @@
+read as an aws trust policy · version 2012-10-17 · 479 bytes · 22 lines · 1 statement
+sha256 ce9eb0d5b07842eda0dae74a0456ec71f4ab86747eb4eb11fa6cf8a7d72beec2
+
+ecs-tasks.amazonaws.com can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  Cloud services        unknown  grant 1  ecs-tasks.amazonaws.com can assume this role; who can make it act is not read.
+
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:service:ecs-tasks.amazonaws.com · service · unknown
+Who this statement admits is not known: the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; operator ArnLike on aws:sourcearn is not modelled by this parser, so the claim is not constrained; the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the condition key "aws:SourceAccount" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+     caveat · aws:sourceaccount · statement[0].Condition
+  2  operator ArnLike on aws:sourcearn is not modelled by this parser, so the claim is not constrained
+     caveat · aws:sourcearn · statement[0].Condition
+  3  the condition key "aws:SourceArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained
+     caveat · aws:sourcearn · statement[0].Condition
+  4  ecs-tasks.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  5  same as note 3
+     anomaly · unmodelled-construct · aws:sourcearn · aws:SourceArn · statement[0].Condition
+  6  same as note 2
+     anomaly · unmodelled-construct · aws:sourcearn · ArnLike · statement[0].Condition
+  7  same as note 1
+     anomaly · unmodelled-construct · aws:sourceaccount · aws:SourceAccount · statement[0].Condition
+
+statement[0] · offset 52 · 419 bytes · lines 4-20 · issuer at line 6 Principal · sha256 52644fa833ab29f1480464d4743c4489fd259ab3625558dbdfa41a03f11f4114

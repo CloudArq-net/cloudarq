@@ -9,18 +9,22 @@ declares the same account. Three roles at `/`:
 - `organization-reader`, trusting every principal whose `aws:PrincipalOrgID` is `o-exampleorgid`.
 
 **Expected.**
-- `break-glass` reads *"Nothing outside your company can assume this role."*, in *"Your AWS
-  accounts"*, as *"aws:111122223333, declared as yours, can assume this role."*: the owner is marked
-  both `"declared": true` and `"recognised": true`, and the words say what you said.
+- `break-glass` reads *"Not ruled out: anyone, through aws:111122223333."*, with anyone, not known,
+  as *"Anyone could assume this role: it trusts the principals of aws:111122223333, declared as
+  yours; who can act as them is not followed."*: the owner is marked both `"declared": true` and
+  `"recognised": true`, and the words say what you said. Who can act as the account's principals
+  is not read, as in case 04.
 - `member-admin` reads *"A named outsider can assume this role."*: an account in your Organization
   is not yours until you say so, and nothing here says so.
 - `organization-reader` asks only *"Is every account in this AWS Organization yours?"*, and says
-  what it would read: *"If aws:o-exampleorgid is yours, this role reads: Any cloud service can
-  assume this role."*
+  what it would read: *"If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone,
+  through aws:o-exampleorgid; cloud services can assume it."*
 - `suggested` holds the Organization alone: the management account is the account read, which is
   recognised, so it is never asked about.
 - No answer echoes `aws:111122223333` as unmatched, though two roles pin nothing to it: it is yours
-  whatever is declared, and declaring it as well moves nothing either way.
+  whatever is declared, and declaring it as well moves nothing either way. Its echo's
+  `memberships` hold it alone in `o-exampleorgid`: it is the account read and the account that
+  manages the Organization, one account.
 - Every answer says `"rcpsDoNotApply": "management-account"`, and its line of bounds names the
   calling accounts' service control policies and each caller's own policies, never the
   organisation's resource control policies: AWS says "RCPs affect only resources in member

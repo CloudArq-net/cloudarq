@@ -185,11 +185,13 @@ func TestAnIssuerThatDiffersBeyondASCIIIsNotDecided(t *testing.T) {
 // (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_action.html).
 // So a Deny whose principal is a service or an AWS principal refuses no
 // token, and an Allow of such a principal admits none; a SAML provider's
-// grant, whose sign-ins come through sts:AssumeRoleWithSAML, neither. Only
-// the grant that names no issuer, the face of "*" for every identity, stays
-// an upper bound. What names no issuer is no identity provider's token, and
-// is read on its claims alone, as the admits view's witness of an AWS
-// principal is.
+// grant, whose sign-ins come through sts:AssumeRoleWithSAML, neither. A
+// grant that names no issuer, a face of "*", stays an upper bound, except
+// one placed on the line of cloud services alone, as the face of
+// {"AWS":"*"} on sts:AssumeRole is: only services assume the role through
+// it, and it neither admits nor refuses a token. What names no issuer is
+// no identity provider's token, and is read on its claims alone, as the
+// admits view's witness of an AWS principal is.
 func TestATokenIsNotPresentedThroughAnotherPrincipal(t *testing.T) {
 	const allowGitHub = `{"Sid":"DeployFromMain","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":"repo:acme/infra:ref:refs/heads/main"}}}`
 	policy := func(statements ...string) []byte {
@@ -207,7 +209,9 @@ func TestATokenIsNotPresentedThroughAnotherPrincipal(t *testing.T) {
 	}{
 		{"a Deny of a service", policy(allowGitHub, `{"Sid":"NoEC2","Effect":"Deny","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}`), token, "admitted", map[string]bool{"aws:service:ec2.amazonaws.com": false}},
 		{"a Deny of every AWS principal", policy(allowGitHub, `{"Sid":"NoAWS","Effect":"Deny","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`), token, "admitted", map[string]bool{"aws:sts": false, "": false}},
-		{"an Allow of every AWS principal", policy(`{"Sid":"AnyAWS","Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`), token, "not proven", map[string]bool{"aws:sts": false, "": true}},
+		// the face of "*" filed under no issuer is placed on the line of
+		// cloud services alone, and only services assume the role through it
+		{"an Allow of every AWS principal", policy(`{"Sid":"AnyAWS","Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}`), token, "not admitted", map[string]bool{"aws:sts": false, "": false}},
 		{"an Allow of an account", policy(`{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`), token, "not admitted", map[string]bool{"aws:sts": false}},
 		{"an Allow of a SAML provider", policy(`{"Sid":"Corp","Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:saml-provider/CorpIdP"},"Action":"sts:AssumeRoleWithSAML"}`), token, "not admitted", map[string]bool{"arn:aws:iam::123456789012:saml-provider/CorpIdP": false}},
 		{"an Allow of an account, for its own claims", policy(`{"Sid":"Partner","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}`), account, "admitted", map[string]bool{"aws:sts": true}},
@@ -1180,11 +1184,16 @@ func TestThePolicysResultIsCarried(t *testing.T) {
 			t.Errorf("%s carries the result %q", name, r.Result)
 		}
 	}
-	// and over the corpus, each document explained for every token of the
-	// sweep: the result is always one of the five and always the rule's
+	// and over the corpus, with the two documents above whose Deny refuses a
+	// token, each document explained for every token of the sweep: the
+	// result is always one of the five and always the rule's. No Deny of the
+	// corpus refuses a token of the sweep for certain: the one that did was
+	// a service's, whose principal is presented no token.
 	tokens := [][]byte{branch, fork, stranger, unsettled, []byte(rejectedToken), []byte(`{"iss":"https://gitlab.com","sub":"project_path:acme/infra"}`), []byte(`{}`)}
+	docs := corpus(t)
+	docs["allowAndDeny"], docs["oneDeny"] = []byte(allowAndDeny), oneDeny
 	seen := map[string]int{}
-	for path, doc := range corpus(t) {
+	for path, doc := range docs {
 		for _, token := range tokens {
 			r := read(doc, token)
 			if r.Error != "" || r.Token.Error != "" {
@@ -1292,7 +1301,7 @@ func TestTheIssuerNoTokenIsMintedByIsTheCensuss(t *testing.T) {
 			t.Errorf("%s: the grant is placed %+v, not with nobody for want of a token", g.Issuer, placement)
 			continue
 		}
-		grant, err := r.grant(0, placement)
+		grant, err := r.grant(0, &placed{placement: placement})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1300,7 +1309,7 @@ func TestTheIssuerNoTokenIsMintedByIsTheCensuss(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		o := r.outcome(grant, tok)
+		o := r.outcome(&grant, tok)
 		name := platformName(g.Issuer, names)
 		if want := " No token " + name + " mints has this sub, so grant 1 is in no ring."; !o.Admitted || !strings.HasSuffix(o.Sentence, want) {
 			t.Errorf("%s: admitted %v, says %q, not that%s", g.Issuer, o.Admitted, o.Sentence, want)

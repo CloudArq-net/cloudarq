@@ -1,0 +1,99 @@
+"ci"  "arn:aws:iam::111122223333:role/ci"
+
+read as an aws trust policy · version 2012-10-17 · 377 bytes · 1 line · 1 statement
+sha256 7a7baf1aed5cfc60af4f9908bada7a41b02c734213d7964c88ffc61a9188633f
+
+Anyone on GitHub can assume this role.
+
+  Anyone            exact           No grant is placed with people who have no account anywhere.
+  Anyone on GitHub  exact  grant 1  Anyone on GitHub can assume this role; no condition confines its tokens to one owner.
+  A named outsider  exact           No grant is placed with a named outsider.
+  Your pipelines    exact           No grant is confined to owners declared as yours.
+  Your people       exact           No grant trusts a SAML provider declared as yours.
+
+This can narrow the rings and was not read: this account's identity providers.
+
+web-identity/no-owner · Anyone on GitHub can assume this role; no condition confines its tokens to one owner. · f0f8f2c43052298f82e83089dda855e60f0183c04441de4ae06b85817beddec7
+
+grant 1 of 1 · statement[0] · Allow · https://token.actions.githubusercontent.com · platform · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"  exactly this audience · line 1 StringEquals
+sub              like:"repo:*"        any subject beginning repo: · line 1 StringLike
+any other claim  any                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 40 · 335 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 b0fc79e48a0dfc6350db528f50df5bab72ca12dcc037291aa4453db647077e23
+
+"admin"  "arn:aws:iam::111122223333:role/admin"
+
+read as an aws trust policy · version 2012-10-17 · 148 bytes · 1 line · 1 statement
+sha256 7c348853d91f0135e951ee3e96bfc1090f2050fc363b5660794bfa7d923921b6
+
+Not ruled out: anyone, through role ci.
+
+  Anyone                unknown  grant 1  Anyone could assume this role: it trusts role ci, which anyone on GitHub can assume.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the calling accounts' service control policies and each caller's own policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:sts · anyone · unknown
+This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose aws:principalarn is arn:aws:iam::111122223333:role/ci.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                               IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"                       exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::111122223333:role/ci"  exactly this value · from Principal
+any other claim       any                                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333",
+    "aws:principalarn": "arn:aws:iam::111122223333:role/ci"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 40 · 106 bytes · line 1 · issuer at line 1 Principal · sha256 a628c1136ccdcb5a119a39a0462db0181f68acdd7b2059061c0279066c30c107
+
+"ops"  "arn:aws:iam::111122223333:role/ops"
+
+read as an aws trust policy · version 2012-10-17 · 145 bytes · 1 line · 1 statement
+sha256 92ad1fca4de8c90737080e3ccecbeff95cd623e152e91e3fef67e852f924b47b
+
+Not ruled out: anyone, through aws:111122223333.
+
+  Anyone                unknown  grant 1  Anyone could assume this role: it trusts the principals of aws:111122223333, recognised: the account this scan read; who can act as them is not followed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the calling accounts' service control policies and each caller's own policies.
+
+grant 1 of 1 · statement[0] · Allow · aws:sts · anyone · unknown
+This role admits any AWS principal whose aws:principalaccount is 111122223333.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS          IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"  exactly this value · from Principal
+any other claim       any             unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 40 · 103 bytes · line 1 · issuer at line 1 Principal · sha256 fc1ca74622ee39f7daf489e194a160da980532bb3f2700d3887a09d003940b1b

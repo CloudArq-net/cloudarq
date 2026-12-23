@@ -55,7 +55,7 @@ func (a *Answer) azureFixes(p *azurePlacing) {
 			var fix *Fix
 			switch pop.Place {
 			case ring.Platform:
-				fix = azurePlatformFix(p.placed[i], pop)
+				fix = azurePlatformFix(&p.placed[i], pop)
 			case ring.Outsider, ring.Yours:
 				fix = p.prove(i, pop, st, again, differs)
 			default:
@@ -128,7 +128,7 @@ func (p *azurePlacing) prove(i int, pop ring.Population, st Statement, again []t
 			left, numbers = append(left, g), append(numbers, k+1)
 		}
 	}
-	placedAgain := placeParts(left, numbers, p.declared.Owners, p.recognised)
+	placedAgain := placeParts(left, numbers, p.declared, p.recognised)
 	var still []ring.Owner
 	for _, t := range targets {
 		if len(lettingIn(placedAgain, nil, []ring.Owner{t})) > 0 {
@@ -139,7 +139,7 @@ func (p *azurePlacing) prove(i int, pop ring.Population, st Statement, again []t
 		return unproven(checkOwner, azureStillLetInWords(still, placedAgain))
 	}
 	for m, g := range placedAgain {
-		if !placedAlike(g, p.placed[numbers[m]-1]) {
+		if !placedAlike(&g, &p.placed[numbers[m]-1]) {
 			return unproven(checkPlacements, spans(Span{Text: "with this credential deleted, grant " + strconv.Itoa(numbers[m]) + " would not be placed as it is now."}))
 		}
 	}
@@ -207,7 +207,7 @@ func azureStillLetInWords(still []ring.Owner, left []placed) []Span {
 // any issuer Entra reads one for; a claim the census records as naming an
 // owner may be one Microsoft documents no expression on for the issuer, so
 // none is named by its name.
-func azurePlatformFix(g placed, pop ring.Population) *Fix {
+func azurePlatformFix(g *placed, pop ring.Population) *Fix {
 	if pop.Basis != ring.Unpinned && pop.Basis != ring.UnreadConstraint {
 		return unproven(checkCondition, spans(Span{Text: unconfined(pop.Basis, pop.Bounded, g.issuer) + ", so no constraint the engine can name would pin it."}))
 	}

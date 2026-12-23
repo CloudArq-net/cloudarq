@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -27,33 +29,47 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 	flags.Usage = func() {}
 	asJSON := flags.Bool("json", false, "print the answer as the versioned JSON schema")
 	token := flags.String("token", "", "a token, as a decoded payload or whole")
-	var owners []string
-	// refused is the first --owner this flag does not take, and why. The
-	// flag package would echo it quoted as the toolchain's Unicode tables
-	// say, keeping a letter one build calls printable and escaping it on
-	// another, so the command echoes it itself, once the command line is
-	// read, in ASCII and in the flag package's own words.
+	// owners are the lines of the one declaration the command answers
+	// with, in the order given: each --owner, and each line of each
+	// --owners file. given is the --owner values and ownersFiles the files,
+	// as --explain names them. wrote is where each line of owners was
+	// written, line for line.
+	var owners, given, ownersFiles []string
+	var wrote ownersWritten
+	// refused is the first owner the command does not take, from either
+	// flag, and why: both hold an owner to the one rule ownerRefused
+	// gives. The flag package would echo a value quoted as the
+	// toolchain's Unicode tables say, keeping a letter one build calls
+	// printable and escaping it on another, so the command echoes it
+	// itself, once the command line is read, in ASCII and in the flag
+	// package's own words.
 	var refused *invalidValue
 	flags.Func("owner", "an owner declared as yours, as github:acme; repeat it for each", func(owner string) error {
-		why := ""
-		switch {
-		// One flag declares one owner: the engine reads a declaration a
-		// line, and a line break would declare a second one the reader of
-		// the command line never saw as its own flag.
-		case strings.ContainsAny(owner, "\n\r"):
-			why = "an owner is one line; give each owner its own --owner"
-		// An owner the engine would refuse is a value this flag does not
-		// take: a script that mistyped one learns it from the exit code,
-		// as it would of any other flag, rather than from a line inside an
-		// answer it may never read.
-		default:
-			why = report.OwnerRefused(owner)
-		}
-		switch {
+		given = append(given, owner)
+		switch why := ownerRefused(owner); {
 		case why == "":
-			owners = append(owners, owner)
+			owners, wrote = append(owners, owner), append(wrote, ownerAt{"owner", owner, 0})
 		case refused == nil:
-			refused = &invalidValue{owner, why}
+			refused = &invalidValue{"owner", owner, why}
+		}
+		return nil
+	})
+	// --owners declares the owners a file holds, one a line, so that they
+	// need not be written on the command line, which other processes on
+	// the machine may read: a path such as /dev/fd/3 reads a descriptor
+	// the command inherited. Its lines join the --owner values in the one
+	// declaration, as a second --owner joins the first, since the engine
+	// reads a set of owners wherever each was written, and keeps one of
+	// any written twice.
+	flags.Func("owners", "a file of owners declared as yours, one a line", func(path string) error {
+		ownersFiles = append(ownersFiles, path)
+		lines, why := readOwners(path)
+		owners = append(owners, lines...)
+		for i := range lines {
+			wrote = append(wrote, ownerAt{"owners", path, i + 1})
+		}
+		if why != "" && refused == nil {
+			refused = &invalidValue{"owners", path, why}
 		}
 		return nil
 	})
@@ -68,13 +84,36 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 		case why == "":
 			narrowings = append(narrowings, n)
 		case refusedNarrowing == nil:
-			refusedNarrowing = &invalidValue{value, why}
+			refusedNarrowing = &invalidValue{"narrow", value, why}
 		}
 		return nil
 	})
 	explain := flags.Bool("explain", false, "print what the command reads and calls, on standard error")
 	noColour := flags.Bool("no-color", false, "never mark the output")
 	bundle := flags.String("bundle", "", "a bundle cloudarq-collect wrote, every role or door in it answered")
+	// The gate a pipeline asks for: a ring by name, at or beyond which an
+	// admitted grant exits 3, and whether a place not exact does. A ring
+	// the flag does not take is refused as an --owner is, in the flag
+	// package's words and quoted in ASCII by the command itself.
+	// A second --fail-on is refused too: whichever came last would loosen
+	// or tighten the gate without a word, as a ring appended to a base set
+	// of flags would.
+	var g gate
+	var refusedRing *invalidValue
+	flags.Func("fail-on", "exit 3 when a grant is admitted at this ring or beyond it", func(value string) error {
+		at, ok := ringNamed(value)
+		switch {
+		case refusedRing != nil:
+		case g.atRing:
+			refusedRing = &invalidValue{"fail-on", value, "--fail-on takes one ring, and was given one already"}
+		case ok:
+			g.ring, g.atRing = at, true
+		default:
+			refusedRing = &invalidValue{"fail-on", value, "the rings are " + ringWords()}
+		}
+		return nil
+	})
+	flags.BoolVar(&g.unknown, "fail-on-unknown", false, "exit 3 when an admitted grant's place is not exact")
 	// The dialect is the reader's to name: an Azure credential read as an
 	// AWS trust policy is still read, so no guess between the dialects
 	// would be safe. A value it does not take is refused as an --owner is,
@@ -88,7 +127,7 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 			dialect = value
 		default:
 			if refusedDialect == nil {
-				refusedDialect = &invalidValue{value, "the dialects read are aws, azure and gcp"}
+				refusedDialect = &invalidValue{"dialect", value, "the dialects read are aws, azure and gcp"}
 			}
 		}
 		return nil
@@ -104,18 +143,22 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 		usage(stderr)
 		return exitUsage
 	}
-	if refused != nil {
-		fmt.Fprintf(stderr, "invalid value %s for flag -owner: %s\n", strconv.QuoteToASCII(refused.value), refused.why)
-		usage(stderr)
-		return exitUsage
+	for _, v := range []*invalidValue{refused, refusedDialect, refusedRing} {
+		if v != nil {
+			v.say(stderr)
+			usage(stderr)
+			return exitUsage
+		}
 	}
-	if refusedDialect != nil {
-		fmt.Fprintf(stderr, "invalid value %s for flag -dialect: %s\n", strconv.QuoteToASCII(refusedDialect.value), refusedDialect.why)
+	// A token's explanation says whether one token is admitted, which has
+	// no ring to hold to a threshold.
+	if g.set() && *token != "" {
+		fmt.Fprintln(stderr, "cloudarq admits: --token says whether one token is admitted, which has no ring, so it takes no --fail-on or --fail-on-unknown beside it.")
 		usage(stderr)
 		return exitUsage
 	}
 	if refusedNarrowing != nil {
-		fmt.Fprintf(stderr, "invalid value %s for flag -narrow: %s\n", strconv.QuoteToASCII(refusedNarrowing.value), refusedNarrowing.why)
+		refusedNarrowing.say(stderr)
 		usage(stderr)
 		return exitUsage
 	}
@@ -138,6 +181,12 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 			return exitUsage
 		}
 	}
+	declared := []byte(strings.Join(owners, "\n"))
+	if v := wrote.refused(report.RefusedBeside(declared)); v != nil {
+		v.say(stderr)
+		usage(stderr)
+		return exitUsage
+	}
 	if *bundle != "" {
 		if dialectGiven {
 			fmt.Fprintln(stderr, "cloudarq admits: a bundle names its own provider, so --bundle takes no --dialect beside it.")
@@ -150,10 +199,10 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 			return exitUsage
 		}
 		if *explain {
-			plan(stderr, *bundle, "", owners)
+			plan(stderr, *bundle, "", given, ownersFiles)
 		}
 		options := report.Options{Colour: isTerminal && !*noColour && os.Getenv("NO_COLOR") == ""}
-		return admitsBundle(*bundle, stdin, stdout, stderr, owners, options, *asJSON, *explain)
+		return admitsBundle(*bundle, stdin, stdout, stderr, declared, wrote, options, *asJSON, *explain, g)
 	}
 	if len(paths) != 1 {
 		fmt.Fprintf(stderr, "cloudarq admits: one document, given as a path or as \"-\"; %d were given.\n", len(paths))
@@ -166,7 +215,7 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 		return exitUsage
 	}
 	if *explain {
-		plan(stderr, paths[0], *token, owners)
+		plan(stderr, paths[0], *token, given, ownersFiles)
 	}
 	document, err := read(paths[0], stdin)
 	if err != nil {
@@ -179,14 +228,13 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 	// command reads, and a pipe is never marked whatever it says.
 	options := report.Options{Colour: isTerminal && !*noColour && os.Getenv("NO_COLOR") == ""}
 
-	declared := []byte(strings.Join(owners, "\n"))
 	if *token != "" {
 		explanation := report.ExplanationFor(document, []byte(*token), declared)
 		write(stdout, explanation.JSON(), explanation.Text(options), *asJSON)
 		return refusal(stderr, explanation.Error, explanation.Token.Error)
 	}
 	if len(narrowings) > 0 && report.AnswerFor(document, declared).Error == "" {
-		return admitsNarrowing(document, declared, narrowings, options, stdout, stderr, *asJSON, *explain)
+		return admitsNarrowing(document, declared, narrowings, options, stdout, stderr, *asJSON, *explain, g)
 	}
 	answer, encoded, rendered := answerIn(dialect, document, declared, options)
 	write(stdout, encoded, rendered, *asJSON)
@@ -194,7 +242,7 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 		lines(stderr, answer.ExplainWays(""))
 		cite(stderr, answer)
 	}
-	return refusal(stderr, answer.Error)
+	return g.verdict(refusal(stderr, answer.Error), g.set() && g.meets(answer.Verdict()))
 }
 
 // admitsNarrowing answers an AWS trust policy the engine reads with the
@@ -202,7 +250,7 @@ func admits(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal
 // population: as JSON, or as the answer and then the narrowings. A
 // narrowing that names no population of the answer is a command line not
 // understood, and nothing is answered.
-func admitsNarrowing(document, declared []byte, narrowings []report.Narrowing, options report.Options, stdout, stderr io.Writer, asJSON, explain bool) int {
+func admitsNarrowing(document, declared []byte, narrowings []report.Narrowing, options report.Options, stdout, stderr io.Writer, asJSON, explain bool, g gate) int {
 	answer, err := report.AnswerNarrowing(document, declared, narrowings)
 	if err != nil {
 		fmt.Fprintln(stderr, "cloudarq admits: --narrow:", err)
@@ -217,7 +265,7 @@ func admitsNarrowing(document, declared []byte, narrowings []report.Narrowing, o
 		lines(stderr, answer.ExplainWays(""))
 		cite(stderr, answer)
 	}
-	return refusal(stderr, answer.Error)
+	return g.verdict(refusal(stderr, answer.Error), g.set() && g.meets(answer.Verdict()))
 }
 
 // narrowingForm is the form --narrow takes, as its refusal says it.
@@ -294,20 +342,19 @@ func answerIn(dialect string, document, owners []byte, options report.Options) (
 // A bundle the engine does not read, or a door it does not read, is exit
 // code 1 with the reason on standard error; the findings still go to
 // standard output, as one document's answer does.
-func admitsBundle(path string, stdin io.Reader, stdout, stderr io.Writer, owners []string, options report.Options, asJSON, explain bool) int {
+func admitsBundle(path string, stdin io.Reader, stdout, stderr io.Writer, declared []byte, wrote ownersWritten, options report.Options, asJSON, explain bool, g gate) int {
 	raw, err := readUpTo(path, stdin, report.MaxBundleBytes)
 	if err != nil {
 		fmt.Fprintln(stderr, "cloudarq admits:", report.WithoutControls(err.Error()))
 		return exitUnread
 	}
-	declared := []byte(strings.Join(owners, "\n"))
 	switch report.BundleProvider(raw) {
 	case "aws":
-		return admitsAccount(raw, stdout, stderr, declared, options, asJSON, explain)
+		return admitsAccount(raw, stdout, stderr, declared, wrote, options, asJSON, explain, g)
 	case "azure":
-		return admitsTenant(raw, stdout, stderr, declared, options, asJSON, explain)
+		return admitsTenant(raw, stdout, stderr, declared, options, asJSON, explain, g)
 	case "gcp":
-		return admitsProject(raw, stdout, stderr, declared, options, asJSON, explain)
+		return admitsProject(raw, stdout, stderr, declared, options, asJSON, explain, g)
 	}
 	if asJSON {
 		write(stdout, report.UnreadFindings(raw), "", true)
@@ -319,9 +366,18 @@ func admitsBundle(path string, stdin io.Reader, stdout, stderr io.Writer, owners
 // admitsAccount answers every role of an AWS account's bundle with the
 // owners declared, and the account the bundle was read from recognised as
 // the reader's: as the findings JSON, or as each role's answer under its
-// name.
-func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, options report.Options, asJSON, explain bool) int {
+// name. An owner the findings refuse beside what they recognise, as a No
+// about the account read, is refused as an --owner the engine does not
+// read is, before anything is answered.
+func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, wrote ownersWritten, options report.Options, asJSON, explain bool, g gate) int {
 	b, err := report.ReadBundle(raw)
+	if err == nil {
+		if v := wrote.refused(b.RefusedBeside(declared)); v != nil {
+			v.say(stderr)
+			usage(stderr)
+			return exitUsage
+		}
+	}
 	if asJSON {
 		write(stdout, report.Findings(raw, declared, "cloudarq "+version()), "", true)
 	}
@@ -331,6 +387,7 @@ func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, option
 	}
 	code := exitAnswered
 	asked := b.Suggested(declared)
+	b = b.Following(declared)
 	for i, role := range b.Roles {
 		answer, moves := b.Finding(role, declared)
 		if !asJSON {
@@ -371,7 +428,14 @@ func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, option
 	for _, limit := range b.Limits {
 		fmt.Fprintln(stderr, "cloudarq admits: the collector says:", strconv.QuoteToASCII(limit))
 	}
-	return code
+	// Pages that do not hold the list of roles whole, which no refusal or
+	// limit says, are said once, so a gate they trip gives its reason.
+	if b.RolesUnrecorded() {
+		fmt.Fprintln(stderr, "cloudarq admits: this bundle does not hold the account's whole list of roles, which cloudarq-collect always writes, so a role that could admit anyone may be missing from it")
+	}
+	// The bundle's verdict is the engine's (report.Bundle.Verdict), its
+	// roles answered once more only under a gate.
+	return g.verdict(code, g.set() && g.meets(b.Verdict(declared)))
 }
 
 // admitsTenant answers every door of an Entra tenant's bundle with the
@@ -382,7 +446,7 @@ func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, option
 // answer, so only a door whose credentials the engine did not read, as one
 // document it does not read, is exit code 1; what the collector was refused
 // and capped goes to standard error, as for an AWS account.
-func admitsTenant(raw []byte, stdout, stderr io.Writer, declared []byte, options report.Options, asJSON, explain bool) int {
+func admitsTenant(raw []byte, stdout, stderr io.Writer, declared []byte, options report.Options, asJSON, explain bool, g gate) int {
 	b, err := report.ReadAzureBundle(raw)
 	if asJSON {
 		write(stdout, report.AzureFindings(raw, declared, "cloudarq "+version()), "", true)
@@ -443,7 +507,9 @@ func admitsTenant(raw []byte, stdout, stderr io.Writer, declared []byte, options
 	for _, limit := range b.Limits {
 		fmt.Fprintln(stderr, "cloudarq admits: the collector says:", strconv.QuoteToASCII(limit))
 	}
-	return code
+	// The bundle's verdict is the engine's, its doors answered once more
+	// only under a gate.
+	return g.verdict(code, g.set() && g.meets(b.Verdict(declared)))
 }
 
 // admitsProject answers every door of a Google Cloud project's bundle
@@ -459,7 +525,7 @@ func admitsTenant(raw []byte, stdout, stderr io.Writer, declared []byte, options
 // as not known, which is an answer, so only one whose answer the engine
 // could not give is exit code 1; what the collector was refused and capped
 // goes to standard error, as for an Entra tenant.
-func admitsProject(raw []byte, stdout, stderr io.Writer, declared []byte, options report.Options, asJSON, explain bool) int {
+func admitsProject(raw []byte, stdout, stderr io.Writer, declared []byte, options report.Options, asJSON, explain bool, g gate) int {
 	b, err := report.ReadGCPBundle(raw)
 	if asJSON {
 		write(stdout, report.GCPFindings(raw, declared, "cloudarq "+version()), "", true)
@@ -539,12 +605,108 @@ func admitsProject(raw []byte, stdout, stderr io.Writer, declared []byte, option
 	for _, limit := range b.Limits {
 		fmt.Fprintln(stderr, "cloudarq admits: the collector says:", strconv.QuoteToASCII(limit))
 	}
-	return code
+	// The bundle's verdict is the engine's, its doors answered once more
+	// only under a gate.
+	return g.verdict(code, g.set() && g.meets(b.Verdict(declared)))
 }
 
-// invalidValue is a value of --owner or --dialect the flag does not take,
-// and why.
-type invalidValue struct{ value, why string }
+// invalidValue is a value a flag does not take, and why.
+type invalidValue struct{ flag, value, why string }
+
+// say writes the refusal in the flag package's words, the value quoted in
+// ASCII.
+func (v *invalidValue) say(stderr io.Writer) {
+	fmt.Fprintf(stderr, "invalid value %s for flag -%s: %s\n", strconv.QuoteToASCII(v.value), v.flag, v.why)
+}
+
+// ownerAt is where a line of the declaration was written: an --owner, or
+// the line'th line of an --owners file.
+type ownerAt struct {
+	flag, value string
+	line        int
+}
+
+// ownersWritten is where each line of the declaration was written, line
+// for line: no owner the command takes holds a line break, and each line of
+// an --owners file is one line of the declaration.
+type ownersWritten []ownerAt
+
+// refused is the line the engine refuses beside the others, numbered from
+// 1 as RefusedBeside numbers it, as an invalid value of the flag that wrote
+// it, or nil for 0: an --owners file by its path and the line's number,
+// never the line, as readOwners names a line refused alone. Every owner the
+// engine refuses is so one rule's: exit 2, whether it is refused alone,
+// beside the others, or beside what a scan recognises.
+func (w ownersWritten) refused(line int, why string) *invalidValue {
+	if line == 0 {
+		return nil
+	}
+	at := w[line-1]
+	if at.line > 0 {
+		why = "line " + strconv.Itoa(at.line) + ": " + why
+	}
+	return &invalidValue{at.flag, at.value, why}
+}
+
+// ownerRefused is why an owner declared, an --owner or a line of an
+// --owners file, is one the command does not take, or "" where it takes
+// it. An owner is one line: the engine reads a declaration a line, and a
+// line break would declare a second owner the reader of the command line
+// never saw as its own. An owner the engine would refuse is one the
+// command does not take: a script that mistyped one learns it from the
+// exit code, as it would of any other flag, rather than from a line inside
+// an answer it may never read.
+func ownerRefused(owner string) string {
+	if strings.ContainsAny(owner, "\n\r") {
+		return "an owner is one line; give each owner its own --owner or its own line of --owners"
+	}
+	return report.OwnerRefused(owner)
+}
+
+// readOwners is the owners an --owners file declares, as the lines of the
+// declaration they join: each line as the engine reads one, a carriage
+// return at its end read off and a blank line declaring nothing. Each line
+// not blank is held to the rule an --owner is, and why is the first one
+// refused, its number alone before the reason, or why the file was not
+// read. The line itself is never echoed: a file given by mistake, as a
+// .env, may hold a secret on any line, where an --owner refused echoes
+// only what its user wrote on the command line, which any process of the
+// machine could already read. The read stops one byte past the bound the
+// engine reads owners within, so that a file past it, or a pipe or device
+// that never ends, costs no more than the bound. A file past it is past
+// what the engine reads whatever its lines say, and its last line read is
+// cut short, so no line of it is held alone: it joins the declaration
+// whole, which the engine then refuses by its size, as the answer's error,
+// as it refuses owners given as --owner past the bound.
+func readOwners(path string) (lines []string, why string) {
+	raw, err := readFileUpTo(path, report.MaxDeclarationBytes)
+	switch {
+	case err != nil:
+		return nil, notRead(err)
+	case len(raw) > report.MaxDeclarationBytes:
+		return []string{string(raw)}, ""
+	}
+	for i, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.Trim(line, " \t") != "" && why == "" {
+			if refused := ownerRefused(line); refused != "" {
+				why = "line " + strconv.Itoa(i+1) + ": " + refused
+			}
+		}
+		lines = append(lines, line)
+	}
+	return lines, why
+}
+
+// notRead is why a file was not read, in the system's words, without the
+// path the refusal already quotes.
+func notRead(err error) string {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	return report.WithoutControls(err.Error())
+}
 
 // The dialects --dialect takes: an AWS trust policy, the default; one
 // workload identity's Microsoft Entra federated identity credentials; and
@@ -602,6 +764,11 @@ func readUpTo(path string, stdin io.Reader, bound int) ([]byte, error) {
 	if path == "-" {
 		return io.ReadAll(io.LimitReader(stdin, int64(bound)+1))
 	}
+	return readFileUpTo(path, bound)
+}
+
+// readFileUpTo reads the file at path one byte past bound and no further.
+func readFileUpTo(path string, bound int) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -700,8 +867,8 @@ func cite(stderr io.Writer, a report.Answer) {
 // the command would make, printed before it is made, and the answer is that
 // there are none. It goes to standard error so that standard output stays
 // the answer.
-func plan(stderr io.Writer, path, token string, owners []string) {
-	for _, line := range report.ExplainPlan(path, token, owners) {
+func plan(stderr io.Writer, path, token string, owners, ownersFiles []string) {
+	for _, line := range report.ExplainPlan(path, token, owners, ownersFiles) {
 		fmt.Fprintln(stderr, line)
 	}
 }

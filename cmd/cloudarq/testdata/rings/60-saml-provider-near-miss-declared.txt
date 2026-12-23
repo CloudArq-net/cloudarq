@@ -3,7 +3,7 @@ sha256 854934bda1f320356c89cb04bc14d36e838d99dc9dd617b316e784bc47a003eb
 
 People CorpIdQ signs in can assume this role.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.

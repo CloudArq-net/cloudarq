@@ -45,6 +45,35 @@ func TestIsSAMLIssuer(t *testing.T) {
 	}
 }
 
+// TestADenyOfOneSAMLProviderIsReadWhereItNamesOne: a Deny that writes no
+// condition on the ARN of one SAML provider refuses every sign-in through
+// it, which needs nothing modelled, so it is read exactly. A provider ARN
+// with no partition, with a region, with an account that is not 12
+// digits, or with a wildcard in its name names no one provider, so the
+// Deny keeps the sentence that SAML is not modelled and is not applied.
+func TestADenyOfOneSAMLProviderIsReadWhereItNamesOne(t *testing.T) {
+	deny := func(provider string) trust.Grant {
+		return oneGrant(t, statement(`"Effect": "Deny", "Principal": {"Federated": "`+provider+`"}, "Action": "sts:AssumeRoleWithSAML"`))
+	}
+	if g := deny(samlProvider); !g.Exact() || len(g.Anomalies) != 0 || !g.Admits.IsTop() {
+		t.Errorf("a Deny of %s is %+v; want every sign-in refused, exactly, with no anomaly", samlProvider, g)
+	}
+	for _, provider := range []string{
+		"arn::iam::111122223333:saml-provider/VendorSSO",
+		"arn:aws:iam:us-east-1:111122223333:saml-provider/VendorSSO",
+		"arn:aws:iam::1111:saml-provider/VendorSSO",
+		"arn:aws:iam::111122223333:saml-provider/Vendor*",
+	} {
+		g := deny(provider)
+		if !federatesSAML(g) {
+			t.Errorf("a Deny of %s does not say SAML is not modelled: %+v", provider, g.Anomalies)
+		}
+		if _, ok := findAnomaly(g, trust.Unmodelled, "Deny"); !ok || g.Exact() || !g.Admits.IsEmpty() {
+			t.Errorf("a Deny of %s is %+v; want it not applied", provider, g)
+		}
+	}
+}
+
 // federatesSAML reports whether the parser read the grant's principal as a
 // SAML provider, by the sentence it wrote for one. Tests may read the
 // parser's sentences; the classifier may not, which is why the predicate
@@ -109,10 +138,10 @@ func TestIsSAMLIssuerIsTheParsersOwnReading(t *testing.T) {
 // TestIssuerlessPopulation pins, for every way a statement can project a
 // grant with no issuer, who that grant stands for. "*" on sts:AssumeRole
 // written out in full is every AWS service; on sts:AssumeRoleWithSAML, the
-// role's own account's SAML providers; on both, both; and whatever else the
-// statement says beside its principal and its actions leaves that answer
-// alone. Everything else is every issuer: web identity, a wildcard, actions
-// the parser could not read or a spelling it cannot place, and any
+// role's own account's SAML providers; on both, both; and what its
+// conditions say, read or not, leaves that answer alone. Everything else is
+// every issuer: web identity, a wildcard, actions the parser could not read
+// or a spelling it cannot place, a member it does not model, and any
 // principal it could not read, beside "*" or not.
 func TestIssuerlessPopulation(t *testing.T) {
 	anyone := func(rest string) string { return statement(`"Effect": "Allow", "Principal": "*", ` + rest) }
@@ -133,15 +162,17 @@ func TestIssuerlessPopulation(t *testing.T) {
 		{"sts:AssumeRole and sts:AssumeRoleWithSAML", anyone(`"Action": ["sts:AssumeRole", "sts:AssumeRoleWithSAML"]`), AWSServicesAndAccountSAMLProviders},
 		{"a letter outside ASCII with no case of its own", anyone(`"Action": ["sts:AssumeRole", "s3:Get中"]`), AWSServices},
 
-		// A condition only narrows, and no member but Action or NotAction
-		// is an action block, so what the parser could not read beside them
-		// leaves the population where the actions put it.
-		{"a member the parser does not read", anyone(`"Action": "sts:AssumeRole", "Resource": "*"`), AWSServices},
-		{"a member spelled like Action", anyone(`"Action": "sts:AssumeRole", "action": "sts:AssumeRoleWithWebIdentity"`), AWSServices},
+		// A condition only narrows, so one the parser could not read leaves
+		// the population where the actions put it.
 		{"a Condition that is not an object", anyone(`"Action": "sts:AssumeRole", "Condition": "x"`), AWSServices},
 		{"an operator block that is not an object", anyone(`"Action": "sts:AssumeRole", "Condition": {"StringEquals": "x"}`), AWSServices},
 		{"Condition written twice", anyone(`"Action": "sts:AssumeRole", "Condition": {}, "Condition": {}`), AWSServices},
 		{"Principal written twice", statement(`"Effect": "Allow", "Principal": "*", "Principal": "*", "Action": "sts:AssumeRoleWithSAML"`), AccountSAMLProviders},
+
+		// What a member the parser does not model does is not known, and it
+		// may name an action.
+		{"a member the parser does not model", anyone(`"Action": "sts:AssumeRole", "Resource": "*"`), EveryIssuer},
+		{"a member spelled like Action", anyone(`"Action": "sts:AssumeRole", "action": "sts:AssumeRoleWithWebIdentity"`), EveryIssuer},
 
 		{"sts:AssumeRoleWithWebIdentity", anyone(`"Action": "sts:AssumeRoleWithWebIdentity"`), EveryIssuer},
 		{"web identity beside sts:AssumeRole", anyone(`"Action": ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]`), EveryIssuer},
@@ -342,6 +373,12 @@ func (p populationShape) unreadBeside() bool {
 	return p.principalTwice || slices.ContainsFunc(p.others, func(m otherMember) bool { return !m.read })
 }
 
+// modelled reports whether the parser models every member the statement
+// holds, whether or not it can read what a Condition says.
+func (p populationShape) modelled() bool {
+	return !slices.ContainsFunc(p.others, func(m otherMember) bool { return !strings.HasPrefix(m.json, `"Condition"`) })
+}
+
 // named is the population the assume actions of a written statement name,
 // by the rule as the test states it from the items it drew.
 func (p populationShape) named() Population {
@@ -445,6 +482,52 @@ func parsePopulation(t *rapid.T, raw string) (Population, []bool) {
 	return d.Statements[0].IssuerlessPopulation(), faces
 }
 
+// TestAMemberNotModelledLeavesEveryoneToStar: which actions a statement
+// grants is not known while it holds a member the parser does not model, so
+// its "*" is every identity any issuer vouches for, whatever its own Action
+// names: an Allow has the face of "*" with no issuer, admitting everything,
+// declared, and a Deny refuses nobody for certain. With every member
+// modelled, an Action that names no assume action leaves "*" no such face,
+// and nobody is let in, exactly.
+func TestAMemberNotModelledLeavesEveryoneToStar(t *testing.T) {
+	for _, principal := range []string{`"*"`, `{"AWS": "*"}`, `{"AWS": ["*"]}`} {
+		for _, action := range []string{"sts:TagSession", "s3:GetObject", "sts:AssumeRole", "sts:AssumeRoleWithSAML"} {
+			for _, effect := range []string{"Allow", "Deny"} {
+				members := `"Effect": "` + effect + `", "Principal": ` + principal + `, "Action": "` + action + `"`
+				t.Run(members, func(t *testing.T) {
+					raw := statement(members + `, "action": "sts:AssumeRoleWithWebIdentity"`)
+					d, err := ParseTrustPolicy([]byte(raw))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := d.Statements[0].IssuerlessPopulation(); got != EveryIssuer {
+						t.Errorf("IssuerlessPopulation() = %d, want every issuer", got)
+					}
+					faces := 0
+					for _, g := range d.Grants(role, vocabulary) {
+						if g.Issuer == "" {
+							faces++
+						}
+						if g.Admits.Exact() || effect == "Allow" && !g.Admits.IsTop() || effect == "Deny" && !g.Admits.IsEmpty() {
+							t.Errorf("the grant of issuer %q: %+v, want everything admitted or nothing refused, declared", g.Issuer, g.Admits)
+						}
+					}
+					if faces != 1 {
+						t.Errorf("%d grants with no issuer, want the face of \"*\" for whoever holds no AWS credential", faces)
+					}
+				})
+				if !strings.HasPrefix(action, "sts:AssumeRole") {
+					for _, g := range grantsOf(t, statement(members)) {
+						if g.Issuer == "" || !g.Admits.IsEmpty() || !g.Admits.Exact() {
+							t.Errorf("%s alone: %+v, want nobody, exactly", members, g)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestIssuerlessPopulationNeverExemptsAnUnreadablePrincipal checks the
 // predicate against the grants the parser projects: whenever a statement
 // has a grant with no issuer that is not the face of "*", a principal the
@@ -482,19 +565,20 @@ func TestIssuerlessPopulationNeverExemptsAnUnreadablePrincipal(t *testing.T) {
 // what the test drew, for a statement that names "*" and whose every
 // principal the parser reads. When every action is written out in full,
 // the statement has a face of "*", and its population is the one its
-// assume actions name, whatever else the statement says: a condition only
-// narrows and no member but Action or NotAction is an action block, so a
-// predicate that took a condition or a member the parser could not read
-// for a reason to answer every issuer would put a service's face among
-// grants anyone can use. When any action is not written out in full, a
-// wildcard, a spelling beyond ASCII or NotAction, the population is every
-// issuer, since which assume actions it reaches is not read. The counts
+// assume actions name, whatever its conditions say: a condition only
+// narrows, so a predicate that took one the parser could not read for a
+// reason to answer every issuer would put a service's face among grants
+// anyone can use. When any action is not written out in full, a wildcard, a
+// spelling beyond ASCII or NotAction, the population is every issuer, since
+// which assume actions it reaches is not read; and so it is beside a member
+// the parser does not model, which may name an action. The counts
 // prove each population was reached, and that statements saying something
-// the parser could not read beside their actions, and statements with an
-// action not written out in full, were among those checked.
+// the parser could not read beside their actions, statements with an action
+// not written out in full, and statements holding a member not modelled were
+// among those checked.
 func TestIssuerlessPopulationIsWhatTheActionsName(t *testing.T) {
 	checked := map[Population]int{}
-	unreadBeside, unwritten := 0, 0
+	unreadBeside, unwritten, unmodelled := 0, 0, 0
 	rapid.Check(t, func(t *rapid.T) {
 		for _, s := range genPopulationShapes().Draw(t, "statements") {
 			if !s.anyone() || !s.readable() {
@@ -507,7 +591,11 @@ func TestIssuerlessPopulationIsWhatTheActionsName(t *testing.T) {
 				if !slices.Contains(issuerless, true) {
 					t.Fatalf("%s names \"*\" and an assume action, and the parser projected no face of \"*\"", raw)
 				}
-				want = s.named()
+				if s.modelled() {
+					want = s.named()
+				} else {
+					unmodelled++
+				}
 			} else {
 				unwritten++
 			}
@@ -525,10 +613,10 @@ func TestIssuerlessPopulationIsWhatTheActionsName(t *testing.T) {
 			t.Fatalf("no statement had population %d (checked %v); the rule was never examined on it", p, checked)
 		}
 	}
-	if unreadBeside == 0 || unwritten == 0 {
-		t.Fatalf("checked %v, %d with something unread beside the actions, %d with an action not written out in full; both must be positive", checked, unreadBeside, unwritten)
+	if unreadBeside == 0 || unwritten == 0 || unmodelled == 0 {
+		t.Fatalf("checked %v, %d with something unread beside the actions, %d with an action not written out in full, %d with a member not modelled; each must be positive", checked, unreadBeside, unwritten, unmodelled)
 	}
-	t.Logf("checked %v, %d with something unread beside the actions, %d with an action not written out in full", checked, unreadBeside, unwritten)
+	t.Logf("checked %v, %d with something unread beside the actions, %d with an action not written out in full, %d with a member not modelled", checked, unreadBeside, unwritten, unmodelled)
 }
 
 // faceSentence is what the parser says of the face of "*" whose population
@@ -545,9 +633,15 @@ var faceSentence = map[Population]string{
 // covers exactly those actions. The predicate reads the statement and the
 // parser's sentence reads the same actions another way, through the
 // matcher; were the predicate to miss an action a pattern reaches, the
-// sentence would name one it did not.
+// sentence would name one it did not. A Deny on "*" itself whose
+// population is AWS services and that writes no condition the parser
+// reads refuses every one of them, so its face says nothing of which:
+// where nothing else in the statement is left unread, the face refuses
+// everything, exactly. {"AWS": "*"} keeps the sentence. The counts prove
+// both were reached.
 func TestIssuerlessPopulationAgreesWithTheFace(t *testing.T) {
 	checked := map[Population]int{}
+	whole, wholeExact := 0, 0
 	rapid.Check(t, func(t *rapid.T) {
 		for _, s := range genPopulationShapes().Draw(t, "statements") {
 			raw := s.render(t)
@@ -560,11 +654,32 @@ func TestIssuerlessPopulationAgreesWithTheFace(t *testing.T) {
 			if !exception {
 				continue
 			}
+			conditioned := slices.ContainsFunc(s.others, func(m otherMember) bool { return m.read && strings.HasPrefix(m.json, `"Condition"`) })
+			// "*" itself is a statement with no Principal member drawn; {"AWS": "*"} is one
+			refusesEveryService := s.effect == "Deny" && len(s.principals) == 0 && population == AWSServices && !conditioned
 			var sentences []string
+			faces := 0
 			for _, g := range d.Grants(role, vocabulary) {
-				if a, ok := findAnomaly(g, trust.Unmodelled, "Principal"); g.Issuer == "" && ok {
+				if g.Issuer != "" {
+					continue
+				}
+				faces++
+				if a, ok := findAnomaly(g, trust.Unmodelled, "Principal"); ok {
 					sentences = append(sentences, a.Message)
 				}
+				if refusesEveryService && !s.unreadBeside() && s.readable() && (!g.Admits.IsTop() || !g.Exact()) {
+					t.Fatalf("%s: a Deny on every AWS service with nothing unread, and its face refuses %s, exact %v", raw, g.Admits, g.Exact())
+				}
+			}
+			if refusesEveryService {
+				if faces == 0 || len(sentences) > 0 {
+					t.Fatalf("%s: a Deny on every AWS service, %d faces of \"*\", saying %q; want a face saying nothing of which", raw, faces, sentences)
+				}
+				whole++
+				if !s.unreadBeside() && s.readable() {
+					wholeExact++
+				}
+				continue
 			}
 			// "*" written twice is two faces, each saying the same.
 			if len(sentences) == 0 || slices.ContainsFunc(sentences, func(s string) bool { return s != want }) {
@@ -578,7 +693,10 @@ func TestIssuerlessPopulationAgreesWithTheFace(t *testing.T) {
 			t.Fatalf("no draw had population %d (checked %v); the agreement was never examined on it", p, checked)
 		}
 	}
-	t.Logf("checked %v", checked)
+	if whole == 0 || wholeExact == 0 {
+		t.Fatalf("checked %v, %d Denies on every AWS service, %d with nothing unread; both must be positive", checked, whole, wholeExact)
+	}
+	t.Logf("checked %v, %d Denies on every AWS service, %d with nothing unread", checked, whole, wholeExact)
 }
 
 // TestIssuerlessPopulationWidensWithTheStatement is monotonicity: adding an

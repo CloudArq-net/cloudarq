@@ -1,0 +1,69 @@
+read as an aws trust policy · version 2012-10-17 · 363 bytes · 17 lines · 1 statement
+sha256 b38f461444ba8b91963e8a7bbe1498b6d0c306f7b43c4d8ee2877851700205fe
+
+A named outsider can assume this role.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grant 2      aws:444455556666 can assume this role and is not declared as yours.
+  Your AWS accounts     exact  grants 1, 3  aws:111122223333 and aws:999988887777, declared as yours, can assume this role.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
+owners declared  aws:111122223333, aws:999988887777
+
+aws-account/no-external-id · aws:444455556666 can assume this role and is not declared as yours.
+
+grant 1 of 3 · statement[0] "Operators" · Allow · aws:sts · yours · exact
+This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose aws:principalarn is arn:aws:iam::111122223333:user/operator.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::111122223333:user/operator"  exactly this value · from Principal
+any other claim       any                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333",
+    "aws:principalarn": "arn:aws:iam::111122223333:user/operator"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] "Operators" · offset 50 · 306 bytes · lines 4-15 · issuer at line 7 Principal · sha256 dbed6333ae833815cd119192a3e7cf9c06e322b67dfb35af819d1e00835ad323
+
+grant 2 of 3 · statement[0] "Operators" · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 444455556666 and whose aws:principalarn is arn:aws:iam::444455556666:user/operator.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "444455556666"                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::444455556666:user/operator"  exactly this value · from Principal
+any other claim       any                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "444455556666",
+    "aws:principalarn": "arn:aws:iam::444455556666:user/operator"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] "Operators" · offset 50 · 306 bytes · lines 4-15 · issuer at line 7 Principal · sha256 dbed6333ae833815cd119192a3e7cf9c06e322b67dfb35af819d1e00835ad323
+
+grant 3 of 3 · statement[0] "Operators" · Allow · aws:sts · yours · exact
+This role admits any AWS principal whose aws:principalaccount is 999988887777 and whose aws:principalarn is arn:aws:iam::999988887777:user/operator.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "999988887777"                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::999988887777:user/operator"  exactly this value · from Principal
+any other claim       any                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "999988887777",
+    "aws:principalarn": "arn:aws:iam::999988887777:user/operator"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] "Operators" · offset 50 · 306 bytes · lines 4-15 · issuer at line 7 Principal · sha256 dbed6333ae833815cd119192a3e7cf9c06e322b67dfb35af819d1e00835ad323

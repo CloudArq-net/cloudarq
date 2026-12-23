@@ -1,0 +1,49 @@
+read as an aws trust policy · version 2012-10-17 · 413 bytes · 21 lines · 2 statements
+sha256 a2fd56fb2aee89ab640f11c61ca6efdbdb3c1e4dbf8ed4f78d3f35f79d72bba2
+
+A named outsider can assume this role.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grants 1, 2  aws:999988887777 can assume this role, and aws:111122223333 could; you answered that aws:999988887777 is not yours, and aws:111122223333 is not declared as yours.
+  Your pipelines        exact               No grant is confined to owners declared as yours.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
+owners declared  aws:o-a1b2c3d4e5
+not yours        aws:999988887777
+owner unmatched  aws:o-a1b2c3d4e5 · taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:111122223333, and the AWS Organization's members were not read, so this owner could not be compared with it, and declaring it leaves the named outsider there not known
+
+aws-account/no-external-id · aws:999988887777 can assume this role and is not yours, as you answered.
+
+grant 1 of 2 · statement[1] "UnansweredAccount" · Allow · aws:sts · outsider · unknown
+This role admits any AWS principal whose aws:principalaccount is 111122223333.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS          IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"  exactly this value · from Principal
+any other claim       any             unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[1] "UnansweredAccount" · offset 229 · 177 bytes · lines 12-19 · issuer at line 15 Principal · sha256 d242e113a988a0477da6404519416af8712aee1dc715a272dd039f7e8b3dece1
+
+grant 2 of 2 · statement[0] "VendorAccount" · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 999988887777.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS          IN WORDS · AS WRITTEN
+aws:principalaccount  "999988887777"  exactly this value · from Principal
+any other claim       any             unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "999988887777"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] "VendorAccount" · offset 50 · 173 bytes · lines 4-11 · issuer at line 7 Principal · sha256 f72e1a4ef2c56a83a15c00b8467d0b9b34a04925f64deca9fe1ff7992bfc56d6

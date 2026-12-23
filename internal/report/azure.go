@@ -86,20 +86,20 @@ func azureAnswerListed(document, owners []byte, d door, recognised []ring.Declar
 		a.Error, a.beyondABound = err.Error(), beyondABound(err)
 		return a, nil
 	}
-	declared := ring.ReadDeclarations(string(owners))
+	declared := ring.ReadDeclarations(string(owners), recognised...)
 	if declared.Overrun != nil {
 		return Answer{V: azureVersion, Error: overrunWords(*declared.Overrun), Grants: []Grant{}, beyondABound: true}, nil
 	}
 	a.Document = r.document()
 	p := &azurePlacing{read: r, door: d, declared: declared, recognised: recognised, listed: listed}
-	p.placed = placeParts(r.grants, numbered(len(r.grants)), declared.Owners, recognised)
+	p.placed = placeParts(r.grants, numbered(len(r.grants)), declared, recognised)
 	for i := range r.grants {
 		grant, err := r.grant(i, p.placed[i].placement, d)
 		if err != nil {
 			return Answer{V: azureVersion, Error: fmt.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, p
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = p.placed[i].landed()
-		partWays(p.placed[i], &grant, a.Document.Statements[i], r.lay.credentials[i].writesAConstraint(), d)
+		partWays(&p.placed[i], &grant, a.Document.Statements[i], r.lay.credentials[i].writesAConstraint(), d)
 		a.Grants = append(a.Grants, grant)
 	}
 	a.azureFixes(p)

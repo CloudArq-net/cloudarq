@@ -1,0 +1,89 @@
+{
+ "format": "cloudarq.collect/v1",
+ "provider": "aws",
+ "account": "123456789012",
+ "partition": "aws",
+ "alias": null,
+ "organization": {
+  "status": "member",
+  "id": "o-exampleorgid",
+  "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+  "management_account": "111122223333",
+  "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+  "feature_set": "ALL"
+ },
+ "collected_at": "2026-12-19T00:00:00Z",
+ "collector": "cloudarq-collect 0.2.0",
+ "pages": [
+  {
+   "Roles": [
+    {
+     "Path": "/aws-service-role/eks.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForAmazonEKS",
+     "RoleId": "AROAEXAMPLEEKS",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/eks.amazonaws.com/AWSServiceRoleForAmazonEKS",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/organizations.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForOrganizations",
+     "RoleId": "AROAEXAMPLEORGANIZATIONS",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/organizations.amazonaws.com/AWSServiceRoleForOrganizations",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"organizations.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/sso.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForSSO",
+     "RoleId": "AROAEXAMPLESSO",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/sso.amazonaws.com/AWSServiceRoleForSSO",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"sso.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/trustedadvisor.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForTrustedAdvisor",
+     "RoleId": "AROAEXAMPLETRUSTEDADVISOR",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/trustedadvisor.amazonaws.com/AWSServiceRoleForTrustedAdvisor",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"trustedadvisor.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/guardduty.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForAmazonGuardDuty",
+     "RoleId": "AROAEXAMPLEGUARDDUTY",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"guardduty.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/aws-service-role/config.amazonaws.com/",
+     "RoleName": "AWSServiceRoleForConfig",
+     "RoleId": "AROAEXAMPLECONFIG",
+     "Arn": "arn:aws:iam::123456789012:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"config.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/",
+     "RoleName": "sso-automation",
+     "RoleId": "AROAEXAMPLESSOAUTOMATION",
+     "Arn": "arn:aws:iam::123456789012:role/sso-automation",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"sso.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    }
+   ],
+   "IsTruncated": false
+  }
+ ],
+ "refused": [],
+ "limits": []
+}

@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "HCPTerraformWorkspace",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::123456789012:oidc-provider/app.terraform.io"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {"app.terraform.io:aud": "aws.workload.identity"},
+        "StringLike": {"app.terraform.io:sub": "organization:acme:project:Default Project:workspace:prod:run_phase:*"}
+      }
+    }
+  ]
+}

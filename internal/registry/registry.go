@@ -197,7 +197,7 @@ func Facts(issuer trust.IssuerRef) (ring.Facts, Names) {
 	if !ok {
 		return ring.Facts{}, Names{}
 	}
-	e, tenant, ok := tenancy.Match(key)
+	e, tenant, ok := matchTenancy(key)
 	if !ok {
 		return ring.Facts{}, Names{}
 	}
@@ -230,23 +230,24 @@ func factsOf(e tenancy.Issuer, tenant string) ring.Facts {
 // given the prefix the census records for it: the same owner name under
 // another issuer is another owner, so only the census says which issuer's
 // owners a prefix holds. The engine reads a declaration's grammar only for
-// the prefixes it knows, so one it has no grammar for declares nobody, and
-// so do the prefixes it keeps for owners it reads without the census.
+// the namespaces that declare owners by name, so a prefix it has no grammar
+// for declares nobody, and so do the prefixes it keeps for owners it reads
+// without the census.
 func namespace(prefix string) ring.Namespace {
-	if ring.Namespace(prefix) == ring.NamespaceGitHub {
-		return ring.NamespaceGitHub
+	if n := ring.Namespace(prefix); n.ByName() {
+		return n
 	}
 	return ""
 }
 
 // keyed holds the census entry the condition-key lookups below read,
 // for the issuer they were last asked about. A document asks them about its
-// issuer for every condition key of every statement, and tenancy.Match walks
+// issuer for every condition key of every statement, and matchTenancy walks
 // every entry's pattern and hands back a copy of the entry it finds, so that
 // a caller's edit never reaches the census the next caller reads. The
 // lookups only read the entry and never hand it out, so while the issuer is
 // the same they read the copy they hold. Facts hands parts of its entry to
-// the classifier, and takes a copy of its own from Match.
+// the classifier, and takes a copy of its own from matchTenancy.
 var keyed struct {
 	sync.Mutex
 	asked  bool
@@ -262,7 +263,7 @@ func keyEntry(issuer trust.IssuerRef) (tenancy.Issuer, bool) {
 	if !keyed.asked || keyed.issuer != issuer {
 		keyed.asked, keyed.issuer, keyed.entry, keyed.found = true, issuer, tenancy.Issuer{}, false
 		if k, ok := censusKey(issuer); ok {
-			keyed.entry, _, keyed.found = tenancy.Match(k)
+			keyed.entry, _, keyed.found = matchTenancy(k)
 		}
 	}
 	e, found := keyed.entry, keyed.found
@@ -524,6 +525,16 @@ func lowerASCII(c byte) byte {
 		return c + 'a' - 'A'
 	}
 	return c
+}
+
+// lowerASCIIString is s with each ASCII capital in lower case and every
+// other byte as it is.
+func lowerASCIIString(s string) string {
+	lowered := []byte(s)
+	for i, c := range lowered {
+		lowered[i] = lowerASCII(c)
+	}
+	return string(lowered)
 }
 
 // subjectForm is one form of sub: its leading literal, then the owner's

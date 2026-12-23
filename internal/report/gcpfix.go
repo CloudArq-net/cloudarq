@@ -67,7 +67,7 @@ func (a *Answer) bindingFixes(placed []placed, r *bindingsRead, declared ring.De
 			case dg.kind == unboundGrant:
 				fix = unproven(checkPrincipal, slices.Concat(spans(Span{Text: "this way in is through "}), ref, spans(Span{Text: " whose pool's providers were not read, so who it lets in, and what would shut them out, is not known."})))
 			case pop.Place == ring.Platform:
-				fix = bindingPlatformFix(placed[k], pop, ref)
+				fix = bindingPlatformFix(&placed[k], pop, ref)
 			case pop.Place == ring.Outsider, pop.Place == ring.Yours:
 				fix = r.prove(k, pop, st, placed, declared, again, differs)
 			default:
@@ -83,7 +83,7 @@ func (a *Answer) bindingFixes(placed []placed, r *bindingsRead, declared ring.De
 // owner's identities, or an attributeCondition on the provider naming an
 // owner by the claims the census records as naming one, in words; or why
 // none the engine can name would pin it.
-func bindingPlatformFix(g placed, pop ring.Population, ref []Span) *Fix {
+func bindingPlatformFix(g *placed, pop ring.Population, ref []Span) *Fix {
 	if pop.Basis != ring.Unpinned && pop.Basis != ring.UnreadConstraint {
 		return unproven(checkCondition, spans(Span{Text: unconfined(pop.Basis, pop.Bounded, g.issuer) + ", so no member or attributeCondition the engine can name would pin it."}))
 	}
@@ -219,7 +219,7 @@ func (r *bindingsRead) prove(k int, pop ring.Population, st Statement, placed []
 			left, numbers = append(left, g), append(numbers, m+1)
 		}
 	}
-	placedAgain := placeParts(left, numbers, declared.Owners, nil)
+	placedAgain := placeParts(left, numbers, declared, nil)
 	r.unsettle(placedAgain, numbers)
 	var still []ring.Owner
 	for _, t := range targets {
@@ -231,7 +231,7 @@ func (r *bindingsRead) prove(k int, pop ring.Population, st Statement, placed []
 		return unproven(checkOwner, memberStillLetInWords(still, placedAgain))
 	}
 	for m, g := range placedAgain {
-		if !placedAlike(g, placed[numbers[m]-1]) {
+		if !placedAlike(&g, &placed[numbers[m]-1]) {
 			return unproven(checkPlacements, spans(Span{Text: "with this member removed, grant " + strconv.Itoa(numbers[m]) + " would not be placed as it is now."}))
 		}
 	}

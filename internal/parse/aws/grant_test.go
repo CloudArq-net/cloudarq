@@ -444,6 +444,43 @@ func TestPrincipalElementShapes(t *testing.T) {
 	}
 }
 
+// What a statement does is not known while it holds a member the parser
+// does not model, whatever actions its own Action names: an Allow admits
+// everything, declared, a Deny is not applied, and neither is read as
+// letting nobody in, exactly.
+func TestAMemberNotModelledIsNeverReadAsNobody(t *testing.T) {
+	const principal = `"Principal": {"AWS": "111122223333"}`
+	for _, member := range []string{
+		`"action": "sts:AssumeRole"`, `"ACTION": "sts:AssumeRole"`, `"Actions": "sts:AssumeRole"`,
+		`"\u0061ction": "sts:AssumeRole"`, `"notAction": "s3:*"`, `"NotActions": "s3:*"`,
+		`"Resource": "*"`, `"Extra": true`, `"": "sts:AssumeRole"`,
+	} {
+		for _, members := range []string{
+			principal + `, "Action": "sts:TagSession", ` + member,
+			member + `, "Action": ["sts:TagSession", "s3:*"], ` + principal,
+		} {
+			allow := grantsOf(t, statement(`"Effect": "Allow", `+members))
+			if len(allow) != 1 || !allow[0].Admits.IsTop() || !hasCaveatOn(allow[0], "") {
+				t.Errorf("Allow %s: %+v, want one grant that admits everything, declared", members, allow)
+			}
+			deny := grantsOf(t, statement(`"Effect": "Deny", `+members))
+			if len(deny) != 1 || !deny[0].Admits.IsEmpty() || deny[0].Admits.Exact() {
+				t.Errorf("Deny %s: %+v, want one grant not applied, declared", members, deny)
+			}
+			for _, g := range slices.Concat(allow, deny) {
+				if a, ok := findAnomaly(g, NotAnAssumeAction, "Action"); ok {
+					t.Errorf("%s: %q, though a member not modelled may name the action", members, a.Message)
+				}
+			}
+		}
+	}
+	// With every member modelled, the actions decide it, exactly.
+	g := grantsOf(t, statement(`"Effect": "Allow", `+principal+`, "Action": "sts:TagSession"`))
+	if len(g) != 1 || !g[0].Admits.IsEmpty() || !g[0].Admits.Exact() {
+		t.Errorf("sts:TagSession alone: %+v, want nobody, exactly", g)
+	}
+}
+
 // TestGrantsDoNotDependOnStatementOrder: the same statements in another
 // order are the same grants, and the output order does not depend on the
 // input order beyond what the statement index in Source strings records.
@@ -628,7 +665,10 @@ func TestAnyoneIsScopedByTheAssumeAction(t *testing.T) {
 // through sts:AssumeRole, and "*" names services among the principals it
 // covers, so "*" on that action is the AWS face and the unnamed face both.
 // Projected as the AWS face alone, the role read as trusting no service,
-// and a Deny for "*" on sts:AssumeRole never met a service's grant.
+// and a Deny for "*" on sts:AssumeRole never met a service's grant. A Deny
+// for "*" itself that writes no condition, on sts:AssumeRole alone of the
+// assume actions, refuses every AWS service, so its unnamed face is read
+// exactly; written any other way, the face is not applied and says so.
 func TestAnyoneCoversServicesThroughAssumeRole(t *testing.T) {
 	gs := grantsOf(t, statement(`"Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRole"`))
 	if len(gs) != 2 {
@@ -658,40 +698,63 @@ func TestAnyoneCoversServicesThroughAssumeRole(t *testing.T) {
 			t.Errorf("unexpected issuer %q", g.Issuer)
 		}
 	}
-	// A Deny for "*" on sts:AssumeRole beside a service's Allow: the Deny's
-	// unnamed face is not applied, and says so, rather than leaving the
-	// service's grant untouched in silence.
-	gs = grantsOf(t, `{"Version": "2012-10-17", "Statement": [
-		{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"},
-		{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole"}
-	]}`)
-	if len(gs) != 3 {
-		t.Fatalf("%d grants, want 3", len(gs))
-	}
-	denies := 0
-	for _, g := range gs {
-		if g.Effect != trust.Deny {
-			continue
+	// A Deny for "*" beside a service's Allow. Written with no condition on
+	// sts:AssumeRole alone, its unnamed face refuses every AWS service,
+	// exactly, with no note that it is not known which; written with a
+	// condition, through a token's action as well, or as {"AWS": "*"}, it is
+	// not applied, and says so, rather than leaving the service's grant
+	// untouched in silence.
+	for _, c := range []struct {
+		deny  string
+		whole bool // the unnamed face refuses every AWS service, exactly
+	}{
+		{`{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole"}`, true},
+		{`{"Effect": "Deny", "Principal": "*", "Action": ["sts:AssumeRole", "sts:TagSession"], "Condition": {}}`, true},
+		{`{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole", "Condition": {"StringNotEquals": {"aws:SourceAccount": "111122223333"}}}`, false},
+		{`{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole", "Condition": {"StringEquals": "x"}}`, false},
+		{`{"Effect": "Deny", "Principal": "*", "Action": ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"]}`, false},
+		{`{"Effect": "Deny", "Principal": "*", "Action": "sts:*"}`, false},
+		{`{"Effect": "Deny", "Principal": {"AWS": "*"}, "Action": "sts:AssumeRole"}`, false},
+	} {
+		gs = grantsOf(t, `{"Version": "2012-10-17", "Statement": [
+			{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"},
+			`+c.deny+`
+		]}`)
+		if len(gs) != 3 {
+			t.Fatalf("%s: %d grants, want 3", c.deny, len(gs))
 		}
-		denies++
-		switch g.Issuer {
-		case AWSPrincipalIssuer:
-			if !g.Admits.IsTop() || !g.Exact() {
-				t.Errorf("the AWS face of the Deny denies every AWS principal, exactly: %s exact %v", g.Admits, g.Exact())
+		denies := 0
+		for _, g := range gs {
+			if g.Effect != trust.Deny {
+				continue
 			}
-		case "":
-			if !g.Admits.IsEmpty() || g.Exact() {
-				t.Errorf("the unnamed face of the Deny is not applied: %s exact %v", g.Admits, g.Exact())
+			denies++
+			_, unknown := findAnomaly(g, trust.Unmodelled, "Principal")
+			switch g.Issuer {
+			case AWSPrincipalIssuer:
+				if c.whole && (!g.Admits.IsTop() || !g.Exact()) {
+					t.Errorf("%s: the AWS face of the Deny denies every AWS principal, exactly: %s exact %v", c.deny, g.Admits, g.Exact())
+				}
+			case "":
+				if c.whole {
+					if !g.Admits.IsTop() || !g.Exact() || unknown {
+						t.Errorf("%s: the unnamed face refuses every AWS service, exactly: %s exact %v, %v", c.deny, g.Admits, g.Exact(), g.Anomalies)
+					}
+					continue
+				}
+				if !g.Admits.IsEmpty() || g.Exact() {
+					t.Errorf("%s: the unnamed face of the Deny is not applied: %s exact %v", c.deny, g.Admits, g.Exact())
+				}
+				if _, ok := findAnomaly(g, trust.Unmodelled, "Deny"); !ok {
+					t.Errorf("%s: the unnamed Deny says it is not applied: %v", c.deny, g.Anomalies)
+				}
+			default:
+				t.Errorf("%s: unexpected Deny issuer %q", c.deny, g.Issuer)
 			}
-			if _, ok := findAnomaly(g, trust.Unmodelled, "Deny"); !ok {
-				t.Errorf("the unnamed Deny says it is not applied: %v", g.Anomalies)
-			}
-		default:
-			t.Errorf("unexpected Deny issuer %q", g.Issuer)
 		}
-	}
-	if denies != 2 {
-		t.Errorf("%d Deny grants, want both faces", denies)
+		if denies != 2 {
+			t.Errorf("%s: %d Deny grants, want both faces", c.deny, denies)
+		}
 	}
 	// The sentence names only the assume actions the statement grants.
 	sentences := map[string]string{
@@ -1109,5 +1172,39 @@ func TestGrantsScaleWithTheDocument(t *testing.T) {
 			t.Errorf("%s: allocated %d MB projecting %d bytes, limit %d MB", c.name, allocated>>20, len(c.raw), c.limit>>20)
 		}
 		t.Logf("%s: %d bytes in, %d grants, %d MB allocated", c.name, len(c.raw), len(gs), allocated>>20)
+	}
+}
+
+// TestAnAccountIDIsReadInThePartitionTheDocumentIsIn: a bare account id
+// writes no partition, so it names that account in the partition the
+// document is read in, and in aws when the document is put in none. A Deny
+// on the account's root ARN in aws-cn beside an Allow on the bare id
+// refuses it exactly where the document is read in aws-cn; read anywhere
+// else, the two name the account in different partitions, so the Deny is
+// written otherwise than the Allow and is not applied.
+func TestAnAccountIDIsReadInThePartitionTheDocumentIsIn(t *testing.T) {
+	d := mustParse(t, `{"Version": "2012-10-17", "Statement": [
+		{"Effect": "Allow", "Principal": {"AWS": "111122223333"}, "Action": "sts:AssumeRole"},
+		{"Effect": "Deny", "Principal": {"AWS": "arn:aws-cn:iam::111122223333:root"}, "Action": "sts:AssumeRole"}]}`)
+	deny := func(d Document) trust.Grant {
+		t.Helper()
+		gs := d.Grants(role, vocabulary)
+		if len(gs) != 2 || gs[0].Effect != trust.Allow || gs[1].Effect != trust.Deny {
+			t.Fatalf("grants %+v, want the Allow and then the Deny", gs)
+		}
+		return gs[1]
+	}
+	if g := deny(d.In("aws-cn")); !g.Exact() || len(g.Anomalies) != 0 || g.Admits.IsEmpty() {
+		t.Errorf("read in aws-cn, the Deny on the account's root is %+v; want it applied, exact, with no anomaly", g)
+	}
+	const otherwise = `the AWS principal "arn:aws-cn:iam::111122223333:root" is written otherwise than "111122223333", which statement[0] allows, and no AWS page read says that it names that principal or holds it, so whether this Deny refuses it is not known`
+	for name, read := range map[string]Document{"in no partition": d, "in aws": d.In("aws"), "in aws-us-gov": d.In("aws-us-gov")} {
+		g := deny(read)
+		if a, ok := findAnomaly(g, trust.Unmodelled, "AWS"); !ok || a.Message != otherwise {
+			t.Errorf("read %s, the Deny's anomalies are %+v; want %q", name, g.Anomalies, otherwise)
+		}
+		if _, ok := findAnomaly(g, trust.Unmodelled, "Deny"); !ok || g.Exact() || !g.Admits.IsEmpty() {
+			t.Errorf("read %s, the Deny is %+v; want it not applied", name, g)
+		}
 	}
 }

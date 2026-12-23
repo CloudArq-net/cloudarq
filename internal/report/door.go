@@ -217,9 +217,9 @@ func numbered(n int) []int {
 // was not read is then anyone's, placed because its principal was not
 // modelled, and never as a grant that names no issuer is placed for AWS,
 // which stands for every issuer AWS's own reading of "*" admits.
-func placeParts(grants []trust.Grant, numbers []int, declared, recognised []ring.Declaration) []placed {
-	mine := ownership{declared: declared, recognised: recognised}
-	everyOwner := mine.all()
+func placeParts(grants []trust.Grant, numbers []int, declared ring.Declarations, recognised []ring.Declaration) []placed {
+	mine := owning(declared, recognised)
+	everyOwner := mine.given()
 	var lookedUp []placed
 	out := make([]placed, len(grants))
 	for i, g := range grants {
@@ -290,12 +290,12 @@ func partGrant(g trust.Grant, placement ring.Placement, i int, name string, issu
 		}
 		out.Terms = append(out.Terms, rows)
 	}
-	out.Spans = stripped(doorSentence(g, out, d))
+	out.Spans = stripped(doorSentence(g, &out, d))
 	out.Sentence = plain(out.Spans)
-	out.Caption = doorCaption(g, out, d)
+	out.Caption = doorCaption(g, &out, d)
 	if out.Witness = doorWitness(g, out.Terms); out.Witness != "" {
 		out.WitnessHeading = witnessHeading(g.Effect)
-		out.WitnessCaption = doorWitnessCaption(g, out, d)
+		out.WitnessCaption = doorWitnessCaption(g, &out, d)
 	}
 	return out, nil
 }
@@ -349,7 +349,7 @@ func doorWitness(g trust.Grant, terms [][]Claim) string {
 // quotes is empty and the issuer is where IssuerWritten says.
 // writesAConstraint is whether the part writes a member that states a
 // constraint.
-func partWays(p placed, g *Grant, st Statement, writesAConstraint bool, d door) {
+func partWays(p *placed, g *Grant, st Statement, writesAConstraint bool, d door) {
 	for j := range g.Populations {
 		who, questions := p.doorWhoOf(j, d)
 		var term []Claim
@@ -359,7 +359,7 @@ func partWays(p placed, g *Grant, st Statement, writesAConstraint bool, d door) 
 		g.Populations[j].Way = &Way{
 			Principal: []Leaf{},
 			Who:       who,
-			How:       sentence(doorHowWords(*g, st, term, writesAConstraint, d)),
+			How:       sentence(doorHowWords(g, st, term, writesAConstraint, d)),
 			Questions: questions,
 		}
 	}
@@ -368,11 +368,11 @@ func partWays(p placed, g *Grant, st Statement, writesAConstraint bool, d door) 
 // doorWhoOf is who the grant's population j is, in the words of the row it
 // lands in with that population alone in it, and what that row asks of its
 // owners, as whoOf is for AWS.
-func (p placed) doorWhoOf(j int, d door) (*Sentence, []Question) {
+func (p *placed) doorWhoOf(j int, d door) (*Sentence, []Question) {
 	pop := p.placement.Populations[j]
-	alone := p
+	alone := *p
 	alone.placement.Populations = []ring.Population{pop}
-	r := row{place: pop.Place, state: pop.State, grants: []placed{alone}}
+	r := row{place: pop.Place, state: pop.State, grants: []*placed{&alone}}
 	var questions []Question
 	for _, q := range r.questions() {
 		asked := stripped(questionWords(q))

@@ -1,0 +1,45 @@
+{
+ "format": "cloudarq.collect/v1",
+ "provider": "aws",
+ "account": "111122223333",
+ "partition": "aws",
+ "alias": null,
+ "organization": {
+  "status": "not-a-member"
+ },
+ "collected_at": "2026-12-20T00:00:00Z",
+ "collector": "cloudarq-collect 0.7.0",
+ "pages": [
+  {
+   "Roles": [
+    {
+     "Path": "/",
+     "RoleName": "ci",
+     "RoleId": "AROACIXXXXXXXXXXXXXXX",
+     "Arn": "arn:aws:iam::111122223333:role/ci",
+     "CreateDate": "2026-01-01T00:00:00Z",
+     "AssumeRolePolicyDocument": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}, \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:*\"}}}]}"
+    },
+    {
+     "Path": "/",
+     "RoleName": "admin",
+     "RoleId": "AROAADMINXXXXXXXXXXXX",
+     "Arn": "arn:aws:iam::111122223333:role/admin",
+     "CreateDate": "2026-01-01T00:00:00Z",
+     "AssumeRolePolicyDocument": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:role/ci\"}, \"Action\": \"sts:AssumeRole\"}]}"
+    },
+    {
+     "Path": "/",
+     "RoleName": "ops",
+     "RoleId": "AROAOPSXXXXXXXXXXXXXX",
+     "Arn": "arn:aws:iam::111122223333:role/ops",
+     "CreateDate": "2026-01-01T00:00:00Z",
+     "AssumeRolePolicyDocument": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:root\"}, \"Action\": \"sts:AssumeRole\"}]}"
+    }
+   ],
+   "IsTruncated": false
+  }
+ ],
+ "refused": [],
+ "limits": []
+}

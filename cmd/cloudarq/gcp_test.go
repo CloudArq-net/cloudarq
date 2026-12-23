@@ -193,7 +193,7 @@ func TestExplainSaysWhoAndHowOfAProvider(t *testing.T) {
 	if got.code != 0 || got.stdout != a.Text(report.Options{}) {
 		t.Fatalf("exit %d, stdout %q", got.code, got.stdout)
 	}
-	plan := strings.Join(report.ExplainPlan(path, "", nil), "\n")
+	plan := strings.Join(report.ExplainPlan(path, "", nil, nil), "\n")
 	ways := strings.Join(a.ExplainWays(""), "\n")
 	if got.stderr != plan+"\n"+ways+"\n" {
 		t.Errorf("--explain wrote\n%s\nwant the plan and the ways:\n%s\n%s", got.stderr, plan, ways)

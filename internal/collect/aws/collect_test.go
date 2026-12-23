@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -727,7 +728,12 @@ func TestNothingButARefusalsMessagePassesThroughTheStrip(t *testing.T) {
 // every IAM call so, naming the file it could not read.
 func TestAnUnansweredCallSaysTheHomeDirectoryAsATilde(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "jane")
-	t.Setenv("HOME", home)
+	// The variable the SDK reads the home from: USERPROFILE on Windows.
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", home)
+	} else {
+		t.Setenv("HOME", home)
+	}
 	r := reader(t, standing(t), nil)
 	r.Home = home
 	r.IAM = iam.New(r.IAM.Options(), func(o *iam.Options) {
@@ -741,7 +747,7 @@ func TestAnUnansweredCallSaysTheHomeDirectoryAsATilde(t *testing.T) {
 		t.Fatalf("refused %+v", bundle.Refused)
 	}
 	for _, refused := range bundle.Refused {
-		if refused.Code != "Unanswered" || !strings.Contains(refused.Message, "open ~/.aws/sso/cache/") ||
+		if refused.Code != "Unanswered" || !strings.Contains(refused.Message, "open "+filepath.Join("~", ".aws", "sso", "cache")+string(filepath.Separator)) ||
 			strings.Contains(refused.Message, home) || strings.Contains(refused.Message, "jane") {
 			t.Errorf("%s: %s %+q", refused.Call, refused.Code, refused.Message)
 		}
@@ -841,7 +847,9 @@ func TestTheHomeDirectoryIsTakenOutOfUnansweredWords(t *testing.T) {
 		t.Fatalf("the SDK's words do not end in the error's own: %+q", marked)
 	}
 	around := strings.TrimSuffix(marked, "MARK")
-	for _, c := range []struct{ why, home, said, want string }{
+	type replaced struct{ why, home, said, want string }
+	type gone struct{ why, home, said string }
+	cases := []replaced{
 		{"no home known", "", "open /srv/jane/.aws/config: permission denied", "open /srv/jane/.aws/config: permission denied"},
 		{"the file system's root", "/", "open /srv/jane/.aws/config", "open /srv/jane/.aws/config"},
 		{"a relative home", "srv/jane", "open srv/jane/.aws/config", "open srv/jane/.aws/config"},
@@ -849,18 +857,42 @@ func TestTheHomeDirectoryIsTakenOutOfUnansweredWords(t *testing.T) {
 		{"the home twice", "/srv/jane", "/srv/jane/a, then /srv/jane/b", "~/a, then ~/b"},
 		{"a person's ARN whose path holds the home", "/srv/jane", "arn:aws:iam::123456789012:user/srv/jane/x was refused", "arn:aws:iam::123456789012:user/(removed) was refused"},
 		{"a home whose colon splits an ARN", "/srv/a:b", "open arn:aws:iam::/srv/a:b:user/Bob", "open arn:aws:iam::~:user/(removed)"},
-	} {
+	}
+	// A home not written as the SDK writes paths: no form of it survives.
+	forms, never := []gone{
+		{"a trailing slash", "/srv/jane/", "open /srv/jane/.aws/sso, or /srv/jane"},
+		{"a doubled slash", "/srv//jane", "open /srv//jane/.aws, or /srv/jane/.aws"},
+		{"another home that begins with it", "/srv/jane", "open /srv/janet/.aws"},
+	}, []string{"/srv/jane", "/srv//jane"}
+	if runtime.GOOS == "windows" {
+		// The same, in the paths Windows writes. A Windows home is never
+		// written inside an ARN's path, so the ARN cases have no form here.
+		cases = []replaced{
+			{"no home known", "", `open C:\srv\jane\.aws\config: Access is denied.`, `open C:\srv\jane\.aws\config: Access is denied.`},
+			{"the file system's root", `C:\`, `open C:\srv\jane\.aws\config`, `open C:\srv\jane\.aws\config`},
+			{"a relative home", `srv\jane`, `open srv\jane\.aws\config`, `open srv\jane\.aws\config`},
+			{"the home", `C:\srv\jane`, `open C:\srv\jane\.aws\sso\cache\a.json: The system cannot find the path specified.`, `open ~\.aws\sso\cache\a.json: The system cannot find the path specified.`},
+			{"the home twice", `C:\srv\jane`, `C:\srv\jane\a, then C:\srv\jane\b`, `~\a, then ~\b`},
+		}
+		forms, never = []gone{
+			{"a trailing separator", `C:\srv\jane\`, `open C:\srv\jane\.aws\sso, or C:\srv\jane`},
+			{"a doubled separator", `C:\srv\\jane`, `open C:\srv\\jane\.aws, or C:\srv\jane\.aws`},
+			{"another home that begins with it", `C:\srv\jane`, `open C:\srv\janet\.aws`},
+		}, []string{`C:\srv\jane`, `C:\srv\\jane`}
+	}
+	for _, c := range cases {
 		if got := unansweredWith(t, c.home, c.said); got != around+c.want {
 			t.Errorf("%s: home %+q\n got %+q\nwant %+q", c.why, c.home, got, around+c.want)
 		}
 	}
-	// A home not written as the SDK writes paths: no form of it survives.
-	for _, c := range []struct{ why, home, said string }{
-		{"a trailing slash", "/srv/jane/", "open /srv/jane/.aws/sso, or /srv/jane"},
-		{"a doubled slash", "/srv//jane", "open /srv//jane/.aws, or /srv/jane/.aws"},
-		{"another home that begins with it", "/srv/jane", "open /srv/janet/.aws"},
-	} {
-		if got := unansweredWith(t, c.home, c.said); strings.Contains(got, "/srv/jane") || strings.Contains(got, "/srv//jane") || !strings.Contains(got, "~") {
+	for _, c := range forms {
+		got := unansweredWith(t, c.home, c.said)
+		for _, n := range never {
+			if strings.Contains(got, n) {
+				t.Errorf("%s: home %+q: %+q holds %+q", c.why, c.home, got, n)
+			}
+		}
+		if !strings.Contains(got, "~") {
 			t.Errorf("%s: home %+q: %+q", c.why, c.home, got)
 		}
 	}

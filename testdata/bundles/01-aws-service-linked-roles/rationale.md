@@ -7,15 +7,25 @@ assume it.
 **Expected.**
 - Each role's `managed` is `{"by": "aws", "service": <the path's segment>, …}`, with the sentence
   *"AWS made this role for <service> and manages it: the service wrote its trust policy and
-  permissions, and nobody in this account can edit them."* and the caption *"Who gets in through it
-  is whoever can make <service> act. That may be someone this account lets call it, or, if this
-  account's AWS Organization gives the service trusted access, the Organization's management account
-  or a delegated administrator. The engine does not read who yet."* The terminal prints both under
-  the role's name.
+  permissions, and nobody in this account can edit them."* and, for Organizations and Trusted
+  Advisor, the caption *"Who gets in through it is whoever can make <service> act. That may be
+  someone this account lets call it, or, if this account's AWS Organization gives the service
+  trusted access, the Organization's management account or a delegated administrator. The engine
+  does not read who yet."* The terminal prints both under the role's name.
 - Each answer is the one `AdmitsFor` gives the trust policy alone: the headline *"<service> can
   assume this role."*, one grant on the line of cloud services, placed `service`, **unknown**. But
   for one thing: the answer says `"rcpsDoNotApply": "service-linked-role"` and names no bounds,
   where the policy read alone names the organisation's resource control policies.
+- Support is the one service of the three that is not AWS Organizations itself and has no row in
+  Organizations' table of the services that work with it, and its role acts for support of this
+  account alone, so it reads as case 12's roles do: its grant is placed on basis
+  `service-account-workload` and ground `service-linked`, its line of cloud services reads
+  *"support.amazonaws.com can assume this role, which AWS made for it, for support of this account;
+  who can make it act is not read."*, and its caption says so, naming nobody who makes it act:
+  Support's page writes "AWS Support tools gather information about your AWS resources through API
+  calls to provide customer service and technical support."
+  (https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html, read
+  2026-12-19). Case 12 says why.
 
 **Why AWS's.** The path is AWS's to give. IAM refuses `CreateRole` at it to anyone else, and an
 account cannot change such a role's trust:
@@ -58,7 +68,8 @@ these roles is the one Organizations itself acts through to set that up:
 > manage all of the organization's accounts used in the service." —
 > https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_delegated_admin.html · read 2026-10-03
 
-So the caption does not confine who makes the service act to the account: the Organization's
+So for a service an Organization can give trusted access, the caption does not confine who makes
+the service act to the account: the Organization's
 management account, or a delegated administrator, may be a reseller or a managed service provider,
 and words naming only the account's own people would describe that outsider as one of them. Their
 permissions are in identity policies the engine does not read, so the grant stays where every

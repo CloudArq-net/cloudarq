@@ -3,7 +3,7 @@ sha256 c8d81d7350c50561753b4a927205f0ccc3d2b0d2011ea7ebc05f8afcc671159d
 
 A named outsider can assume this role; so can cloud services.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact    grant 2  aws:o-a1b2c3d4e5 can assume this role and is not declared as yours.
   Your pipelines        exact             No grant is confined to owners declared as yours.
@@ -15,7 +15,7 @@ Each of these can narrow the rings and was not read: the organisation's resource
 
 grant 1 of 2 · statement[0] "OneOrganisation" · Allow · service · unknown
 Who this statement admits is not known: the condition key "aws:PrincipalOrgID" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; the statement applies to every principal, and which AWS services it covers through sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it

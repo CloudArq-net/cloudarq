@@ -79,11 +79,11 @@ func (s statementLayout) principalLeaves(w aws.Written) []Leaf {
 // whoOf is who the grant's population j is, in the words of the row it
 // lands in with that population alone in it, and what that row asks of
 // its owners.
-func (p placed) whoOf(j int) (*Sentence, []Question) {
+func (p *placed) whoOf(j int) (*Sentence, []Question) {
 	pop := p.placement.Populations[j]
-	alone := p
+	alone := *p
 	alone.placement.Populations = []ring.Population{pop}
-	r := row{place: pop.Place, state: pop.State, grants: []placed{alone}}
+	r := row{place: pop.Place, state: pop.State, grants: []*placed{&alone}}
 	var questions []Question
 	for _, q := range r.questions() {
 		asked := stripped(questionWords(q))
@@ -95,9 +95,22 @@ func (p placed) whoOf(j int) (*Sentence, []Question) {
 // ways sets the way of every population of grant i, placed as p, with what
 // the reading holds of the statement it came from, and the parts of each
 // finding that follow from the way and the grant.
-func (r *reading) ways(i int, p placed, g *Grant, d *Document) {
+func (r *reading) ways(i int, p *placed, g *Grant, d *Document) {
 	at := r.lay.statements[r.statements[i]]
 	p.ways(g, d.Statements[r.statements[i]], at.principalLeaves(r.written[i]), len(at.keys))
+	// the Denies a population was read beside, which the statement that
+	// lets it in does not say (sparedHow). Those of a user only another name
+	// lets in spare no name its grant holds, and are not said
+	terms := r.grants[i].Admits.Terms()
+	for j, pop := range p.placement.Populations {
+		if len(pop.SparedBy) > 0 && !aws.RestsOnARename(r.grants[i]) {
+			way := g.Populations[j].Way
+			way.How = sentence(sparedHow(way.How.Spans, waysOut(p.facts.Spared, terms[pop.Term]), func(number int) (int, Statement) {
+				s := r.statements[number-1]
+				return s, d.Statements[s]
+			}))
+		}
+	}
 	g.findingParts()
 }
 
@@ -138,7 +151,7 @@ func throughOf(w *Way) *string {
 // from where it lands, and how from the statement it was read from, where
 // the principal is written and how many condition keys the statement
 // writes.
-func (p placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys int) {
+func (p *placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys int) {
 	for j := range g.Populations {
 		who, questions := p.whoOf(j)
 		var term []Claim
@@ -148,7 +161,7 @@ func (p placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys int
 		g.Populations[j].Way = &Way{
 			Principal: principal,
 			Who:       who,
-			How:       sentence(howWords(*g, st, term, principal, conditionKeys)),
+			How:       sentence(howWords(g, st, term, principal, conditionKeys, p.heldByStatement())),
 			Questions: questions,
 		}
 	}
@@ -159,8 +172,11 @@ func (p placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys int
 // the term reads of it; and the conditions the term holds, in the words
 // the grant's sentence says them in. A statement whose conditions the term
 // holds none of says that none is read as narrowing it, and one that writes
-// none says so; a grant whose set is an upper bound says that too.
-func howWords(g Grant, st Statement, term []Claim, principal []Leaf, conditionKeys int) []Span {
+// none says so; a grant whose set is an upper bound says that too. A held
+// workload service its statement's conditions hold to the account read
+// (placed.heldByStatement) says its condition on aws:SourceAccount or
+// aws:SourceArn is read so, which the classifier reads apart from the set.
+func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionKeys int, held bool) []Span {
 	s := statementRef(g.Statement, st)
 	s = append(s, Span{Text: " names "})
 	s = append(s, namedPrincipal(trust.IssuerRef(g.Issuer), term, principal)...)
@@ -177,6 +193,12 @@ func howWords(g Grant, st Statement, term []Claim, principal []Leaf, conditionKe
 		}
 		conditions = append(conditions, c)
 	}
+	if held {
+		s = append(s, heldHow()...)
+		if len(conditions) == 0 {
+			s = append(s, Span{Text: heldNoOther})
+		}
+	}
 	switch {
 	case len(conditions) > 0:
 		s = append(s, Span{Text: ", on condition that "})
@@ -189,6 +211,7 @@ func howWords(g Grant, st Statement, term []Claim, principal []Leaf, conditionKe
 			}
 			s = append(s, c...)
 		}
+	case held:
 	case conditionKeys > 0:
 		s = append(s, Span{Text: ", and no condition it writes is read as narrowing it"})
 	default:
@@ -199,6 +222,18 @@ func howWords(g Grant, st Statement, term []Claim, principal []Leaf, conditionKe
 	}
 	return append(s, Span{Text: "."})
 }
+
+// heldHow is what the how line of a held workload service placed as acting
+// for the account's own resources says after the principal it names: that
+// its condition on aws:SourceAccount or aws:SourceArn is read so. heldNoOther
+// follows it where the term holds no condition, and ", on condition that "
+// where it holds one. A re-mark holds the how line it keeps to them
+// (heldWordsAgain).
+func heldHow() []Span {
+	return spans(Span{Text: ", and its condition on "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " or "}, Span{Text: "aws:SourceArn", Mark: "code"}, Span{Text: " is read as holding it to this account's own resources"})
+}
+
+const heldNoOther = "; no other condition it writes is read as narrowing it"
 
 // statementRef names a statement in a sentence: by its number, counted
 // from one as a reader counts, its Sid when it has one, and its lines.
@@ -276,6 +311,14 @@ func declaredPlace(place string) bool {
 	return place == ring.Yours.String() || place == ring.People.String()
 }
 
+// owned reports whether a population is the reader's own: placed as yours
+// or as your people, or pinned to owners of theirs and moved to anyone,
+// not known, because who can act as their principals is not read
+// (callers.follow), which is still theirs to keep.
+func owned(p Population) bool {
+	return declaredPlace(p.Place) || p.Basis == ring.CallersNotFollowed.String()
+}
+
 // Managing is the answer with the fix of each way, for a role AWS made and
 // manages for one of its services, the one such a role has: none the
 // account can make, since only the service can change its trust policy. It
@@ -329,8 +372,8 @@ func narrowLines(n *Fix) []string {
 // it is, each place the principal is written, how the statement lets it in,
 // each question asked of its owners, by the declaration that answers it,
 // and the fix, with what a proven one takes out, the headline after it and
-// the digest of the policy it leaves, for every population but one placed
-// as the reader's, which is never told how to shut itself out; and the
+// the digest of the policy it leaves, for every population but one of the
+// reader's own (owned), which is never told how to shut itself out; and the
 // narrowing the reader asked for, where they asked for one. role names
 // the bundle's role the answer is of, "" for a document. An answer whose
 // grants place no population has nothing to say.
@@ -366,7 +409,7 @@ func (a Answer) ExplainWays(role string) []string {
 			for _, q := range p.Way.Questions {
 				lines = append(lines, "    ask  "+withoutControls(q.Declaration)+" · "+plain(q.Spans))
 			}
-			if f := p.Way.Fix; f != nil && !declaredPlace(p.Place) {
+			if f := p.Way.Fix; f != nil && !owned(p) {
 				lines = append(lines, "    fix  "+plain(f.Spans))
 				if f.ShutsOut != nil {
 					lines = append(lines, "         "+plain(f.ShutsOut.Spans))

@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Operators",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": [
+          "arn:aws:iam::111122223333:user/operator",
+          "arn:aws:iam::444455556666:user/operator",
+          "arn:aws:iam::999988887777:user/operator"
+        ]
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}

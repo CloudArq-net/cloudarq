@@ -53,6 +53,17 @@ func managedIn(t *testing.T, raw json.RawMessage) *managedShape {
 	return m
 }
 
+// TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown: the three roles AWS makes
+// in an account that joins an AWS Organization and opens support are each
+// said to be AWS's, and each is placed never exactly, whoever is declared.
+// Trusted Advisor is a service an Organization can give trusted access,
+// and AWS Organizations makes its own role in every member account, so who
+// makes either act is not the account's alone, and each role's answer is
+// its trust policy's but for the resource control policies, which do not
+// apply to it. Support has no row in Organizations' table of the services
+// that work with it, and its own pages say it uses its role for support of
+// this account, so its role is placed as that service's acting for it, its
+// caption saying so.
 func TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown(t *testing.T) {
 	bundle := bundleOf(t, nil, awsOwnRoles...)
 	for _, owners := range []string{"", "aws:111122223333\ngithub:acme", strings.Repeat("github:o\n", 65)} {
@@ -68,13 +79,20 @@ func TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown(t *testing.T) {
 				Caption: "Who gets in through it is whoever can make " + service + " act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, " +
 					"the Organization's management account or a delegated administrator. The engine does not read who yet.",
 			}
+			document := []byte(awsOwnRoles[i].document)
+			alone := rcpsLifted(admitsWith(nil, document, []byte(owners), bundleRead.Account, bundleRead.recognised()), rcpsServiceLinked)
+			if service == "support.amazonaws.com" {
+				want.Caption = linkedCaption(service, "support of this account")
+			} else if !bytes.Equal(role.Answer, alone) {
+				// the trust policy's answer, but that the resource control
+				// policies do not apply to a service-linked role
+				t.Errorf("owners %+q, %s: the answer is not its trust policy's", owners, role.Name)
+			}
 			if got := managedIn(t, role.Managed); got == nil || *got != want {
 				t.Errorf("owners %+q, %s: managed %+v, want %+v", owners, role.Name, got, want)
 			}
-			// the trust policy's answer, but that the resource control
-			// policies do not apply to a service-linked role
-			if !bytes.Equal(role.Answer, rcpsLifted(admitsWith(nil, []byte(awsOwnRoles[i].document), []byte(owners), bundleRead.recognised()), rcpsServiceLinked)) {
-				t.Errorf("owners %+q, %s: the answer is not its trust policy's", owners, role.Name)
+			if !bytes.Equal(role.Answer, asAWSsOwn(document, []byte(owners))) {
+				t.Errorf("owners %+q, %s: the answer is not its trust policy's as AWS's own role's", owners, role.Name)
 			}
 		}
 	}
@@ -202,15 +220,23 @@ func servicesOf(policy []byte) []string {
 }
 
 // explanations counts what the property saw, so that a run whose inputs
-// never reached the case it is about fails instead of passing.
-type explanations struct{ explained, notOnAWSsPath, onAWSsPathNotExplained int }
+// never reached the case it is about fails instead of passing: linked is
+// the roles explained whose service is a linked one placed as its own.
+type explanations struct{ explained, linked, notOnAWSsPath, onAWSsPathNotExplained int }
+
+// isLinked reports whether a service is one of linkedServices.
+func isLinked(service string) bool {
+	return slices.ContainsFunc(linkedServices, func(s struct{ service, role, actsFor string }) bool { return s.service == service })
+}
 
 // check holds one policy at one path to the property: whatever the owners,
 // the role's answer is the bytes its trust policy gives with the account
 // the bundle was read from recognised, wherever the role is listed, but
 // that a role explained says the resource control policies do not apply
-// to it, as they do not to a service-linked role (rcpsLifted); and
-// what is said of the role is the same with any owners as with none. A role
+// to it, as they do not to a service-linked role (rcpsLifted), and, where
+// its service is a linked one, places that service as AWS's own role's
+// (asAWSsOwn); and what is said of the role is the same with any owners
+// as with none. A role
 // explained is on AWS's path for the service it is explained as made for,
 // exactly: a path that only resembles AWS's is anybody's.
 func (n *explanations) check(t interface {
@@ -226,8 +252,15 @@ func (n *explanations) check(t interface {
 			t.Fatalf("at %+q: %v, %+v", path, err, f)
 		}
 		role := f.Roles[0]
-		want := admitsWith(nil, policy, []byte(declared), bundleRead.recognised())
-		if string(role.Managed) != "null" {
+		want := admitsWith(nil, policy, []byte(declared), bundleRead.Account, bundleRead.recognised())
+		var m *managedShape
+		if err := json.Unmarshal(role.Managed, &m); err != nil {
+			t.Fatalf("at %+q, managed is %s: %v", path, role.Managed, err)
+		}
+		switch {
+		case m != nil && isLinked(m.Service):
+			want = asAWSsOwn(policy, []byte(declared))
+		case m != nil:
 			want = rcpsLifted(want, rcpsServiceLinked)
 		}
 		if !bytes.Equal(roleUnkeyed(t, role.Answer), want) {
@@ -238,13 +271,16 @@ func (n *explanations) check(t interface {
 		}
 		if i == 0 {
 			said = role.Managed
-			var m *managedShape
-			if err := json.Unmarshal(said, &m); err != nil {
-				t.Fatalf("at %+q, managed is %s: %v", path, said, err)
-			}
 			switch {
 			case m != nil && path != "/aws-service-role/"+m.Service+"/":
 				t.Fatalf("at %+q, the role is explained as made for %s: %s\npolicy %s", path, m.Service, said, policy)
+			case m != nil && isLinked(m.Service):
+				// a Deny of the service may refuse it whole, leaving no
+				// population to place
+				n.explained++
+				if bytes.Contains(role.Answer, []byte(`"ground":"service-linked"`)) {
+					n.linked++
+				}
 			case m != nil:
 				n.explained++
 			case onAWSsPath(path):
@@ -276,19 +312,21 @@ func nearAWSsPath(service string) []string {
 	}
 }
 
-// TestTheExplanationNeverMovesAnAnswerByte is the property over every
-// policy of the corpus and over generated ones: at "/", listed with no
-// path, and on AWS's path and each path that resembles it, for each service
-// the policy names and for one it does not, the role's answer is the one
-// its trust policy gives with the bundle's account recognised, byte for
-// byte but for the keys every finding of the role carries, which name the
-// role and so its path, and for the resource control policies a role
-// explained says do not apply to it, with no owner, with owners and with
-// owners past their bounds; and
-// only a role on AWS's own path is explained. A count of zero explained
-// roles, or of none on AWS's path left unexplained, fails: the property
-// would then have examined only one side of the rule.
-func TestTheExplanationNeverMovesAnAnswerByte(t *testing.T) {
+// TestTheExplanationMovesNothingButALinkedServicesPlace is the property
+// over every policy of the corpus and over generated ones: at "/", listed
+// with no path, and on AWS's path and each path that resembles it, for
+// each service the policy names and for one it does not, the role's answer
+// is the one its trust policy gives with the bundle's account recognised,
+// byte for byte but for the keys every finding of the role carries, which
+// name the role and so its path, for the resource control policies a role
+// explained says do not apply to it, and, for a role explained as a linked
+// service's own, for that service's place, as asAWSsOwn gives it, with no
+// owner, with owners and with owners past their bounds; and only a role
+// on AWS's own path is explained. A count of zero explained roles, of none
+// explained as a linked service's, or of none on AWS's path left
+// unexplained, fails: the property would then have examined only one side
+// of the rule.
+func TestTheExplanationMovesNothingButALinkedServicesPlace(t *testing.T) {
 	owners := []string{"", "aws:111122223333\ngithub:acme", strings.Repeat("github:o\n", 65)}
 	var corpusSeen explanations
 	documents := corpus(t)
@@ -325,28 +363,60 @@ func TestTheExplanationNeverMovesAnAnswerByte(t *testing.T) {
 	// Half the draws are a role of AWS's own shape, on its path and trusting
 	// the service in every statement, which an Allow among them makes
 	// explained; the rest mix the service with every principal the
-	// classifier places, at every path, which the rule turns away.
-	service := rapid.Custom(func(t *rapid.T) string {
-		effect := rapid.SampledFrom([]string{"Allow", "Allow", "Deny"}).Draw(t, "effect")
-		return `{"Effect":"` + effect + `","Principal":{"Service":"` + organizations + `"},"Action":"sts:AssumeRole"}`
-	})
-	anyStatement := rapid.Custom(func(t *rapid.T) string {
-		if rapid.Bool().Draw(t, "the service") {
-			return service.Draw(t, "service statement")
-		}
-		return genRemarkStatement(t).text
-	})
+	// classifier places, at every path, which the rule turns away. The
+	// service is Organizations, which acts for the organization through its
+	// own role, or ECS, a linked service.
 	rapid.Check(t, func(t *rapid.T) {
+		named := rapid.SampledFrom([]string{organizations, "ecs.amazonaws.com"}).Draw(t, "service")
+		service := rapid.Custom(func(t *rapid.T) string {
+			effect := rapid.SampledFrom([]string{"Allow", "Allow", "Deny"}).Draw(t, "effect")
+			return `{"Effect":"` + effect + `","Principal":{"Service":"` + named + `"},"Action":"sts:AssumeRole"}`
+		})
+		anyStatement := rapid.Custom(func(t *rapid.T) string {
+			if rapid.Bool().Draw(t, "the service") {
+				return service.Draw(t, "service statement")
+			}
+			return genRemarkStatement(t).text
+		})
 		texts := rapid.SliceOfN(service, 1, 3).Draw(t, "AWS's statements")
-		path := "/aws-service-role/" + organizations + "/"
+		path := "/aws-service-role/" + named + "/"
 		if !rapid.Bool().Draw(t, "AWS's own shape") {
 			texts = rapid.SliceOfN(anyStatement, 1, 3).Draw(t, "statements")
-			path = rapid.SampledFrom(append([]string{"/", "", "/aws-service-role/sns.amazonaws.com/"}, nearAWSsPath(organizations)...)).Draw(t, "path")
+			path = rapid.SampledFrom(append([]string{"/", "", "/aws-service-role/sns.amazonaws.com/"}, nearAWSsPath(named)...)).Draw(t, "path")
 		}
 		generated.check(t, []byte(statements(texts...)), path, []string{"", genRemarkOwners(t, "owners", nil)})
 	})
 	t.Logf("generated: %+v", generated)
-	if generated.explained == 0 || generated.onAWSsPathNotExplained == 0 || generated.notOnAWSsPath == 0 {
+	if generated.explained == 0 || generated.linked == 0 || generated.onAWSsPathNotExplained == 0 || generated.notOnAWSsPath == 0 {
 		t.Fatalf("over generated policies the property saw %+v; a side of the rule went unexamined", generated)
+	}
+}
+
+// TestLambdasOtherRolesAreNotReadAsAFunctionsAlone: AWS documents two
+// roles besides a function's execution role with the trust Lambda's
+// execution role has, a capacity provider's operator role and the
+// service-linked role Lambda made, which nobody passes to a function. Both
+// read as Lambda acting for functions among other uses, never as a
+// function's role alone, and the service-linked one stays AWS's own.
+func TestLambdasOtherRolesAreNotReadAsAFunctionsAlone(t *testing.T) {
+	roles := []testRole{
+		{"LambdaOperatorRole", serviceLinkedTrust("lambda.amazonaws.com")},
+		{"aws-service-role/lambda.amazonaws.com/AWSServiceRoleForLambda", serviceLinkedTrust("lambda.amazonaws.com")},
+	}
+	f := findingsOf(t, bundleOf(t, nil, roles...), "")
+	if f.Error != "" || len(f.Roles) != len(roles) {
+		t.Fatalf("error %q, %d roles", f.Error, len(f.Roles))
+	}
+	for _, role := range f.Roles {
+		answer := string(role.Answer)
+		if !strings.Contains(answer, "for functions in this account, among other uses") || strings.Contains(answer, "which ones, and who can make them act") {
+			t.Errorf("%s reads as a function's role alone: %s", role.Name, answer)
+		}
+	}
+	if m := managedIn(t, f.Roles[1].Managed); m == nil || m.Service != "lambda.amazonaws.com" {
+		t.Errorf("AWSServiceRoleForLambda is not AWS's own: %+v", m)
+	}
+	if m := managedIn(t, f.Roles[0].Managed); m != nil {
+		t.Errorf("the operator role, which the account made, is read as AWS's own: %+v", m)
 	}
 }

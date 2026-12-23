@@ -150,7 +150,8 @@ func TestAProviderNameIAMCouldNotMakeIsNotRecognised(t *testing.T) {
 // findings and every role's echo say it is the provider this account's IAM
 // Identity Center roles trust, never the account the scan read,
 // whether the reader declared it too or not, and the account a role is
-// pinned to is still said to be the account the scan read.
+// pinned to is still said to be the account the scan read: in the ring of
+// anyone, since who can act as its principals is not read.
 func TestTheProviderRecognisedSaysWhyItIsYours(t *testing.T) {
 	federated := samlTrust(`{"Federated":"` + identityCenterProvider + `"}`)
 	want := []Recognition{
@@ -169,8 +170,8 @@ func TestTheProviderRecognisedSaysWhyItIsYours(t *testing.T) {
 				t.Errorf("owners %+q, %s: the answer recognises %+v, want %+v", owners, f.Roles[i].Name, got, want)
 			}
 		}
-		if got := roleAnswer(t, f, 2).Rings[ring.Yours].Sentence; got != "aws:"+bundleAccount+", recognised: the account this scan read, can assume this role." {
-			t.Errorf("owners %+q: the ring of yours reads %q", owners, got)
+		if got := roleAnswer(t, f, 2).Rings[ring.Anyone].Sentence; got != "Anyone could assume this role: it trusts the principals of aws:"+bundleAccount+", recognised: the account this scan read; who can act as them is not followed." {
+			t.Errorf("owners %+q: the ring of anyone reads %q", owners, got)
 		}
 	}
 }
@@ -193,7 +194,7 @@ func TestARereadKeepsTheProviderRecognised(t *testing.T) {
 					both++
 				}
 				for _, kf := range keptForms {
-					if got := remarkNow(kf.form(t, kept.Roles[i].Answer), now); !bytes.Equal(unkeyed(got), roleUnkeyed(t, want.Roles[i].Answer)) {
+					if got := remarkNow(kf.form(t, kept.Roles[i].Answer), now); !bytes.Equal(unkeyed(got), asPlacedAgain(roleUnkeyed(t, want.Roles[i].Answer))) {
 						t.Errorf("%s, kept with %+q, re-read %s with %+q:\n got %s\nwant %s", kept.Roles[i].Name, upload, kf.name, now, got, want.Roles[i].Answer)
 					}
 				}

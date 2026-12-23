@@ -141,7 +141,7 @@ func TestARemarkSaysTheRCPBoundAgainFromTheFactKept(t *testing.T) {
 	for _, c := range rcpCases {
 		kept := rcpKept(t, c.edit, c.role, "")
 		for _, now := range []string{"", "github:acme", "aws:" + bundleAccount, "aws:444455556666"} {
-			want := unkeyed(rcpKept(t, c.edit, c.role, now))
+			want := asPlacedAgain(unkeyed(rcpKept(t, c.edit, c.role, now)))
 			for _, kf := range keptForms {
 				if got := unkeyed(remarkNow(kf.form(t, kept), now)); !bytes.Equal(got, want) {
 					t.Errorf("%s, re-marked %s with %q:\n got %s\nwant %s", c.name, kf.name, now, got, want)
@@ -155,13 +155,13 @@ func TestARemarkSaysTheRCPBoundAgainFromTheFactKept(t *testing.T) {
 		}
 		delete(v, "bounds")
 		stripped, _ := json.Marshal(v)
-		if got := unkeyed(remarkNow(stripped, "")); !bytes.Equal(got, unkeyed(kept)) {
+		if got := unkeyed(remarkNow(stripped, "")); !bytes.Equal(got, asPlacedAgain(unkeyed(kept))) {
 			t.Errorf("%s: the bounds taken out are not said again:\n got %s\nwant %s", c.name, got, kept)
 		}
 		v["bounds"] = map[string]any{"sentence": "This can narrow the rings and was not read: the organisation's resource control policies.",
 			"items": []any{map[string]any{"bound": rcpBound, "sentence": boundWords(rcpBound, "")}}}
 		forged, _ := json.Marshal(v)
-		if got := unkeyed(remarkNow(forged, "")); !bytes.Equal(got, unkeyed(kept)) {
+		if got := unkeyed(remarkNow(forged, "")); !bytes.Equal(got, asPlacedAgain(unkeyed(kept))) {
 			t.Errorf("%s: the bounds put in by hand are kept:\n got %s\nwant %s", c.name, got, kept)
 		}
 	}

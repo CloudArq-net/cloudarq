@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,10 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	binary = filepath.Join(dir, "cloudarq")
+	if runtime.GOOS == "windows" {
+		// Windows runs a file only by a name its PATHEXT lists.
+		binary += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", binary, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		os.Stderr.Write(out)
@@ -446,15 +451,37 @@ func TestInputPastTheBoundIsNotReadToItsEnd(t *testing.T) {
 		t.Errorf("long standard input: %d bytes were read, past the %d the bound needs", in.read, report.MaxDocumentBytes+1)
 	}
 
+	// The command itself, given the endless input through the system's
+	// pipe, on every system.
+	stops := func(name string, cmd *exec.Cmd) {
+		t.Helper()
+		var errOut bytes.Buffer
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != 1 || strings.TrimSpace(errOut.String()) != want {
+			t.Errorf("%s: %v, stderr %q; want exit 1 and %q within 20 seconds", name, err, errOut.String(), want)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "admits", "/dev/zero")
-	var errOut bytes.Buffer
-	cmd.Stderr = &errOut
-	err := cmd.Run()
-	exit, ok := err.(*exec.ExitError)
-	if ctx.Err() != nil || !ok || exit.ExitCode() != 1 || strings.TrimSpace(errOut.String()) != want {
-		t.Errorf("admits /dev/zero: %v, stderr %q; want exit 1 and %q within 20 seconds", err, errOut.String(), want)
+	piped := exec.CommandContext(ctx, binary, "admits", "-")
+	piped.Stdin = &long{}
+	stops("admits - from a pipe", piped)
+	if ctx.Err() != nil {
+		t.Errorf("admits - from a pipe: still reading after 20 seconds")
+	}
+
+	// A path that never reaches its end, where the system has one: Windows
+	// has no /dev/zero.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stops("admits /dev/zero", exec.CommandContext(ctx, binary, "admits", "/dev/zero"))
+	if ctx.Err() != nil {
+		t.Errorf("admits /dev/zero: still reading after 20 seconds")
 	}
 }
 
@@ -1024,6 +1051,16 @@ func TestTheREADMEsFlagsAreTheUsagesFlags(t *testing.T) {
 	}
 }
 
+// The usage offers terraform:acme for the organizations at app.terraform.io
+// alone, the issuer whose organizations terraform holds: one of the same
+// name in HCP Europe or at a Terraform Enterprise instance is another owner.
+func TestTheUsageScopesTerraformToAppTerraformIo(t *testing.T) {
+	printed := strings.Join(strings.Fields(invocation{args: nil}.run(t).stderr), " ")
+	if want := "terraform:acme for an organization at app.terraform.io"; !strings.Contains(printed, want) {
+		t.Errorf("the usage does not say %q:\n%s", want, printed)
+	}
+}
+
 // credentialCases are the names of the credential documents under
 // testdata/credentials, sorted, each answered by --dialect azure.
 func credentialCases(t *testing.T) []string {
@@ -1199,7 +1236,7 @@ func TestExplainSaysWhoAndHowOfACredential(t *testing.T) {
 	if got.code != 0 || got.stdout != a.Text(report.Options{}) {
 		t.Fatalf("exit %d, stdout %q", got.code, got.stdout)
 	}
-	plan := strings.Join(report.ExplainPlan(credential, "", nil), "\n")
+	plan := strings.Join(report.ExplainPlan(credential, "", nil, nil), "\n")
 	ways := strings.Join(a.ExplainWays(""), "\n")
 	if got.stderr != plan+"\n"+ways+"\n" {
 		t.Errorf("--explain wrote\n%s\nwant the plan and the ways:\n%s\n%s", got.stderr, plan, ways)

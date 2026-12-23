@@ -1,0 +1,71 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TheUserADenyNames",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:user/deploy"
+      },
+      "Action": "sts:AssumeRole"
+    },
+    {
+      "Sid": "AskedForByAnotherName",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:user/build"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:PrincipalArn": "arn:aws:iam::444455556666:user/team/build"
+        }
+      }
+    },
+    {
+      "Sid": "AskedForAsARole",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:user/release"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringLike": {
+          "aws:PrincipalArn": "arn:aws:iam::444455556666:role/*"
+        }
+      }
+    },
+    {
+      "Sid": "TheAccountsRoleOfAName",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:root"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:PrincipalArn": "arn:aws:iam::444455556666:role/ci"
+        }
+      }
+    },
+    {
+      "Sid": "DenyOneName",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:PrincipalArn": "arn:aws:iam::444455556666:user/deploy"
+        }
+      }
+    },
+    {
+      "Sid": "DenyOneRole",
+      "Effect": "Deny",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:role/ci"
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}

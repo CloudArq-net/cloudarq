@@ -48,7 +48,10 @@ func TestReadDeclarations(t *testing.T) {
 		{"no namespace", "acme", nil, []refusal{{1, NoNamespace}}},
 		{"an unknown namespace", "bitbucket:acme", nil, []refusal{{1, UnknownNamespace}}},
 		{"GitLab", "gitlab:acme/sub", nil, []refusal{{1, ClaimsNotRead}}},
-		{"HCP Terraform", "terraform:acme", nil, []refusal{{1, ClaimsNotRead}}},
+		{"an HCP Terraform organization", "terraform:acme", []string{"terraform:acme"}, nil},
+		{"an organization keeps its case", "Terraform:Acme_01-x", []string{"terraform:Acme_01-x"}, nil},
+		{"one name under two namespaces is two owners", "terraform:acme\ngithub:acme", []string{"github:acme", "terraform:acme"}, nil},
+		{"no organization", "terraform:", nil, []refusal{{1, NoOwner}}},
 		{"Buildkite", "buildkite:acme", nil, []refusal{{1, ClaimsNotRead}}},
 		{"no owner", "github:", nil, []refusal{{1, NoOwner}}},
 		{"a repository", "github:acme/infra", nil, []refusal{{1, ARepository}}},
@@ -59,6 +62,12 @@ func TestReadDeclarations(t *testing.T) {
 		// Unicode version: U+A7CB was assigned in Unicode 16
 		{"a letter beyond ASCII in a name", "github:acm\u00e9", nil, []refusal{{1, NotAGitHubOwner}}},
 		{"a letter newer than some toolchains in a name", "github:acme\ua7cb", nil, []refusal{{1, NotAGitHubOwner}}},
+		// a name holds only what the census says a GitHub owner's name
+		// holds, so one no owner can have is refused rather than echoed as
+		// matching nobody
+		{"a dot in a name", "github:acme.corp", nil, []refusal{{1, NotAGitHubOwner}}},
+		{"a star in a name", "github:octo-*", nil, []refusal{{1, NotAGitHubOwner}}},
+		{"a name of every kind of character a GitHub owner's name holds", "github:Acme_01-x@123456", []string{"github:Acme_01-x@123456"}, nil},
 		{"an empty id", "github:acme@", nil, []refusal{{1, NotAGitHubOwner}}},
 		{"an id that is not a number", "github:acme@12a", nil, []refusal{{1, NotAGitHubOwner}}},
 		{"only the separator", "github:@", nil, []refusal{{1, NotAGitHubOwner}}},
@@ -109,19 +118,146 @@ func TestReadDeclarations(t *testing.T) {
 // a reader of it keys on; a reason no table holds says so.
 func TestReasonIDs(t *testing.T) {
 	var got []string
-	for r := NoReason; r <= NotAnIssuerURL; r++ {
+	for r := NoReason; r <= RecognisedAsYours; r++ {
 		got = append(got, r.String())
 	}
-	want := []string{"none", "not-utf-8", "no-namespace", "unknown-namespace", "claims-not-read", "no-owner", "a-repository", "not-a-github-owner", "not-an-aws-id", "not-a-saml-provider", "not-an-issuer-url"}
-	if !slices.Equal(got, want) || Reason(11).String() != "reason(11)" {
+	want := []string{"none", "not-utf-8", "no-namespace", "unknown-namespace", "claims-not-read", "no-owner", "a-repository", "not-a-github-owner", "not-an-aws-id", "not-a-saml-provider", "not-an-issuer-url", "not-a-terraform-organization", "answered-both", "recognised-as-yours"}
+	if !slices.Equal(got, want) || Reason(14).String() != "reason(14)" {
 		t.Errorf("reason ids %q, want %q", got, want)
+	}
+}
+
+// TestATerraformOrganizationIsDeclaredByItsNameAlone: an HCP Terraform
+// organization is declared by its name, the one way its subjects name it.
+// A workspace, a project, an id beside the name or a name no subject's
+// owner part can hold, one with a character the census says no
+// organization's name holds among them, is refused as no organization, and
+// none of them as claims not read.
+func TestATerraformOrganizationIsDeclaredByItsNameAlone(t *testing.T) {
+	for _, text := range []string{
+		"terraform:acme/prod",
+		"terraform:acme:project:Default Project",
+		"terraform:acme@org-AbC123",
+		"terraform:@org-AbC123",
+		"terraform:ac me",
+		"terraform:ac\x01me",
+		"terraform:acm\u00e9",
+		"terraform:acme*",
+		"terraform:acme.corp",
+		"terraform:acme~",
+	} {
+		got := ReadDeclarations(text)
+		if len(got.Owners) != 0 || len(got.Refused) != 1 || got.Refused[0].Reason.String() != "not-a-terraform-organization" {
+			t.Errorf("ReadDeclarations(%q): owners %q, refused %+v; want it refused as not-a-terraform-organization", text, texts(got.Owners), got.Refused)
+		}
+	}
+	got := ReadDeclarations("terraform:acme")
+	want := []Declaration{{Namespace: NamespaceTerraform, Scope: ScopeOwner, Name: "acme"}}
+	if !slices.Equal(got.Owners, want) {
+		t.Errorf("terraform:acme declares %+v, want %+v", got.Owners, want)
+	}
+}
+
+// TestTheNamespacesDeclaredByNameAreGitHubAndTerraform: the namespaces a
+// declaration names its owners in by their name are github and terraform,
+// in order, and each reads a name as an owner of its own; aws, saml and
+// issuer name theirs by an id, an ARN or a URL, and are not among them.
+func TestTheNamespacesDeclaredByNameAreGitHubAndTerraform(t *testing.T) {
+	got := NamespacesByName()
+	if want := []Namespace{NamespaceGitHub, NamespaceTerraform}; !slices.Equal(got, want) {
+		t.Fatalf("NamespacesByName() = %q, want %q", got, want)
+	}
+	for _, n := range got {
+		read := ReadDeclarations(string(n) + ":acme")
+		want := []Declaration{{Namespace: n, Scope: ScopeOwner, Name: "acme"}}
+		if !n.ByName() || !slices.Equal(read.Owners, want) {
+			t.Errorf("%s: ByName() = %v, %s:acme declares %+v, refused %+v; want %+v", n, n.ByName(), n, read.Owners, read.Refused, want)
+		}
+	}
+	for _, n := range []Namespace{NamespaceAWS, NamespaceSAML, NamespaceIssuer} {
+		if n.ByName() {
+			t.Errorf("%s declares its owners by name", n)
+		}
+	}
+}
+
+// TestANameIsReadWithTheCharactersItsNamespaceGives: the characters a
+// namespace gives as the ones an owner's name there holds, the ones a
+// refused declaration's words name, are the ones a declared name is read
+// with: a name holding one of them is declared, and a name holding any
+// other printable character is refused. What a caller does to the
+// characters it was given changes no name read after. A namespace that
+// declares no owner by name gives none.
+func TestANameIsReadWithTheCharactersItsNamespaceGives(t *testing.T) {
+	for _, n := range NamespacesByName() {
+		given := n.NameCharacters()
+		for i := range given {
+			given[i] = CharRange{'!', '~'}
+		}
+		set := n.NameCharacters()
+		if len(set) == 0 {
+			t.Errorf("%s gives no characters an owner's name there holds", n)
+		}
+		for c := rune('!'); c <= '~'; c++ {
+			line := string(n) + ":a" + string(c) + "b"
+			got := ReadDeclarations(line)
+			holds := slices.ContainsFunc(set, func(cr CharRange) bool { return cr.First <= c && c <= cr.Last })
+			if declared := len(got.Owners) == 1 && len(got.Refused) == 0; declared != holds {
+				t.Errorf("%q declared %t; %s gives %q as a name's characters, holding %q: %t", line, declared, n, set, string(c), holds)
+			}
+		}
+	}
+	for _, n := range []Namespace{NamespaceAWS, NamespaceSAML, NamespaceIssuer} {
+		if got := n.NameCharacters(); len(got) != 0 {
+			t.Errorf("%s declares no owner by name and gives %q as a name's characters", n, got)
+		}
+	}
+}
+
+// TestATerraformOrganizationIsNamedByItsName: terraform:acme names the
+// organization acme pinned under terraform, and no GitHub owner of that
+// name, nor an organization pinned by an id, which a declaration by name
+// does not write. Two names that differ in letter case alone may be one
+// organization, since no sentence read says how HashiCorp compares them,
+// and are spelled alike; names that differ otherwise are two.
+func TestATerraformOrganizationIsNamedByItsName(t *testing.T) {
+	read := func(text string) Declaration {
+		t.Helper()
+		got := ReadDeclarations(text)
+		if len(got.Owners) != 1 {
+			t.Fatalf("ReadDeclarations(%q): owners %+v, refused %+v", text, got.Owners, got.Refused)
+		}
+		return got.Owners[0]
+	}
+	acme, other := read("terraform:acme"), read("terraform:Acme")
+	facts := hcpTerraformFacts()
+	byID := Owner{Issuer: hcpIssuer, Namespace: NamespaceTerraform, Scope: ScopeOwner, Kind: KindID, Value: "org-AbC123"}
+	for _, c := range []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"names the organization pinned by its name", acme.Names(hcpTerraformName("acme"), facts), true},
+		{"names no organization of another name", acme.Names(hcpTerraformName("beta"), facts), false},
+		{"names no organization in another case", other.Names(hcpTerraformName("acme"), facts), false},
+		{"names no GitHub owner of the same name", acme.Names(githubName("acme"), githubFacts()), false},
+		{"names no organization pinned by its id", acme.Names(byID, facts), false},
+		{"may be one organization with a name in another case", acme.MayBeOneOwnerWith(other), true},
+		{"is not one organization with another name", acme.MayBeOneOwnerWith(read("terraform:beta")), false},
+		{"is not one owner with a GitHub owner of the same name", acme.MayBeOneOwnerWith(read("github:acme")), false},
+		{"is the organization's declaration spelled in another case", other.SpelledLike(hcpTerraformName("acme")), true},
+		{"would name the organization were names one in every case", other.NamesInAnotherCase(hcpTerraformName("acme"), facts), true},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, c.got, c.want)
+		}
 	}
 }
 
 // TestDeclarationFields: each declaration carries the typed owner it names,
 // the fields a pin is matched against.
 func TestDeclarationFields(t *testing.T) {
-	got := ReadDeclarations("github:acme@123456\ngithub:beta\ngithub:@7\naws:111122223333\naws:o-a1b2c3d4e5\nsaml:arn:aws:iam::111122223333:saml-provider/Name\nissuer:https://oidc.example.com")
+	got := ReadDeclarations("github:acme@123456\ngithub:beta\ngithub:@7\naws:111122223333\naws:o-a1b2c3d4e5\nsaml:arn:aws:iam::111122223333:saml-provider/Name\nissuer:https://oidc.example.com\nterraform:acme")
 	if got.Overrun != nil {
 		t.Fatalf("%+v", got.Overrun)
 	}
@@ -133,6 +269,7 @@ func TestDeclarationFields(t *testing.T) {
 		{Namespace: NamespaceGitHub, Scope: ScopeOwner, Name: "beta"},
 		{Namespace: NamespaceIssuer, Scope: ScopeTenant, Value: "https://oidc.example.com"},
 		{Namespace: NamespaceSAML, Scope: ScopeProvider, Value: "arn:aws:iam::111122223333:saml-provider/Name"},
+		{Namespace: NamespaceTerraform, Scope: ScopeOwner, Name: "acme"},
 	}
 	if !slices.Equal(got.Owners, want) {
 		t.Fatalf("owners\n got %+v\nwant %+v", got.Owners, want)

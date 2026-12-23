@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -149,7 +150,11 @@ func budgetRows(t *testing.T) []row {
 	}
 	rows = append(rows, mixedRows(t, issuer, longestPlatform, repository, enterprise)...)
 	unknownRow := func(place ring.Place, grants ...placed) row {
-		return row{place: place, state: ring.StateUnknown, grants: grants}
+		r := row{place: place, state: ring.StateUnknown}
+		for i := range grants {
+			r.grants = append(r.grants, &grants[i])
+		}
+		return r
 	}
 	rows = append(rows,
 		unknownRow(ring.SAML, grantAt(1, "", "", ring.SAML, ring.StateUnknown, nil, ring.AccountSAMLProviders)),
@@ -168,7 +173,7 @@ func budgetRows(t *testing.T) []row {
 	// AWS's gives a grant several terms, where AWS's gives one
 	twoTerms := grantAt(1, issuer, longestPlatform, ring.Platform, ring.StateExact, nil, ring.Unpinned)
 	twoTerms.placement.Populations = append(twoTerms.placement.Populations, ring.Population{Term: 1, Place: ring.Outsider, State: ring.StateExact, Basis: ring.Pinned, Owners: named(false)[:1]})
-	rows = append(rows, row{place: ring.Platform, state: ring.StateExact, grants: []placed{twoTerms}})
+	rows = append(rows, row{place: ring.Platform, state: ring.StateExact, grants: []*placed{&twoTerms}})
 	if s := plain(rowWords(rows[len(rows)-1])); s != "Anyone on "+longestPlatform+" can assume this role; no condition confines its tokens to one owner." {
 		t.Errorf("a grant of a pinned and an open term is worded %q", s)
 	}
@@ -479,15 +484,62 @@ func TestAServiceGrantActsForWhoeverCanMakeItAct(t *testing.T) {
 // words of its own, and a reason this version does not know says so.
 func TestTheRefusalsAreWorded(t *testing.T) {
 	seen := map[string]bool{}
-	for r := ring.NotUTF8; r <= ring.NotAnIssuerURL; r++ {
-		w := refusalWords(r)
-		if w == "" || seen[w] || strings.Contains(w, "does not know") {
-			t.Errorf("%s is worded %q", r, w)
+	for r := ring.NotUTF8; r <= ring.NotATerraformOrganization; r++ {
+		refusals := []ring.Refusal{{Reason: r}}
+		if r == ring.NoOwner {
+			// A line with no owner is offered its namespace's forms, so
+			// every namespace that declares owners by name needs words.
+			refusals = nil
+			for _, n := range ring.NamespacesByName() {
+				refusals = append(refusals, ring.Refusal{Reason: r, Namespace: n})
+			}
+			if len(refusals) < 2 {
+				t.Fatalf("%d namespaces declare owners by name; github and terraform do", len(refusals))
+			}
 		}
-		seen[w] = true
+		for _, refusal := range refusals {
+			w := refusalWords(refusal)
+			if w == "" || strings.HasSuffix(w, ": ") || seen[w] || strings.Contains(w, "does not know") {
+				t.Errorf("%s in %q is worded %q", r, refusal.Namespace, w)
+			}
+			seen[w] = true
+		}
 	}
-	if w := refusalWords(ring.Reason(99)); w != "not read, for a reason this version does not know: reason(99)" {
+	if w := refusalWords(ring.Refusal{Reason: ring.Reason(99)}); w != "not read, for a reason this version does not know: reason(99)" {
 		t.Errorf("an unknown reason is worded %q", w)
+	}
+}
+
+// TestEachNamespaceIsOfferedItsOwnForms: a line refused in a namespace that
+// declares owners by name is offered that namespace's forms alone, and
+// every sentence that offers terraform says the organizations it holds are
+// those at app.terraform.io. A name refused under terraform or github is
+// told the rule it broke, whichever character broke it, in the characters
+// the census says a name there holds. The owners whose claims are
+// not read are GitLab's and Buildkite's, no longer HCP Terraform's.
+func TestEachNamespaceIsOfferedItsOwnForms(t *testing.T) {
+	const notAName = "not the name of an organization at app.terraform.io: declare the name alone, as terraform:acme, holding only A-Z, a-z, 0-9, - and _"
+	const notAnOwner = "not a GitHub owner: a name holding only A-Z, a-z, 0-9, - and _, a name@id or @id, where the id is a number"
+	for _, c := range []struct{ line, want string }{
+		{"github:", "no owner: declare it as github:acme, github:acme@123456 or github:@123456"},
+		{"terraform:", "no owner: declare an organization at app.terraform.io by its name, as terraform:acme"},
+		{"terraform: acme", notAName},
+		{"terraform:\u00e4cme", notAName},
+		{"terraform:acme:project:Default Project", notAName},
+		{"terraform:acme@org-AbC123", notAName},
+		{"terraform:acme/prod", notAName},
+		{"terraform:acme*", notAName},
+		{"terraform:acme.corp", notAName},
+		{"github:acme.corp", notAnOwner},
+		{"github:octo-*", notAnOwner},
+		{"github:acme@12a", notAnOwner},
+		{"acme", "no namespace: declare an owner as github:acme, aws:111122223333, saml:<provider ARN>, issuer:<issuer URL>, or terraform:acme for an organization at app.terraform.io"},
+		{"bitbucket:acme", "not a namespace owners are declared in: github, terraform, aws, saml or issuer"},
+		{"gitlab:acme", "owners on GitLab and Buildkite cannot be declared: their claims are not read"},
+	} {
+		if got := OwnerRefused(c.line); got != c.want {
+			t.Errorf("%q is refused with\n %q\nwant\n %q", c.line, got, c.want)
+		}
 	}
 }
 
@@ -732,12 +784,25 @@ func TestTheLongestRemarkIsMeasured(t *testing.T) {
 // orgPathsProbes are the shapes of a grant placed by the organisation its
 // aws:PrincipalOrgPaths requires, by name, each with what it declares:
 // one path under StringLike, the same beside an account pin, a list of
-// whole paths, and the first with its organisation declared.
+// whole paths, and the first with its organisation declared. Declared,
+// the organisation is the reader's, and who can act as its principals is
+// not read, so that grant is placed with anyone, not known, by what the
+// path reads exactly.
 var orgPathsProbes = []struct{ name, condition, owners string }{
 	{"one path", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":"o-aaaaaaaaaa/*"}`, ""},
 	{"beside an account pin", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":"o-aaaaaaaaaa/*"},"StringEquals":{"aws:PrincipalAccount":"111122223333"}`, ""},
 	{"whole paths", `"ForAnyValue:StringEquals":{"aws:PrincipalOrgPaths":["o-aaaaaaaaaa/r-ab12/ou-ab12-11111111/","o-bbbbbbbbbb/r-cd34/"]}`, ""},
 	{"declared", `"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":"o-aaaaaaaaaa/*"}`, "aws:o-aaaaaaaaaa\n"},
+}
+
+// placedByPaths is the state a probe of orgPathsProbes is placed in:
+// exact, and with its organisation declared not known, since who can act
+// as the principals of the reader's organisation is not read.
+func placedByPaths(owners string) string {
+	if owners != "" {
+		return "unknown"
+	}
+	return "exact"
 }
 
 func orgPathsPolicy(condition string) []byte {
@@ -748,7 +813,8 @@ func orgPathsPolicy(condition string) []byte {
 // placed by its aws:PrincipalOrgPaths to what was read: the organisation,
 // from the statement, and not the rest of the path, in one sentence; and
 // neither line calls the set an upper bound, or who it admits not known,
-// beside an exact place.
+// beside an exact place, or beside the probe declared, which is not known
+// only for the callers of the principals it admits.
 func TestOrganisationPathsReadFromTheStatement(t *testing.T) {
 	for _, p := range orgPathsProbes {
 		var a Answer
@@ -760,8 +826,8 @@ func TestOrganisationPathsReadFromTheStatement(t *testing.T) {
 			t.Fatalf("%s: no grant on AWS principals", p.name)
 		}
 		g := a.Grants[i]
-		if g.PlacementState != "exact" {
-			t.Fatalf("%s: placed %v %s", p.name, g.Placement, g.PlacementState)
+		if want := placedByPaths(p.owners); g.PlacementState != want {
+			t.Fatalf("%s: placed %v %s, want %s", p.name, g.Placement, g.PlacementState, want)
 		}
 		s := g.Sentence
 		if !strings.Contains(s, "o-aaaaaaaaaa") || !strings.Contains(s, "read from the statement") || !strings.Contains(s, "the rest of the path is not") || strings.Contains(s, ". ") {
@@ -775,23 +841,20 @@ func TestOrganisationPathsReadFromTheStatement(t *testing.T) {
 	}
 }
 
-// TestRemarkReadsNoOrganisationPaths holds what Remark does with an answer
-// that holds a condition on aws:PrincipalOrgPaths. The reading of the key
-// is made once a statement, from its bytes, where the document is read;
-// Remark reads no document, only the answer kept, whose grants carry no
-// statement's bytes, so it places each grant again with the zero reading,
-// which reads no condition on the key. A grant the reading placed lands
-// elsewhere then, and the answer is declined as one this build does not
-// write, whatever the owners declared now: so it was before the reading
-// was made once a statement, and a re-marking that placed by the reading,
-// or by a reading it does not have, would re-mark instead.
-func TestRemarkReadsNoOrganisationPaths(t *testing.T) {
+// TestRemarkReadsOrganisationPathsAsKept holds what Remark does with an
+// answer that holds a condition on aws:PrincipalOrgPaths. The
+// reading of the key is made once a statement, from its bytes, where the
+// document is read; Remark reads no document, so each grant of AWS
+// principals keeps the reading it was placed by (Grant.OrgPaths), and a
+// re-mark places it again by that reading: whatever the owners declared
+// now, the answer re-marked is the one the policy gives with them, never
+// declined as one this build does not write.
+func TestRemarkReadsOrganisationPathsAsKept(t *testing.T) {
 	for _, p := range orgPathsProbes {
 		kept := AdmitsFor(orgPathsPolicy(p.condition), []byte(p.owners))
-		for _, now := range []string{p.owners, "", "aws:o-cccccccccc"} {
-			d, ok := declinedOf(Remark(kept, []byte(now), thisBuild, thisBuild))
-			if !ok || d.Declined != notAnAnswer.String() {
-				t.Errorf("%s, declared now %q: re-marked as %+v, declined %v; want declined as %s", p.name, now, d, ok, notAnAnswer)
+		for _, now := range []string{p.owners, "", "aws:o-cccccccccc", "aws:o-aaaaaaaaaa"} {
+			if got, want := Remark(kept, []byte(now), thisBuild, thisBuild), asPlacedAgain(AdmitsFor(orgPathsPolicy(p.condition), []byte(now))); !bytes.Equal(got, want) {
+				t.Errorf("%s, declared now %q: re-marked otherwise than the policy reads\n got %s\nwant %s", p.name, now, got, want)
 			}
 		}
 	}
@@ -849,7 +912,13 @@ func TestNoGrantPlacedExactByOrganisationPathsIsNotKnown(t *testing.T) {
 			}
 		}
 	}
-	if exact < len(orgPathsProbes) {
+	probesExact := 0
+	for _, p := range orgPathsProbes {
+		if placedByPaths(p.owners) == "exact" {
+			probesExact++
+		}
+	}
+	if exact < probesExact {
 		t.Fatalf("%d grants placed exactly by aws:PrincipalOrgPaths; the test examined too little", exact)
 	}
 	t.Logf("%d grants placed exactly by aws:PrincipalOrgPaths", exact)
@@ -887,8 +956,10 @@ var orgPathsUnsettled = []struct{ name, condition string }{
 // that names the organisation aws:PrincipalOrgPaths requires, and its
 // caption, are said only where every condition on that key is one the
 // reading reads and requires an organisation, and of a grant placed
-// exactly; otherwise the grant's ordinary words, an upper bound, are. A
-// statement whose effect could not be read is placed unknown.
+// exactly, or placed so and moved to anyone because the organisation is
+// the reader's and who can act as its principals is not read;
+// otherwise the grant's ordinary words, an upper bound, are. A statement
+// whose effect could not be read is placed unknown.
 func TestTheOrganisationPathSentenceIsSaidOfWhatWasReadWhole(t *testing.T) {
 	type doc struct {
 		name string
@@ -909,7 +980,7 @@ func TestTheOrganisationPathSentenceIsSaidOfWhatWasReadWhole(t *testing.T) {
 		}
 	}
 	for _, p := range orgPathsProbes {
-		if g := awsPrincipalGrant(t, p.name, orgPathsPolicy(p.condition), p.owners); !strings.Contains(g.Sentence, pathWords) || g.PlacementState != "exact" {
+		if g := awsPrincipalGrant(t, p.name, orgPathsPolicy(p.condition), p.owners); !strings.Contains(g.Sentence, pathWords) || g.PlacementState != placedByPaths(p.owners) {
 			t.Errorf("%s: placed %v %s, says %q", p.name, g.Placement, g.PlacementState, g.Sentence)
 		}
 	}
@@ -978,18 +1049,21 @@ func TestARepositoryIsYoursOnlyBesideTheDeclaredOwnersID(t *testing.T) {
 // declared, but for the words that say which it is. How many owners are
 // behind the row is not known, so they are counted by what bounds them,
 // the declarations and the account recognised, never by the declarations
-// alone, which a recognised account is not one of.
+// alone, which a recognised account is not one of. The account is let in
+// through a user of it, whom no trust policy lets anyone become, so it
+// stays in the ring of yours beside the two: through its root, who can act
+// as its principals is not read, and it would be in the ring of anyone.
 func TestOwnersThatMayBeOneAreCountedAlikeRecognisedOrDeclared(t *testing.T) {
 	policy := policyOf(
 		`{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:repository_owner":["acme","acme"],"token.actions.githubusercontent.com:sub":["repo:acme/${aws:username}","repo:acme/*","repo:acme/*"]},"StringLike":{"token.actions.githubusercontent.com:sub":["repo:acme/*","repo:acme@123456/*"]}}}`,
-		`{"Effect":"Allow","Principal":{"AWS":"111122223333"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalAccount":["111122223333","111122223333"],"aws:SourceAccount":["111122223333","111122223333"]}}}`)
+		`{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:user/alice"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:PrincipalAccount":["111122223333","111122223333"],"aws:SourceAccount":["111122223333","111122223333"]}}}`)
 	yours := slices.Index(ringOrder, "yours")
 	for _, owners := range []string{"github:acme@123456\ngithub:@123456", "github:acme\ngithub:@123456"} {
 		t.Run(strings.ReplaceAll(owners, "\n", " "), func(t *testing.T) {
 			if got, want := ringsOf(t, AdmitsFor(policy, []byte(owners+"\naws:111122223333"))).Rings[yours].Sentence, "Up to 3 owners declared as yours can assume this role."; got != want {
 				t.Errorf("declared:\n got  %q\n want %q", got, want)
 			}
-			recognised := admitsWith(nil, policy, []byte(owners), Bundle{Account: "111122223333"}.recognised())
+			recognised := admitsWith(nil, policy, []byte(owners), "111122223333", Bundle{Account: "111122223333"}.recognised())
 			if got, want := ringsOf(t, recognised).Rings[yours].Sentence, "Up to 3 owners declared or recognised as yours can assume this role."; got != want {
 				t.Errorf("recognised:\n got  %q\n want %q", got, want)
 			}
@@ -1419,5 +1493,114 @@ func TestAForAnyValueConditionIsWordedAsOneValueAmongSeveral(t *testing.T) {
 				t.Errorf("%s: the %s row reads %q", c.name, row.Claim, row.Words)
 			}
 		}
+	}
+}
+
+// TestAccountWorkloadWords: a role Lambda may assume is worded as acting
+// for the account's own functions among other uses, since AWS documents
+// Lambda assuming a capacity provider's operator role and its own
+// service-linked role with the same trust, and rests on AWS's sentences,
+// the one that keeps passing a role to the account and those on the other
+// uses among them. A role EC2 may assume is worded as acting for the
+// account's own instances, with no other use: no page read documents one.
+// The fix of each row's service names what that row acts for, and other
+// uses only where the row records them, and no fix names another row's
+// resources.
+func TestAccountWorkloadWords(t *testing.T) {
+	const passRole = "You can only use the PassRole permission to pass an IAM role to a service that shares the same AWS account."
+	for _, c := range []struct{ service, want string }{
+		{"lambda.amazonaws.com", "lambda.amazonaws.com can assume this role for functions in this account, among other uses; who can make it act is not read."},
+		{"ec2.amazonaws.com", "ec2.amazonaws.com can assume this role for instances in this account; which ones, and who can make them act, is not read."},
+	} {
+		g := grantAt(1, trust.IssuerRef(aws.ServiceIssuerPrefix+c.service), "", ring.Service, ring.StateUnknown, nil, ring.ServiceAccountWorkload)
+		r := row{place: ring.Service, state: ring.StateUnknown, grants: []*placed{&g}}
+		if got := plain(rowWords(r)); got != c.want {
+			t.Errorf("%s is worded %q, want %q", c.service, got, c.want)
+		}
+		out := r.answer()
+		if c.service == "lambda.amazonaws.com" && !slices.ContainsFunc(out.Citations, func(q Citation) bool { return strings.Contains(q.Quote, "AWSServiceRoleForLambda") }) {
+			t.Errorf("%s rests on %v, without AWS's sentence on its service-linked role", c.service, out.Citations)
+		}
+		if !slices.ContainsFunc(out.Citations, func(q Citation) bool { return q.Quote == passRole }) {
+			t.Errorf("%s rests on %v, without AWS's sentence on passing a role", c.service, out.Citations)
+		}
+	}
+	// the fix of every row's service names what its row says it acts for,
+	// and the other uses, and that neither is read, only where the row
+	// records other uses
+	for _, w := range aws.Workloads() {
+		a := answerFor(t, policyOf(`{"Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole"}`))
+		if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Way == nil || a.Grants[0].Populations[0].Way.Fix == nil {
+			t.Fatalf("%s: no one way in with a fix: %+v", w.Service, a.Grants)
+		}
+		fix := a.Grants[0].Populations[0].Way.Fix.Sentence
+		resources, _ := strings.CutSuffix(w.ActsFor, " in this account")
+		if !strings.Contains(fix, " "+resources+" ") {
+			t.Errorf("%s acts for %s, and its fix says %q", w.Service, w.ActsFor, fix)
+		}
+		if strings.Contains(fix, "other uses") != w.HasOtherUses() || strings.Contains(fix, "neither") != w.HasOtherUses() {
+			t.Errorf("%s: its row records other uses: %t, and its fix says %q", w.Service, w.HasOtherUses(), fix)
+		}
+		for _, other := range aws.Workloads() {
+			theirs, _ := strings.CutSuffix(other.ActsFor, " in this account")
+			if other.Service != w.Service && strings.Contains(fix, " "+theirs+" ") {
+				t.Errorf("%s: its fix says %q, naming %s's %s", w.Service, fix, other.Service, theirs)
+			}
+		}
+	}
+	// and so of every held row's service, held to the account read: its
+	// fix says the other uses, and that neither is read, only where its row
+	// records them, and names no other row's resources
+	const own = "111122223333"
+	read := ring.ReadDeclarations("aws:" + own).Owners
+	all := append(aws.Workloads(), aws.HeldWorkloads()...)
+	for _, w := range aws.HeldWorkloads() {
+		a, _ := answerPlaced(policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"`+own+`"}}}`), nil, own, "", read, "")
+		if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Basis != "service-account-workload" || a.Grants[0].Populations[0].Way == nil || a.Grants[0].Populations[0].Way.Fix == nil {
+			t.Fatalf("%s: not one way in held to the account read, with a fix: %+v", w.Service, a.Grants)
+		}
+		fix := a.Grants[0].Populations[0].Way.Fix.Sentence
+		resources, _ := strings.CutSuffix(w.ActsFor, " in this account")
+		if !strings.Contains(fix, " "+resources+" ") {
+			t.Errorf("%s acts for %s, and its fix says %q", w.Service, w.ActsFor, fix)
+		}
+		if strings.Contains(fix, "other uses") != w.HasOtherUses() || strings.Contains(fix, "neither") != w.HasOtherUses() {
+			t.Errorf("%s: its row records other uses: %t, and its fix says %q", w.Service, w.HasOtherUses(), fix)
+		}
+		for _, other := range all {
+			theirs, _ := strings.CutSuffix(other.ActsFor, " in this account")
+			if other.Service != w.Service && theirs != resources && strings.Contains(fix, " "+theirs+" ") {
+				t.Errorf("%s: its fix says %q, naming %s's %s", w.Service, fix, other.Service, theirs)
+			}
+		}
+	}
+}
+
+// TestARoleAWSMadeIsSaidFromTheRowNotItsQuotes: the fix says a role AWS
+// made is among a service's other uses where its row says one is, as
+// Lambda's does of its service-linked role, and nowhere else: ECS's other
+// use, the task execution role, is a role the account makes. A sentence
+// that names a service-linked role among the other uses does not make one
+// of them AWS's.
+func TestARoleAWSMadeIsSaidFromTheRowNotItsQuotes(t *testing.T) {
+	const made = ", a role AWS made among them"
+	for _, c := range []struct {
+		service string
+		made    bool
+	}{{"lambda.amazonaws.com", true}, {"ecs-tasks.amazonaws.com", false}} {
+		w, ok := aws.WorkloadOf(c.service)
+		if !ok {
+			w, ok = aws.HeldWorkloadOf(c.service)
+		}
+		if !ok {
+			t.Fatalf("%s is in neither table", c.service)
+		}
+		if got := otherUses(w); strings.Contains(got, made) != c.made {
+			t.Errorf("%s: its other uses are said as %q", c.service, got)
+		}
+	}
+	mentioned := aws.Workload{Service: "example.amazonaws.com", OtherUses: []aws.Citation{{Quote: "This role is not a service-linked role; you create it yourself."}}}
+	if got := otherUses(mentioned); got != ", and for the other uses AWS documents" {
+		t.Errorf("a row whose sentence names a service-linked role, and whose other use is the account's own, says %q", got)
 	}
 }

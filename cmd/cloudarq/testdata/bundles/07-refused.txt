@@ -3,17 +3,17 @@
 read as an aws trust policy · version 2012-10-17 · 136 bytes · 1 line · 1 statement
 sha256 18211fdc71da44ecbae03947f802f9cef3cc44416b9e18ed99761df196ed97df
 
-Nothing outside your company can assume this role.
+Not ruled out: anyone, through aws:123456789012.
 
-  Anyone                exact           No grant is placed with people who have no account anywhere.
-  Anyone on a platform  exact           No grant is placed at a whole platform.
-  A named outsider      exact           No grant is placed with a named outsider.
-  Your AWS accounts     exact  grant 1  aws:123456789012, recognised: the account this scan read, can assume this role.
-  Your people           exact           No grant trusts a SAML provider declared as yours.
+  Anyone                unknown  grant 1  Anyone could assume this role: it trusts the principals of aws:123456789012, recognised: the account this scan read; who can act as them is not followed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
 
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 
-grant 1 of 1 · statement[0] · Allow · aws:sts · yours · exact
+grant 1 of 1 · statement[0] · Allow · aws:sts · anyone · unknown
 This role admits any AWS principal whose aws:principalaccount is 123456789012.
 Who holds those identities now is not computed here: no network request is made.
 

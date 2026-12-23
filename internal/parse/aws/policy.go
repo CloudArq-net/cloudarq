@@ -54,6 +54,9 @@ type Document struct {
 	Statements []Statement
 	Anomalies  []trust.Anomaly
 	variables  variableMode
+	// partition is the partition the document is read in (In), "" where
+	// it was put in none.
+	partition string
 }
 
 // Statement is one statement as written. Raw is the statement's own bytes,
@@ -107,6 +110,15 @@ func (f *findings) note(a trust.Anomaly) { f.anomalies = append(f.anomalies, a) 
 
 // caveats is every caveat the findings declare.
 func (f findings) caveats() []eval.Caveat { return slices.Concat(f.widenings, f.doubts) }
+
+// without is a copy of the findings without a, and the caveat it records.
+func (f findings) without(a trust.Anomaly) findings {
+	out := f.clone()
+	out.anomalies = slices.DeleteFunc(out.anomalies, func(b trust.Anomaly) bool { return b == a })
+	caveat := func(c eval.Caveat) bool { return c.Claim == a.Claim && c.Reason == a.Message && c.Source == a.Source }
+	out.widenings, out.doubts = slices.DeleteFunc(out.widenings, caveat), slices.DeleteFunc(out.doubts, caveat)
+	return out
+}
 
 // clone is a copy that shares nothing, so that two grants built from one
 // principal cannot write into each other's lists.
@@ -323,12 +335,13 @@ func parseStatement(v *value, src string) Statement {
 		s.findings.widen(trust.Anomaly{Kind: Malformed, Construct: "Statement", Message: "the statement is " + describe(v) + ", not an object, so what it grants is not known", Source: src})
 		return s
 	}
-	byName := map[string]*memberGroup{}
+	byName, notModelled := map[string]*memberGroup{}, false
 	groups := groupMembers(v, exactName)
 	for i := range groups {
 		g := &groups[i]
 		if !slices.Contains(statementMembers, g.name) {
 			s.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: g.name, Message: "the statement member " + strconv.QuoteToASCII(g.name) + " is not one this parser models, so what it does to the statement is not known", Source: src})
+			notModelled = true
 			continue
 		}
 		byName[g.name] = g
@@ -337,6 +350,7 @@ func parseStatement(v *value, src string) Statement {
 	s.Effect = parseEffect(byName["Effect"], src, &s.findings)
 	s.Principals = parsePrincipals(byName["Principal"], byName["NotPrincipal"], src, &s.findings)
 	s.Actions = parseActions(byName["Action"], byName["NotAction"], src, &s.findings)
+	s.Actions.unknown = s.Actions.unknown || notModelled
 	s.Conditions = parseConditions(byName["Condition"], src, &s.findings)
 	return s
 }
@@ -389,8 +403,15 @@ func parseEffect(g *memberGroup, src string, f *findings) trust.Effect {
 
 // ActionSet is the statement's Action element: the action patterns as
 // written, lower-cased, each a glob under the same rules as StringLike. It
-// is unknown when the element could not be read as patterns at all, which
-// leaves every grant of the statement unevaluated.
+// is unknown when the element could not be read as patterns at all, or when
+// the statement holds a member this parser does not model, either of which
+// leaves every grant of the statement unevaluated. AWS's grammar spells the
+// member literally, <action_block> = ("Action" | "NotAction"), and "Elements
+// that must be literal strings are enclosed in double quotation marks (")."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html),
+// so it gives any other member no action; but one spelled "action" says
+// otherwise to its writer, and a statement not read whole is not said to
+// grant only what its Action names.
 //
 // AWS reads action names regardless of case and does not say whether that
 // reaches letters outside ASCII. An action holding one with case variants

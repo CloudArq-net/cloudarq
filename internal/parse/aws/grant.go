@@ -159,6 +159,8 @@ type Reading struct {
 	// lists are the value lists the reading read, for a reading of a
 	// document written from this one (ReadAfter)
 	lists map[string]listRead
+	// of is what each grant was projected from, at its index (ByAnyName)
+	of []*writtenGrant
 }
 
 // faceOf names a grant as Unread is asked for it: its statement, the
@@ -193,27 +195,215 @@ func (d Document) ReadAfter(prior Reading, target trust.TargetRef, vocabulary Cl
 	return d.read(target, vocabulary, newPass(prior.lists))
 }
 
+// In is the document read as the trust policy of a role in partition, as
+// a bundle of an account's roles names it: an account's id alone, which
+// writes no partition, is read as that partition's account, and so are the
+// callers of every account the AWS face of "*" admits (compared). A
+// document put in no partition is read in aws, the partition the Principal
+// element page writes the account ARN in.
+func (d Document) In(partition string) Document {
+	d.partition = partition
+	return d
+}
+
+// readIn is the partition the document is read in (In): the one it was
+// put in, or aws.
+func (d Document) readIn() string {
+	if d.partition == "" {
+		return "aws"
+	}
+	return d.partition
+}
+
 // read is Read, its lists read once in run.
 func (d Document) read(target trust.TargetRef, vocabulary ClaimVocabulary, run *pass) Reading {
-	var out []writtenGrant
+	var out []*writtenGrant
 	unread := map[faceOf]unreadBy{}
+	in := d.readIn()
+	allowed := d.allowances(in)
 	for i, s := range d.Statements {
 		src := "statement[" + strconv.Itoa(i) + "]"
 		for _, p := range s.Principals.list {
-			for _, face := range p.faces(s.Actions, src+".Principal") {
-				g, conditions := s.grant(face, src, target, vocabulary, d.variables, run)
-				out = append(out, writtenGrant{g, face.written()})
+			if s.Effect == trust.Deny {
+				p = p.refusingAs(allowed, in, src+".Principal")
+			}
+			for _, face := range p.faces(s, src+".Principal") {
+				w := &writtenGrant{principal: face, statement: i}
+				conditions := s.grant(w, src, target, vocabulary, d.variables, run)
+				out = append(out, w)
 				key := faceOf{i, face.written(), face.issuer}
 				unread[key] = unreadBy{conditions, s.Conditions.request(face), unread[key].grants + 1}
 			}
 		}
 	}
 	sortGrants(out)
-	r := Reading{Grants: make([]trust.Grant, len(out)), Written: make([]Written, len(out)), unread: unread, lists: run.lists}
+	r := Reading{Grants: make([]trust.Grant, len(out)), Written: make([]Written, len(out)), unread: unread, lists: run.lists, of: out}
 	for i, w := range out {
-		r.Grants[i], r.Written[i] = w.grant, w.written
+		r.Grants[i], r.Written[i] = w.grant, w.principal.written()
 	}
 	return r
+}
+
+// allowedAs is a principal a statement of the document that is not a Deny
+// names: what IAM compares of it (compared), its text, and the first
+// statement that names it so.
+type allowedAs struct {
+	compared  comparedAs
+	text      string
+	statement int
+}
+
+// allowances is every principal the statements of a document that are not
+// a Deny name, by what the parser reads it onto that a Deny's principal is
+// read onto too (meeting), each way it is compared in the partition the
+// document is read in listed once, in the order written. A statement whose
+// effect was not read is placed as an Allow, so its principals are here.
+type allowances map[string][]allowedAs
+
+// everyAccount is what the AWS face of "*" is read onto that a Deny on an
+// account meets: the callers of every account, which the statement's
+// conditions may pin to one.
+const everyAccount = "every account"
+
+func (d Document) allowances(in string) allowances {
+	allowed := allowances{}
+	for i, s := range d.Statements {
+		if s.Effect == trust.Deny {
+			continue
+		}
+		for _, p := range s.Principals.list {
+			key, ok := p.meeting()
+			compared := p.compared(in)
+			if !ok || slices.ContainsFunc(allowed[key], func(a allowedAs) bool { return a.compared == compared }) {
+				continue
+			}
+			allowed[key] = append(allowed[key], allowedAs{compared, p.text, i})
+		}
+	}
+	return allowed
+}
+
+// meeting is what the parser reads p onto, in an Allow, that a Deny's
+// principal read onto the same thing refuses a grant of p by, as the rings
+// take a Deny's refusal (refusingAs): an issuer of its own, as an OIDC
+// provider's, a service's and a SAML provider's are; for an AWS principal
+// of an account, the account; and for the AWS face of "*", every account.
+// ok is false for any other principal: one the parser does not read.
+func (p principal) meeting() (string, bool) {
+	switch {
+	case p.account != "":
+		return "account " + p.account, true
+	case p.kind == principalAnyone:
+		return everyAccount, true
+	case p.issuer != "" && p.issuer != AWSPrincipalIssuer:
+		return "issuer " + string(p.issuer), true
+	}
+	return "", false
+}
+
+// comparedAs is what IAM compares of a principal (compared). For an AWS
+// principal of an account it is the account, in its partition, and whether
+// the principal is the account itself, its root, or one within it; for the
+// AWS face of "*", the callers within every account, so of no one, in the
+// partition the document is read in; and for any other principal, its text
+// as written.
+type comparedAs struct {
+	root               bool
+	account, partition string
+	text               string
+}
+
+// compared is what IAM compares of p, as AWS documents it: the text as
+// written, but for an AWS principal, which a Deny on an account may hold.
+// An account is its root, which its root ARN and its 12-digit id name
+// alike, the id standing for the ARN the Principal element page writes,
+// "When you specify an AWS account, you can use the account ARN
+// (arn:aws:iam::account-ID:root), or a shortened form that consists of the
+// "AWS": prefix followed by the account ID", and "The account ARN and the
+// shortened account ID behave the same way."; any other principal of an
+// account is within it, and held by its root in the partition its ARN
+// names, since "Using the account ARN in the Principal element does not
+// limit permissions to only the root user of the account."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html),
+// and "If an assumed-role user (someone who is using a role) is being
+// evaluated, AWS might validate the account first, then the role, and then
+// the assumed-role user."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html).
+// The shortened id, and the callers the AWS face of "*" admits, are
+// written with no partition, and are read in in, the partition the
+// document is read in (In).
+func (p principal) compared(in string) comparedAs {
+	switch {
+	case p.kind == principalAccount:
+		return comparedAs{root: true, account: p.account, partition: p.partition(in)}
+	case p.account != "":
+		return comparedAs{account: p.account, partition: p.partition(in)}
+	case p.kind == principalAnyone:
+		return comparedAs{partition: in}
+	}
+	return comparedAs{text: p.text}
+}
+
+// partition is the partition of an AWS principal of an account: the one
+// its ARN names, or, for an account's id alone, which names none, in, the
+// partition the document is read in.
+func (p principal) partition(in string) string {
+	if isAccountID(p.text) {
+		return in
+	}
+	fields, _ := arnFields(p.text)
+	return fields[1]
+}
+
+// namesOrHolds reports whether a Deny on p, an account or a principal read
+// onto an issuer of its own, refuses a principal an Allow names that IAM
+// compares as a, both compared in in: p names it, compared alike, or, for
+// an account, holds it, a principal within the account or a caller of
+// every account, in the account's partition.
+func (p principal) namesOrHolds(a comparedAs, in string) bool {
+	denied := p.compared(in)
+	within := !a.root && (a.account == denied.account || a.account == "") && a.partition == denied.partition
+	return a == denied || p.kind == principalAccount && within
+}
+
+// refusingAs is p, a principal of a Deny, as the Allows of its document
+// write the principals it is read onto alike (meeting). The parser reads a
+// principal onto what its facts are found by, an OIDC provider's issuer
+// without its ARN's account and partition, its scheme, a slash at its end
+// or its host's case, a service's name ASCII lower-cased, an account
+// without its partition, but IAM compares a principal as written: "In a
+// Principal element, the user name part of the Amazon Resource Name (ARN)
+// is case sensitive."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html),
+// "Do not try to guess the service principal, because it is case-sensitive
+// and the format can vary across AWS services."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html).
+// So a Deny on an account, or on a principal read onto an issuer of its
+// own, refuses an Allow's principal only where it names it, or holds it,
+// as AWS documents, both read in in, the partition the document is read in
+// (namesOrHolds); one an Allow beside it is read onto
+// alike but writes otherwise may refuse that principal or nobody, and
+// which is not documented, so it is not applied, as any Deny this parser
+// could not fully evaluate is not. A Deny on "*", which "You can use a
+// wildcard (*) to specify all principals" says names every principal, and
+// one on a role, a user or a session, which only its ARN as written
+// matches, need nothing here.
+func (p principal) refusingAs(allowed allowances, in, src string) principal {
+	var alike []allowedAs
+	switch {
+	case p.kind == principalAccount:
+		alike = slices.Concat(allowed["account "+p.account], allowed[everyAccount])
+	case p.account == "" && p.issuer != "" && p.issuer != AWSPrincipalIssuer:
+		alike = allowed["issuer "+string(p.issuer)]
+	}
+	for _, a := range alike {
+		if !p.namesOrHolds(a.compared, in) {
+			p.findings = p.findings.clone()
+			p.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: p.member, Message: "the " + p.member + " principal " + strconv.QuoteToASCII(p.text) + " is written otherwise than " + strconv.QuoteToASCII(a.text) + ", which statement[" + strconv.Itoa(a.statement) + "] allows, and no AWS page read says that it names that principal or holds it, so whether this Deny refuses it is not known", Source: src})
+			return p
+		}
+	}
+	return p
 }
 
 // Unread lists the conditions of the statement at index statement that the
@@ -253,16 +443,22 @@ func (p principal) written() Written {
 	return Written{Member: p.member, Text: p.text, Start: p.start, End: p.end}
 }
 
-// writtenGrant is a grant and the principal it was projected from.
+// writtenGrant is a grant, the principal it was projected from and the index of
+// its statement; and, where the statement is of the action, the term its
+// principal and conditions make, and what the conditions alone ask of
+// aws:PrincipalArn, nil for nothing.
 type writtenGrant struct {
-	grant   trust.Grant
-	written Written
+	grant     trust.Grant
+	principal principal
+	statement int
+	term      eval.Term
+	asked     eval.StringSet
 }
 
 const denyNotApplied = "this Deny statement could not be fully evaluated, so it is not applied; the admitted set is an upper bound"
 
-// grant is the projection of one statement for one face of one of its
-// principals, and the conditions of the statement it did not read, as
+// grant projects one statement for one face of one of its principals, w's, into
+// w, and gives the conditions of the statement it did not read, as
 // Reading.Unread gives them. Its meets spend the document's budget.
 //
 // The conditions are projected first, whatever else the statement does,
@@ -271,20 +467,22 @@ const denyNotApplied = "this Deny statement could not be fully evaluated, so it 
 // statement whose actions do not include the action this kind of
 // principal assumes through admits nothing, whatever else it says, unless
 // an action holding a letter outside ASCII may be that action under a
-// folding AWS does not document, and then the set stands, doubted. A
-// finding that left the whole statement unevaluated makes the set
-// everything; otherwise the set is the conditions met with the
-// principal's own identity; and every doubt is carried as a caveat, so
-// the set is declared the upper bound it is.
+// folding AWS does not document, and then the set stands, doubted. It is
+// not asked where the actions are not known, a member the parser does not
+// model beside them among the reasons (ActionSet). A finding that left the
+// whole statement unevaluated makes the set everything; otherwise the set is
+// the conditions met with the principal's own identity; and every doubt is
+// carried as a caveat, so the set is declared the upper bound it is.
 //
 // A Deny is the exception to widening. The final admitted set is Allow
 // minus Deny, so an Unknown that widens a Deny would deny more than the
 // policy does and report the role as narrower than it is. A Deny this
 // parser could not fully evaluate is therefore not applied at all, which
 // keeps the result an upper bound, and it says so.
-func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabulary ClaimVocabulary, variables variableMode, run *pass) (trust.Grant, []Condition) {
+func (s Statement) grant(w *writtenGrant, src string, target trust.TargetRef, vocabulary ClaimVocabulary, variables variableMode, run *pass) []Condition {
+	p := w.principal
 	g := trust.Grant{Target: target, Issuer: p.issuer, Effect: s.Effect, Source: s.Raw}
-	conditions, conditionAnomalies, outcomes := s.Conditions.project(p, s.Effect, vocabulary, variables, src+".Condition", run)
+	conditions, conditionAnomalies, outcomes := s.Conditions.project(w, s.Effect, vocabulary, variables, src+".Condition", run)
 	widened := len(s.findings.widenings)+len(p.findings.widenings) > 0
 	unread := []Condition{}
 	for i, c := range s.Conditions.constraints {
@@ -300,7 +498,8 @@ func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabu
 		if len(folding.anomalies) == 0 {
 			g.Anomalies = append(g.Anomalies, trust.Anomaly{Kind: NotAnAssumeAction, Construct: "Action", Message: "the actions do not include " + spellActions(assume) + ", so this statement lets nobody assume the role through this principal", Source: src + ".Action"})
 			g.Admits = eval.Nothing()
-			return g, unread
+			w.grant, w.term = g, nil
+			return unread
 		}
 		g.Anomalies = distinct(append(g.Anomalies, folding.anomalies...))
 	}
@@ -315,7 +514,8 @@ func (s Statement) grant(p principal, src string, target trust.TargetRef, vocabu
 		admits = withCaveats(eval.Nothing(), append(admits.Caveats(), eval.Caveat{Reason: a.Message, Source: src}))
 	}
 	g.Admits = admits
-	return g, unread
+	w.grant = g
+	return unread
 }
 
 // distinct drops repeated anomalies, keeping the first of each. A key
@@ -341,10 +541,10 @@ func distinct(anomalies []trust.Anomaly) []trust.Anomaly {
 // that order. The key leaves out every Source, which carries the statement
 // index, and the statement's bytes; two grants that mean the same keep
 // their document order, the sort being stable.
-func sortGrants(gs []writtenGrant) {
+func sortGrants(gs []*writtenGrant) {
 	type keyed struct {
 		key   string
-		grant writtenGrant
+		grant *writtenGrant
 	}
 	ks := make([]keyed, len(gs))
 	for i, g := range gs {

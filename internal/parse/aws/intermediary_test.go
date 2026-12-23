@@ -108,3 +108,588 @@ func TestAnIntermediaryIsFoundInAnyCase(t *testing.T) {
 		}
 	}
 }
+
+// TestTheWorkloadsAreData holds the table of workload services to what its
+// rows are for: each names one service in lower case, says which of the
+// account's resources it acts for, rests on AWS's sentences quoted with
+// the date read, the one confining passing a role to the account last,
+// and is no intermediary, so that one service is read one way.
+func TestTheWorkloadsAreData(t *testing.T) {
+	table := Workloads()
+	if len(table) != len(workloads) {
+		t.Fatalf("Workloads gives %d rows of a table of %d", len(table), len(workloads))
+	}
+	var services []string
+	for _, row := range table {
+		if row.Service == "" || row.Service != fold(row.Service) || !namesAHost(row.Service) {
+			t.Errorf("%q: a service principal is written in ASCII lower case, as its issuer is folded", row.Service)
+		}
+		if slices.Contains(services, row.Service) {
+			t.Errorf("%s: listed twice", row.Service)
+		}
+		services = append(services, row.Service)
+		if _, ok := IntermediaryOf(row.Service); ok {
+			t.Errorf("%s: is in both tables", row.Service)
+		}
+		if !strings.HasSuffix(row.ActsFor, " in this account") {
+			t.Errorf("%s: acts for %q; a workload row names the account's own resources", row.Service, row.ActsFor)
+		}
+		if !slices.Contains(row.Sentences, passRole) || len(row.Sentences) < 2 {
+			t.Errorf("%s: rests on %d sentences, and needs the service's own and IAM's on passing a role", row.Service, len(row.Sentences))
+		}
+		if len(row.Sentences) > 0 && row.Sentences[len(row.Sentences)-1] != passRole {
+			t.Errorf("%s: IAM's sentence on passing a role is not the last it rests on", row.Service)
+		}
+		for _, c := range row.Sentences {
+			if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || !readOn.MatchString(c.Read) {
+				t.Errorf("%s: the sentence %q on %q, read %q, is not a quote from AWS's documentation with the date it was read", row.Service, c.Quote, c.Source, c.Read)
+			}
+			if strings.ContainsFunc(c.Quote+c.Source, func(r rune) bool { return r < 0x20 || r >= 0x7f && r <= 0x9f }) {
+				t.Errorf("%s: the sentence %q holds a control character", row.Service, c.Quote)
+			}
+		}
+	}
+	if !slices.Contains(services, "lambda.amazonaws.com") {
+		t.Error("lambda.amazonaws.com is not in the table")
+	}
+	// AWS documents Lambda assuming, with the same trust, a capacity
+	// provider's operator role and the service-linked role it made, which
+	// nobody passes to a function
+	if lambda, ok := WorkloadOf("lambda.amazonaws.com"); !ok || !lambda.HasOtherUses() || len(lambda.Citations()) != len(lambda.Sentences)+len(lambda.OtherUses) {
+		t.Error("lambda.amazonaws.com: AWS documents it assuming roles for other uses, and its row records none")
+	}
+	// EC2 rests on IAM's sentence that only EC2 instances can assume a role
+	// whose trust names it, and on IAM's that the role is passed to them;
+	// no page read documents another use of a role trusting EC2, so the row
+	// records none
+	if ec2, ok := WorkloadOf("ec2.amazonaws.com"); !ok || ec2.HasOtherUses() || !slices.ContainsFunc(ec2.Sentences, func(c Citation) bool {
+		return c.Quote == "In the role's trust policy, the administrator specifies that only Amazon EC2 instances can assume the role."
+	}) || !slices.ContainsFunc(ec2.Sentences, func(c Citation) bool {
+		return c != passRole && strings.Contains(c.Quote, "PassRole") && strings.Contains(c.Quote, "Amazon EC2")
+	}) {
+		t.Error("ec2.amazonaws.com is not in the table resting on IAM's sentences that only EC2 instances assume the role and that the role is passed to them")
+	}
+	// events, cloudtrail, bedrock, config and ECS tasks have no sentence
+	// saying they act only for this account's own rules, trails, models,
+	// recorders or tasks, so none is a row
+	for _, s := range []string{"events.amazonaws.com", "cloudtrail.amazonaws.com", "bedrock.amazonaws.com", "config.amazonaws.com", "ecs-tasks.amazonaws.com"} {
+		if slices.Contains(services, s) {
+			t.Errorf("%s is a workload row, and no sentence says it acts only for this account's own resources", s)
+		}
+	}
+	// the service's own page must say the role is given by passing it, or
+	// IAM's sentence on passed roles does not reach the resource
+	if lambda, ok := WorkloadOf("lambda.amazonaws.com"); !ok || !slices.ContainsFunc(lambda.Sentences, func(c Citation) bool {
+		return c != passRole && strings.Contains(c.Quote, "PassRole") && strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/lambda/")
+	}) {
+		t.Error("lambda.amazonaws.com rests on no sentence of Lambda's own that its role is given by passing it")
+	}
+}
+
+// TestAWorkloadIsFoundInAnyCase: the workload table is read under the same
+// folding as the intermediaries; a spelling no row holds finds none.
+func TestAWorkloadIsFoundInAnyCase(t *testing.T) {
+	for _, c := range []struct {
+		service string
+		found   bool
+	}{
+		{"lambda.amazonaws.com", true},
+		{"Lambda.amazonaws.com", true},
+		{"ecs-tasks.amazonaws.com", false},
+		{"ECS-Tasks.amazonaws.com", false},
+		{"ecs-tasks.amazonaws.com.cn", false},
+		{"ecs.amazonaws.com", false},
+		{"lambda.amazonaws.com.cn", false},
+		{"ec2.amazonaws.com", true},
+		{"EC2.amazonaws.com", true},
+		{"ec2.amazonaws.com.cn", false},
+		{"edgelambda.amazonaws.com", false},
+		{"rolesanywhere.amazonaws.com", false},
+		{"", false},
+	} {
+		row, ok := WorkloadOf(c.service)
+		if ok != c.found || ok && row.Service != fold(c.service) {
+			t.Errorf("%q: found %q, %v; want %v", c.service, row.Service, ok, c.found)
+		}
+	}
+}
+
+// TestTheHeldWorkloadsAreCited: Config, Bedrock and ECS tasks act for the
+// account's own resources only where the trust holds them to it, so each
+// is a row of the held table, never of the workloads, and rests on its
+// own service's sentence on aws:SourceAccount and on IAM's that the key
+// holds the account of the resource the service acts for. ECS's row also
+// rests on ECS's sentence that the trust names the account launching the
+// tasks, and records the task execution role, which ECS itself uses and
+// the task's containers do not, as another use.
+func TestTheHeldWorkloadsAreCited(t *testing.T) {
+	const iam = "The calling service passes the account ID of the original resource to the called service."
+	for _, s := range []struct{ service, page string }{
+		{"config.amazonaws.com", "https://docs.aws.amazon.com/config/latest/developerguide/iamrole-permissions.html"},
+		{"bedrock.amazonaws.com", "https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-iam-role.html"},
+		{"ecs-tasks.amazonaws.com", "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"},
+	} {
+		row, ok := HeldWorkloadOf(s.service)
+		if !ok {
+			t.Errorf("%s is not a held workload row", s.service)
+			continue
+		}
+		if _, ok := WorkloadOf(s.service); ok {
+			t.Errorf("%s is a workload row, and it acts for this account only where the trust holds it", s.service)
+		}
+		if !slices.ContainsFunc(row.Sentences, func(c Citation) bool {
+			return c.Source == s.page && strings.Contains(c.Quote, "SourceAccount")
+		}) {
+			t.Errorf("%s rests on no sentence of its own page on aws:SourceAccount", s.service)
+		}
+		if !slices.ContainsFunc(row.Sentences, func(c Citation) bool { return c.Quote == iam }) {
+			t.Errorf("%s does not rest on IAM's sentence on what aws:SourceAccount holds", s.service)
+		}
+		if up, ok := HeldWorkloadOf(strings.ToUpper(s.service[:1]) + s.service[1:]); !ok || up.Service != s.service {
+			t.Errorf("%s is not found in another case", s.service)
+		}
+	}
+	const ecsPage = "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+	if ecs, ok := HeldWorkloadOf("ecs-tasks.amazonaws.com"); !ok || ecs.ActsFor != "tasks in this account" || !slices.ContainsFunc(ecs.Sentences, func(c Citation) bool {
+		return c.Source == ecsPage && strings.Contains(c.Quote, "confused deputy")
+	}) || !slices.ContainsFunc(ecs.Sentences, func(c Citation) bool {
+		return c.Source == ecsPage && strings.Contains(c.Quote, "account number that you use when launching tasks")
+	}) || !slices.ContainsFunc(ecs.OtherUses, func(c Citation) bool {
+		return strings.Contains(c.Quote, "task execution role") && strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/AmazonECS/")
+	}) {
+		t.Error("ecs-tasks.amazonaws.com is not a held row for tasks in this account resting on ECS's sentences on the confused deputy and the account launching the tasks, with the task execution role as another use")
+	}
+	for _, s := range []string{"events.amazonaws.com", "cloudtrail.amazonaws.com", "lambda.amazonaws.com", "config.amazonaws.com.cn", "ecs-tasks.amazonaws.com.cn", "ecs.amazonaws.com"} {
+		if _, ok := HeldWorkloadOf(s); ok {
+			t.Errorf("%s is a held workload row", s)
+		}
+	}
+}
+
+// TestAHeldRowRecordsPassingOnlyWhereAWSWritesIt: ECS's row records that a
+// role is passed to ECS, resting on ECS's own sentence that a role is
+// passed to it, IAM's that only a user allowed to pass a role can, and
+// IAM's that confines a passed role to its own account, that one last,
+// each a quote with the date it was read; and the words its
+// line takes. Config and Bedrock record none: no sentence read says either
+// is given its role by passing it. A row of the workloads records none
+// apart, its sentences on passing being among its own. A reading resting
+// on passing alone cites the row's own sentences, then those on passing,
+// then its other uses.
+func TestAHeldRowRecordsPassingOnlyWhereAWSWritesIt(t *testing.T) {
+	ecs, ok := HeldWorkloadOf("ecs-tasks.amazonaws.com")
+	if !ok || ecs.Passing == nil {
+		t.Fatal("ecs-tasks.amazonaws.com records no passing")
+	}
+	p := ecs.Passing
+	if p.To != "ECS" || p.Unread != "Who can start or trigger such a task, and on whose hosts it runs, is not read." {
+		t.Errorf("ECS's passing is said as %q and %q", p.To, p.Unread)
+	}
+	if len(p.Sentences) != 3 || p.Sentences[len(p.Sentences)-1] != passRole || !strings.HasPrefix(p.Sentences[0].Source, "https://docs.aws.amazon.com/AmazonECS/") || !strings.Contains(p.Sentences[0].Quote, "pass a role to Amazon ECS") || p.Sentences[1].Source != passRole.Source || !strings.Contains(p.Sentences[1].Quote, "a user must have permissions to pass the role") {
+		t.Errorf("ECS's passing rests on %q, want ECS's sentence that a role is passed to it, then IAM's that only a user allowed to may pass one, then IAM's on passing a role", p.Sentences)
+	}
+	for _, c := range p.Sentences {
+		if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || !readOn.MatchString(c.Read) {
+			t.Errorf("the sentence %q on %q, read %q, is not a quote from AWS's documentation with the date it was read", c.Quote, c.Source, c.Read)
+		}
+	}
+	want := append(append(slices.Clone(ecs.Sentences), p.Sentences...), ecs.OtherUses...)
+	if got := ecs.PassedCitations(); !slices.Equal(got, want) {
+		t.Errorf("ECS's reading on passing cites %q, want %q", got, want)
+	}
+	for _, s := range []string{"config.amazonaws.com", "bedrock.amazonaws.com"} {
+		if w, ok := HeldWorkloadOf(s); !ok || w.Passing != nil || w.PassedCitations() != nil {
+			t.Errorf("%s records passing, and no sentence read says its role is passed to it", s)
+		}
+	}
+	for _, w := range Workloads() {
+		if w.Passing != nil {
+			t.Errorf("%s records passing apart from its own sentences", w.Service)
+		}
+	}
+}
+
+// TestARoleIsPassedToTheServicesWhoseRowsSaySo: Passed finds a service as
+// the tables find a row, in any ASCII case: every row of the workloads,
+// Lambda and EC2, whose sentences on passing are among its own, and a row
+// of the held workloads that records passing, ECS tasks. A held row that
+// records none, Config, Bedrock, Glue, SageMaker and VPC Flow Logs, an
+// intermediary, ECS's own principal, a service no table lists, another
+// partition's suffix and a name that is no service are passed nothing.
+func TestARoleIsPassedToTheServicesWhoseRowsSaySo(t *testing.T) {
+	for _, service := range []string{"lambda.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "Lambda.amazonaws.com", "ECS-Tasks.AmazonAWS.com"} {
+		if !Passed(service) {
+			t.Errorf("%s: no row records the role passed to it", service)
+		}
+	}
+	for _, w := range Workloads() {
+		if !Passed(w.Service) {
+			t.Errorf("%s: a row of the workloads is not passed its role", w.Service)
+		}
+	}
+	for _, w := range HeldWorkloads() {
+		if Passed(w.Service) != (w.Passing != nil) {
+			t.Errorf("%s: passed %v, though its row records passing %v", w.Service, Passed(w.Service), w.Passing != nil)
+		}
+	}
+	for _, service := range []string{"config.amazonaws.com", "bedrock.amazonaws.com", "glue.amazonaws.com", "sagemaker.amazonaws.com", "vpc-flow-logs.amazonaws.com", "rolesanywhere.amazonaws.com", "ecs.amazonaws.com", "sns.amazonaws.com", "ecs-tasks.amazonaws.com.cn", "lambda.amazonaws.com.cn", ""} {
+		if Passed(service) {
+			t.Errorf("%q: passed a role no row says is passed to it", service)
+		}
+	}
+}
+
+// TestTheServicesHeldOnTheirOwnPagesAreCited: Glue, SageMaker and VPC Flow
+// Logs act for the account's own resources only where the trust holds them
+// to it, so each is a row of the held table, never of the workloads. Each
+// rests on a sentence of its own service's page on aws:SourceAccount or
+// aws:SourceArn in the trust of a role the service assumes, and on IAM's
+// that the key holds the account of the resource the service acts for;
+// none records another use, since no sentence read names one. CloudTrail
+// is not a row: its page on the confused deputy recommends the keys in
+// resource policies, and its page on the role it assumes to deliver to
+// CloudWatch Logs gives a trust with neither. Redshift and QuickSight are
+// not rows: no sentence of theirs was read.
+func TestTheServicesHeldOnTheirOwnPagesAreCited(t *testing.T) {
+	const iam = "The calling service passes the account ID of the original resource to the called service."
+	for _, s := range []struct{ service, actsFor, page string }{
+		{"glue.amazonaws.com", "resources in this account", "https://docs.aws.amazon.com/glue/latest/dg/data-quality-authorization.html"},
+		{"sagemaker.amazonaws.com", "resources in this account", "https://docs.aws.amazon.com/sagemaker/latest/dg/security-confused-deputy-prevention.html"},
+		{"vpc-flow-logs.amazonaws.com", "flow logs in this account", "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-iam-role.html"},
+	} {
+		row, ok := HeldWorkloadOf(s.service)
+		if !ok {
+			t.Errorf("%s is not a held workload row", s.service)
+			continue
+		}
+		if _, ok := WorkloadOf(s.service); ok {
+			t.Errorf("%s is a workload row, and it acts for this account only where the trust holds it", s.service)
+		}
+		if row.ActsFor != s.actsFor || row.HasOtherUses() || row.AWSMadeAmongOtherUses {
+			t.Errorf("%s acts for %q, with other uses %v; want %q and none", s.service, row.ActsFor, row.OtherUses, s.actsFor)
+		}
+		if !slices.ContainsFunc(row.Sentences, func(c Citation) bool {
+			return c.Source == s.page && (strings.Contains(c.Quote, "aws:SourceAccount") || strings.Contains(c.Quote, "aws:SourceArn"))
+		}) {
+			t.Errorf("%s rests on no sentence of %s on aws:SourceAccount or aws:SourceArn", s.service, s.page)
+		}
+		if !slices.ContainsFunc(row.Sentences, func(c Citation) bool { return c.Quote == iam }) {
+			t.Errorf("%s does not rest on IAM's sentence on what aws:SourceAccount holds", s.service)
+		}
+		for _, c := range row.Sentences {
+			if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || c.Read == "" {
+				t.Errorf("%s rests on %+v, not a sentence of AWS's with its page and the day it was read", s.service, c)
+			}
+		}
+		if up, ok := HeldWorkloadOf(strings.ToUpper(s.service)); !ok || up.Service != s.service {
+			t.Errorf("%s is not found in another case", s.service)
+		}
+		if _, ok := HeldWorkloadOf(s.service + ".cn"); ok {
+			t.Errorf("%s is found in another partition's suffix", s.service)
+		}
+	}
+	for _, s := range []string{"cloudtrail.amazonaws.com", "redshift.amazonaws.com", "quicksight.amazonaws.com"} {
+		if _, ok := HeldWorkloadOf(s); ok {
+			t.Errorf("%s is a held workload row, and no sentence of its own page read tells its trust to name the account", s)
+		}
+	}
+}
+
+// TestTheHeldWorkloadsAreData: HeldWorkloads gives the held table whole,
+// in its order, as a copy a caller may change without changing the table;
+// each row names one service in lower case, once, in neither the workload
+// table nor the intermediaries, and is the row HeldWorkloadOf finds for it.
+func TestTheHeldWorkloadsAreData(t *testing.T) {
+	table := HeldWorkloads()
+	if !slices.EqualFunc(table, heldWorkloads, func(a, b Workload) bool { return a.Service == b.Service }) {
+		t.Fatalf("HeldWorkloads gives %d rows, not the held table's %d in its order", len(table), len(heldWorkloads))
+	}
+	var services []string
+	for _, row := range table {
+		if row.Service == "" || row.Service != fold(row.Service) || !namesAHost(row.Service) {
+			t.Errorf("%q: a service principal is written in ASCII lower case, as its issuer is folded", row.Service)
+		}
+		if slices.Contains(services, row.Service) {
+			t.Errorf("%s: listed twice", row.Service)
+		}
+		services = append(services, row.Service)
+		if _, ok := WorkloadOf(row.Service); ok {
+			t.Errorf("%s: is both a workload and a held row", row.Service)
+		}
+		if _, ok := IntermediaryOf(row.Service); ok {
+			t.Errorf("%s: is both an intermediary and a held row", row.Service)
+		}
+		if found, ok := HeldWorkloadOf(row.Service); !ok || found.Service != row.Service || found.ActsFor != row.ActsFor {
+			t.Errorf("%s: HeldWorkloadOf finds %+v, %v", row.Service, found, ok)
+		}
+	}
+	table[0].Service = "changed.amazonaws.com"
+	if HeldWorkloads()[0].Service == table[0].Service || heldWorkloads[0].Service == table[0].Service {
+		t.Error("changing the rows HeldWorkloads gave changed the held table")
+	}
+}
+
+// TestAWorkloadNoteSaysItsOtherUses: the note on a workload service names
+// its other uses where its row records any, and says which resources it
+// acts for alone where it records none.
+func TestAWorkloadNoteSaysItsOtherUses(t *testing.T) {
+	if got, want := serviceNote("lambda.amazonaws.com"), "lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read"; got != want {
+		t.Errorf("note %q, want %q", got, want)
+	}
+	saved := workloads
+	t.Cleanup(func() { workloads = saved })
+	workloads = []Workload{{Service: "only.amazonaws.com", ActsFor: "things in this account", Sentences: []Citation{passRole}}}
+	if got, want := serviceNote("only.amazonaws.com"), "only.amazonaws.com can assume a role for things in this account; which ones, and who can make them act, is not read"; got != want {
+		t.Errorf("note %q, want %q", got, want)
+	}
+}
+
+// TestTheLinkedWorkloadsAreData: a linked workload row is a service AWS
+// makes a service-linked role for, which its own pages say it uses for a
+// resource of the account, or the account itself, and which AWS
+// Organizations' table of the services that work with it has no row for.
+// Each row rests on its service's own sentences, then IAM's two on
+// service-linked roles, then Organizations' sentence on trusted access,
+// each quoted with its page and the day it was read; no service is in two
+// tables; and none of its rows is AWS Organizations itself or a service
+// that table lists, read on 2026-12-19, with trusted access or without.
+func TestTheLinkedWorkloadsAreData(t *testing.T) {
+	table := LinkedWorkloads()
+	if !slices.EqualFunc(table, linkedWorkloads, func(a, b Workload) bool { return a.Service == b.Service }) || len(table) == 0 {
+		t.Fatalf("LinkedWorkloads gives %d rows, not the linked table's %d in its order", len(table), len(linkedWorkloads))
+	}
+	shared := append(slices.Clone(serviceLinkedIAM), trustedAccess)
+	var services []string
+	for _, row := range table {
+		if row.Service == "" || row.Service != fold(row.Service) || !namesAHost(row.Service) {
+			t.Errorf("%q: a service principal is written in ASCII lower case, as its issuer is folded", row.Service)
+		}
+		if slices.Contains(services, row.Service) {
+			t.Errorf("%s: listed twice", row.Service)
+		}
+		services = append(services, row.Service)
+		if _, ok := WorkloadOf(row.Service); ok {
+			t.Errorf("%s: is both a workload and a linked row", row.Service)
+		}
+		if _, ok := HeldWorkloadOf(row.Service); ok {
+			t.Errorf("%s: is both a held and a linked row", row.Service)
+		}
+		if _, ok := IntermediaryOf(row.Service); ok {
+			t.Errorf("%s: is both an intermediary and a linked row", row.Service)
+		}
+		if found, ok := LinkedWorkloadOf(row.Service); !ok || found.Service != row.Service || found.ActsFor != row.ActsFor {
+			t.Errorf("%s: LinkedWorkloadOf finds %+v, %v", row.Service, found, ok)
+		}
+		if !strings.HasSuffix(row.ActsFor, " in this account") && !strings.HasSuffix(row.ActsFor, " of this account") {
+			t.Errorf("%s: acts for %q; a linked row names the account's own resources, or the account", row.Service, row.ActsFor)
+		}
+		if row.HasOtherUses() || row.Passing != nil || row.AWSMadeAmongOtherUses {
+			t.Errorf("%s: a linked row records one use, its service-linked role, and no passing", row.Service)
+		}
+		own := len(row.Sentences) - len(shared)
+		if own < 1 || !slices.Equal(row.Sentences[own:], shared) {
+			t.Errorf("%s: rests on %d sentences, and needs its service's own, then IAM's on service-linked roles and Organizations' on trusted access last", row.Service, len(row.Sentences))
+			continue
+		}
+		for _, c := range row.Sentences {
+			if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || !readOn.MatchString(c.Read) {
+				t.Errorf("%s: the sentence %q on %q, read %q, is not a quote from AWS's documentation with the date it was read", row.Service, c.Quote, c.Source, c.Read)
+			}
+			if strings.ContainsFunc(c.Quote+c.Source, func(r rune) bool { return r < 0x20 || r >= 0x7f && r <= 0x9f }) {
+				t.Errorf("%s: the sentence %q holds a control character", row.Service, c.Quote)
+			}
+		}
+		for _, c := range row.Sentences[:own] {
+			if strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/IAM/") || strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/organizations/") {
+				t.Errorf("%s: %q is not on the service's own pages", row.Service, c.Source)
+			}
+		}
+	}
+	// AWS Organizations itself, whose own role every member account holds
+	// for its organization; and services Organizations' table lists, as
+	// read on 2026-12-19: EventBridge without trusted access, the others
+	// with it
+	for _, s := range []string{"organizations.amazonaws.com", "trustedadvisor.amazonaws.com", "config.amazonaws.com", "guardduty.amazonaws.com", "sso.amazonaws.com", "eks.amazonaws.com", "events.amazonaws.com", "cloudtrail.amazonaws.com", "member.org.stacksets.cloudformation.amazonaws.com"} {
+		if slices.Contains(services, s) {
+			t.Errorf("%s is a linked row, and it is AWS Organizations or a service its table lists", s)
+		}
+	}
+	table[0].Service = "changed.amazonaws.com"
+	if LinkedWorkloads()[0].Service == table[0].Service || linkedWorkloads[0].Service == table[0].Service {
+		t.Error("changing the rows LinkedWorkloads gave changed the linked table")
+	}
+}
+
+// TestALinkedWorkloadIsFoundInAnyCase: the linked table is read under the
+// same folding as the others; another partition's suffix, and a service
+// whose task or Lambda role is a row of another table, find none.
+func TestALinkedWorkloadIsFoundInAnyCase(t *testing.T) {
+	for _, c := range []struct {
+		service string
+		found   bool
+	}{
+		{"ecs.amazonaws.com", true},
+		{"ECS.amazonaws.com", true},
+		{"ecs.amazonaws.com.cn", false},
+		{"ecs-tasks.amazonaws.com", false},
+		{"support.amazonaws.com", true},
+		{"Ops.ApiGateway.amazonaws.com", true},
+		{"apigateway.amazonaws.com", false},
+		{"lambda.amazonaws.com", false},
+		{"organizations.amazonaws.com", false},
+		{"", false},
+	} {
+		row, ok := LinkedWorkloadOf(c.service)
+		if ok != c.found || ok && row.Service != fold(c.service) {
+			t.Errorf("%q: found %q, %v; want %v", c.service, row.Service, ok, c.found)
+		}
+	}
+}
+
+// TestTheOrganisationWorkloadsAreData: the table of services acting for
+// the Organization is data, found under the same folding as the others,
+// each service in no other table, and each row resting on its service's
+// own sentences, then IAM's on service-linked roles, then Organizations'
+// on trusted access and on delegated administrators. GuardDuty and Config,
+// which act for accounts outside the Organization too, and EKS, whose own
+// role manages the account's clusters while its Dashboard acts for the
+// Organization through a role of its own, are no row of it.
+func TestTheOrganisationWorkloadsAreData(t *testing.T) {
+	table := OrganisationWorkloads()
+	if !slices.EqualFunc(table, organisationWorkloads, func(a, b Workload) bool { return a.Service == b.Service }) || len(table) == 0 {
+		t.Fatalf("OrganisationWorkloads gives %d rows, not the organisation table's %d in its order", len(table), len(organisationWorkloads))
+	}
+	shared := slices.Concat(serviceLinkedIAM, []Citation{trustedAccess, delegatedAdministrator})
+	var services []string
+	for _, row := range table {
+		if row.Service == "" || row.Service != fold(row.Service) || !namesAHost(row.Service) {
+			t.Errorf("%q: a service principal is written in ASCII lower case, as its issuer is folded", row.Service)
+		}
+		if slices.Contains(services, row.Service) {
+			t.Errorf("%s: listed twice", row.Service)
+		}
+		services = append(services, row.Service)
+		for table, of := range map[string]func(string) (Workload, bool){"workload": WorkloadOf, "held": HeldWorkloadOf, "linked": LinkedWorkloadOf} {
+			if _, ok := of(row.Service); ok {
+				t.Errorf("%s: is both a %s row and an organisation row", row.Service, table)
+			}
+		}
+		if _, ok := IntermediaryOf(row.Service); ok {
+			t.Errorf("%s: is both an intermediary and an organisation row", row.Service)
+		}
+		for _, spelt := range []string{row.Service, strings.ToUpper(row.Service)} {
+			if found, ok := OrganisationWorkloadOf(spelt); !ok || found.Service != row.Service {
+				t.Errorf("%q: OrganisationWorkloadOf finds %+v, %v", spelt, found, ok)
+			}
+		}
+		if _, ok := OrganisationWorkloadOf(row.Service + ".cn"); ok {
+			t.Errorf("%s: found under another partition's suffix", row.Service)
+		}
+		if row.ActsFor != "" || row.HasOtherUses() || row.Passing != nil || row.AWSMadeAmongOtherUses {
+			t.Errorf("%s: an organisation row records one use, its service-linked role, for the Organization, and no passing", row.Service)
+		}
+		own := len(row.Sentences) - len(shared)
+		if own < 1 || !slices.Equal(row.Sentences[own:], shared) {
+			t.Errorf("%s: rests on %d sentences, and needs its service's own, then IAM's on service-linked roles and Organizations' on trusted access and delegated administrators last", row.Service, len(row.Sentences))
+			continue
+		}
+		for _, c := range row.Sentences {
+			if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || !readOn.MatchString(c.Read) {
+				t.Errorf("%s: the sentence %q on %q, read %q, is not a quote from AWS's documentation with the date it was read", row.Service, c.Quote, c.Source, c.Read)
+			}
+			if strings.ContainsFunc(c.Quote+c.Source, func(r rune) bool { return r < 0x20 || r >= 0x7f && r <= 0x9f }) {
+				t.Errorf("%s: the sentence %q holds a control character", row.Service, c.Quote)
+			}
+		}
+		if strings.HasPrefix(row.Sentences[0].Source, "https://docs.aws.amazon.com/IAM/") {
+			t.Errorf("%s: %q is not on the service's own pages", row.Service, row.Sentences[0].Source)
+		}
+	}
+	for _, s := range []string{"guardduty.amazonaws.com", "config.amazonaws.com", "eks.amazonaws.com", "events.amazonaws.com", "access-analyzer.amazonaws.com", "ecs.amazonaws.com", ""} {
+		if _, ok := OrganisationWorkloadOf(s); ok || slices.Contains(services, s) {
+			t.Errorf("%q is an organisation row", s)
+		}
+	}
+	table[0].Service = "changed.amazonaws.com"
+	if OrganisationWorkloads()[0].Service == table[0].Service || organisationWorkloads[0].Service == table[0].Service {
+		t.Error("changing the rows OrganisationWorkloads gave changed the organisation table")
+	}
+}
+
+// TestTheStandaloneWorkloadsAreData: the table of services acting for the
+// account alone where AWS answered it is in no Organization lists only
+// services the table of organisation workloads lists, under the rules every
+// table keeps: one row a service, in ASCII lower case, found in any case
+// and under no other partition's suffix; a few words of whom it acts for;
+// and its own sentences, among them AWS's answer that the account is in
+// none, before IAM's two on service-linked roles and Organizations' on
+// trusted access, each a quote from AWS's documentation with the date it
+// was read. ServiceLinkedWorkloadOf finds a linked row first, then a
+// standalone one, the two sharing no service.
+func TestTheStandaloneWorkloadsAreData(t *testing.T) {
+	table := StandaloneWorkloads()
+	if !slices.EqualFunc(table, standaloneWorkloads, func(a, b Workload) bool { return a.Service == b.Service }) || len(table) == 0 {
+		t.Fatalf("StandaloneWorkloads gives %d rows, not the standalone table's %d in its order", len(table), len(standaloneWorkloads))
+	}
+	shared := slices.Concat(serviceLinkedIAM, []Citation{trustedAccess})
+	var services []string
+	for _, row := range table {
+		if row.Service == "" || row.Service != fold(row.Service) || !namesAHost(row.Service) {
+			t.Errorf("%q: a service principal is written in ASCII lower case, as its issuer is folded", row.Service)
+		}
+		if slices.Contains(services, row.Service) {
+			t.Errorf("%s: listed twice", row.Service)
+		}
+		services = append(services, row.Service)
+		if _, ok := OrganisationWorkloadOf(row.Service); !ok {
+			t.Errorf("%s: a standalone row is a service that acts for the Organization the account is in", row.Service)
+		}
+		for table, of := range map[string]func(string) (Workload, bool){"workload": WorkloadOf, "held": HeldWorkloadOf, "linked": LinkedWorkloadOf} {
+			if _, ok := of(row.Service); ok {
+				t.Errorf("%s: is both a %s row and a standalone row", row.Service, table)
+			}
+		}
+		for _, spelt := range []string{row.Service, strings.ToUpper(row.Service)} {
+			if found, ok := StandaloneWorkloadOf(spelt); !ok || found.Service != row.Service || found.ActsFor != row.ActsFor {
+				t.Errorf("%q: StandaloneWorkloadOf finds %+v, %v", spelt, found, ok)
+			}
+			if found, ok := ServiceLinkedWorkloadOf(spelt); !ok || found.Service != row.Service || found.ActsFor != row.ActsFor {
+				t.Errorf("%q: ServiceLinkedWorkloadOf finds %+v, %v", spelt, found, ok)
+			}
+		}
+		if _, ok := StandaloneWorkloadOf(row.Service + ".cn"); ok {
+			t.Errorf("%s: found under another partition's suffix", row.Service)
+		}
+		if row.ActsFor == "" || row.HasOtherUses() || row.Passing != nil || row.AWSMadeAmongOtherUses {
+			t.Errorf("%s: a standalone row records whom its service acts for and one use, its service-linked role, and no passing", row.Service)
+		}
+		own := len(row.Sentences) - len(shared)
+		if own < 2 || !slices.Equal(row.Sentences[own:], shared) || !slices.Contains(row.Sentences[:own], notInAnOrganization) {
+			t.Errorf("%s: rests on %d sentences, and needs its service's own and AWS's answer that the account is in no Organization, then IAM's on service-linked roles and Organizations' on trusted access last", row.Service, len(row.Sentences))
+			continue
+		}
+		for _, c := range row.Sentences {
+			if c.Quote == "" || !strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/") || !readOn.MatchString(c.Read) {
+				t.Errorf("%s: the sentence %q on %q, read %q, is not a quote from AWS's documentation with the date it was read", row.Service, c.Quote, c.Source, c.Read)
+			}
+			if strings.ContainsFunc(c.Quote+c.Source, func(r rune) bool { return r < 0x20 || r >= 0x7f && r <= 0x9f }) {
+				t.Errorf("%s: the sentence %q holds a control character", row.Service, c.Quote)
+			}
+		}
+		if strings.HasPrefix(row.Sentences[0].Source, "https://docs.aws.amazon.com/IAM/") {
+			t.Errorf("%s: %q is not on the service's own pages", row.Service, row.Sentences[0].Source)
+		}
+	}
+	for _, row := range LinkedWorkloads() {
+		if found, ok := ServiceLinkedWorkloadOf(row.Service); !ok || found.Service != row.Service || found.ActsFor != row.ActsFor {
+			t.Errorf("%s: ServiceLinkedWorkloadOf finds %+v, %v, not its linked row", row.Service, found, ok)
+		}
+	}
+	if _, ok := ServiceLinkedWorkloadOf("sso.amazonaws.com"); ok {
+		t.Error("IAM Identity Center has a row whose words a service acting for the account alone is said in")
+	}
+	table[0].Service = "changed.amazonaws.com"
+	if StandaloneWorkloads()[0].Service == table[0].Service || standaloneWorkloads[0].Service == table[0].Service {
+		t.Error("changing the rows StandaloneWorkloads gave changed the standalone table")
+	}
+}

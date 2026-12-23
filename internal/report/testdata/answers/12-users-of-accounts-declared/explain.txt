@@ -1,0 +1,18 @@
+cloudarq admits, who and how:
+  grant 1
+    who  aws:111122223333, declared as yours, can assume this role.
+         written arn:aws:iam::111122223333:user/operator at line 9 Principal.AWS
+    how  Statement 1 ("Operators"), lines 4-15, names this principal, with no condition.
+  grant 2
+    who  aws:444455556666 can assume this role and is not declared as yours.
+         written arn:aws:iam::444455556666:user/operator at line 10 Principal.AWS
+    how  Statement 1 ("Operators"), lines 4-15, names this principal, with no condition.
+    ask  aws:444455556666 · Is aws:444455556666 yours?
+    fix  In statement 1 ("Operators"), lines 4-15, remove "arn:aws:iam::444455556666:user/operator" from Principal.AWS.
+         Grant 2 is taken out, and no grant left lets aws:444455556666 in by name.
+         after it: Nothing outside your company can assume this role.
+         sha256 of the policy after it: bab71ddeca68bdf6095fe1e5f30fe3900b797cc7dd7ce2f4bda826839a53226f
+  grant 3
+    who  aws:999988887777, declared as yours, can assume this role.
+         written arn:aws:iam::999988887777:user/operator at line 11 Principal.AWS
+    how  Statement 1 ("Operators"), lines 4-15, names this principal, with no condition.

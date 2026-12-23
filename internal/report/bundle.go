@@ -2,7 +2,6 @@ package report
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"math/bits"
 	"reflect"
@@ -12,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 )
 
@@ -279,7 +279,7 @@ func readAsWritten(written []byte) bool {
 // quotes, to.
 func decode(written []byte) (string, error) {
 	var name string
-	if err := json.Unmarshal(written, &name); err != nil {
+	if err := jsonread.Unmarshal(written, &name); err != nil {
 		return "", errors.New("the bundle names a member " + strconv.QuoteToASCII(string(written)) + ", whose escape JSON does not have" + ", so this bundle is not as cloudarq-collect wrote it")
 	}
 	return name, nil

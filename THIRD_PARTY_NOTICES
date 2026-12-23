@@ -47,8 +47,10 @@ of the licences that require it follow the list.
 
    github.com/CloudArq-net/issuers, the issuer census: Apache License 2.0,
    Copyright 2026 Abdallah Khaldi. Its tenancy data, tenancy/tenancy.json,
-   is compiled into the engine; the census whole, issuers.json with the
-   vendor sentences it quotes, is not.
+   is compiled into the engine, from a copy at internal/registry/tenancy.json
+   matched by internal/registry/tenancy.go, which writes the tenancy
+   package's matching again; the census whole, issuers.json with the vendor
+   sentences it quotes, is not.
 
    pgregory.net/rapid v1.3.0: Mozilla Public License 2.0. It is used by
    tests only and is in no binary.

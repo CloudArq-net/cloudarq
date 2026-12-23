@@ -1,19 +1,23 @@
 # The files of a release, built and attested by GitHub: the collector and
-# the command line for macOS and Linux on Intel and ARM, and SHA256SUMS over
-# the eight. A push of a v tag starts it. So can a run started by hand, whose
+# the command line for macOS, Linux and Windows on Intel and ARM, the two
+# install scripts, and SHA256SUMS over the fourteen. A push of a v tag starts it. So can a run started by hand, whose
 # files are a rehearsal and are never a release's.
 #
 # It makes no release, and no job here may write the repository: a person
 # makes the release and uploads these files to it. The files are built
 # twice, from two checkouts with caches of their own, and must agree byte
-# for byte; then GitHub attests all nine, so that
+# for byte; then GitHub attests all fifteen, so that
 #
 #   gh attestation verify <file> -R CloudArq-net/cloudarq \
-#     --signer-workflow CloudArq-net/cloudarq/.github/workflows/release.yml
+#     --cert-identity-regex '^https://github\.com/CloudArq-net/cloudarq/\.github/workflows/release\.yml@refs/tags/v'
 #
-# confirms that this workflow built that exact file from the tagged commit.
+# confirms that this workflow built that exact file from a v tag's commit. A
+# file of a rehearsal started by hand from a branch is refused by that line,
+# since its certificate names the branch, not a tag.
 # Attestations need a public repository, so a private copy of this
-# repository builds and compares the files and skips that step.
+# repository builds and compares the files and skips that step. Last, the
+# install scripts install the run's own files on Linux and on Windows, and
+# refuse a binary whose SHA-256 is not the one SHA256SUMS names.
 name: release
 on:
   push:
@@ -47,8 +51,8 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: false
-      - name: every check, the collector's module included
-        run: make check
+      - name: every check that needs Go alone, the collector's module included
+        run: make check-go
 
   build:
     needs: check
@@ -96,7 +100,7 @@ jobs:
               make -C "$side" release VERSION="$VERSION"
           done
 
-      - name: the two builds wrote the same nine files, byte for byte
+      - name: the two builds wrote the same fifteen files, byte for byte
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -112,14 +116,14 @@ jobs:
             cmp "$first/$name" "$second/$name"
             compared=$((compared + 1))
           done
-          if [ "$compared" -ne 9 ]; then
-            echo "::error::compared $compared files, not 9"
+          if [ "$compared" -ne 15 ]; then
+            echo "::error::compared $compared files, not 15"
             exit 1
           fi
           echo "the two builds wrote the same $compared files:"
           cat "$first/SHA256SUMS"
 
-      - name: attest the nine files
+      - name: attest the fifteen files
         if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -128,9 +132,60 @@ jobs:
         if: ${{ github.event.repository.private }}
         run: echo "::warning::this repository is private, where GitHub makes no attestation; these files are not attested"
 
-      - name: keep the nine files with the run
+      - name: keep the fifteen files with the run
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-files
           path: first/dist/release/${{ steps.version.outputs.version }}/
           if-no-files-found: error
+
+  # The run's own files, installed by the run's own install scripts, as a
+  # person on Linux and on Windows would install them; and the same files
+  # with SHA256SUMS naming another sum for the binary, which each script
+  # must refuse, installing nothing. It needs no checkout and no grant.
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: install.sh installs the run's binary, and refuses a wrong sum
+        if: runner.os == 'Linux'
+        run: |
+          set -u
+          file=cloudarq_linux_amd64
+          CLOUDARQ_DOWNLOAD_BASE=$PWD/release CLOUDARQ_INSTALL_DIR=$RUNNER_TEMP/bin sh < release/install.sh
+          cmp release/$file "$RUNNER_TEMP/bin/cloudarq"
+          mkdir wrong && cp release/$file wrong/ && printf '%064d  %s\n' 0 $file > wrong/SHA256SUMS
+          if CLOUDARQ_DOWNLOAD_BASE=$PWD/wrong CLOUDARQ_INSTALL_DIR=$RUNNER_TEMP/refused sh < release/install.sh; then
+            echo "::error::install.sh installed a binary SHA256SUMS does not confirm"; exit 1
+          fi
+          [ ! -e "$RUNNER_TEMP/refused" ] || { echo "::error::install.sh made $RUNNER_TEMP/refused"; exit 1; }
+      - name: install.ps1 installs the run's binary, and refuses a wrong sum
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = 'cloudarq_windows_amd64.exe'
+          $env:CLOUDARQ_DOWNLOAD_BASE = Join-Path $PWD 'release'
+          $env:CLOUDARQ_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw release/install.ps1 | Invoke-Expression"
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed (exit $LASTEXITCODE)" }
+          $want = (Get-FileHash -Algorithm SHA256 -LiteralPath "release/$file").Hash
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $env:CLOUDARQ_INSTALL_DIR 'cloudarq.exe')).Hash
+          if ($got -ne $want) { throw "cloudarq.exe is not the run's $file" }
+          New-Item -ItemType Directory wrong | Out-Null
+          Copy-Item "release/$file" wrong/
+          [System.IO.File]::WriteAllText((Join-Path $PWD "wrong/SHA256SUMS"), ('0' * 64) + "  $file`n")
+          $env:CLOUDARQ_DOWNLOAD_BASE = Join-Path $PWD 'wrong'
+          $env:CLOUDARQ_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'refused'
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw release/install.ps1 | Invoke-Expression"
+          if ($LASTEXITCODE -eq 0) { throw 'install.ps1 installed a binary SHA256SUMS does not confirm' }
+          if (Test-Path $env:CLOUDARQ_INSTALL_DIR) { throw "install.ps1 made $env:CLOUDARQ_INSTALL_DIR" }
+          $global:LASTEXITCODE = 0

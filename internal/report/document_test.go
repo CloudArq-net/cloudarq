@@ -21,7 +21,7 @@ func TestEveryStatementTheParserReadsIsLocated(t *testing.T) {
 		"unknown members either side":  `{"Statment": {"a": 1}, "Statement": [{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRoleWithWebIdentity"}], "Statment": [1, 2], "Other": null}`,
 		"member spelt beyond ascii":    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"sts:AssumeRoleWithWebIdentity\"}],\"\\u00dcnknown\\ud83d\\ude00\": { \"x\": \"y\" }}",
 		"Statement written twice":      `{"Statement": {"Effect":"Allow","Principal":"*","Action":"sts:AssumeRoleWithWebIdentity"}, "Version": "2012-10-17", "Statement": [{"Effect":"Deny","Principal":"*","Action":"sts:AssumeRoleWithWebIdentity"}]}`,
-		"nothing but unknown members":  `{"a": 1, "b": [true], "a": "again"}`,
+		"unknown members, one twice":   `{"a": 1, "b": [true], "Statement": [], "a": "again"}`,
 		"a Statement value of nothing": `{"Statement": null}`,
 	}
 	for name, doc := range cases {

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 )
 
@@ -228,12 +229,12 @@ func (n *node) strings() []*node {
 // and the first byte after the previous token that is not whitespace, ':'
 // or ',' is where the next one begins.
 type reader struct {
-	dec *json.Decoder
+	dec *jsonread.Decoder
 	raw []byte
 }
 
 func read(raw []byte) (*node, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := jsonread.NewDecoder(raw)
 	dec.UseNumber()
 	return (&reader{dec, raw}).value()
 }

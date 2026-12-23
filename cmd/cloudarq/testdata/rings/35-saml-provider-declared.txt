@@ -3,7 +3,7 @@ sha256 ba9c8354c44e6e4d058662d3fe5951ba8c8a8b9b5e1650e6f51f5b7f582320bf
 
 Your people can assume this role; who they are is set in VendorSSO.
 
-  Anyone                unknown           No grant is placed with people who have no account anywhere.
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on a platform  exact             No grant is placed at a whole platform.
   A named outsider      exact             No grant is placed with a named outsider.
   Your pipelines        exact             No grant is confined to owners declared as yours.

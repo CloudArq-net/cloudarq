@@ -26,7 +26,7 @@ import (
 // part that admits AWS principals, as a Google Cloud provider of AWS does,
 // says so in the words sentenceOf says them in, since such a credential is
 // no token from an issuer.
-func doorSentence(g trust.Grant, out Grant, d door) []Span {
+func doorSentence(g trust.Grant, out *Grant, d door) []Span {
 	w := d.words()
 	admits := w.admitter + " admits "
 	switch {
@@ -95,7 +95,7 @@ func doorEveryone(issuer trust.IssuerRef) string {
 // exclude, where captionOf says AWS; every other caption is captionOf's,
 // whose other dialect's branches a part's Allow, from an https issuer or
 // none, never reaches.
-func doorCaption(g trust.Grant, out Grant, d door) string {
+func doorCaption(g trust.Grant, out *Grant, d door) string {
 	if !out.Empty && !out.Exact {
 		return d.words().upperBound
 	}
@@ -107,7 +107,7 @@ func doorCaption(g trust.Grant, out Grant, d door) string {
 // vendor reads each claim by its own name, and the set that is an upper
 // bound is the part's, not a policy's; every other caption is
 // witnessCaption's.
-func doorWitnessCaption(g trust.Grant, out Grant, d door) string {
+func doorWitnessCaption(g trust.Grant, out *Grant, d door) string {
 	unevaluated := slices.ContainsFunc(out.Terms, func(term []Claim) bool {
 		return slices.ContainsFunc(term, func(c Claim) bool { return c.Constraint.Kind == kindUnknown })
 	})
@@ -139,7 +139,7 @@ func unconstrainedSubjectOf(d door) Claim {
 // writes no constraint the term holds says that none it writes is read as
 // narrowing it, and one that writes none says so; a set that is an upper
 // bound says that too.
-func doorHowWords(g Grant, st Statement, term []Claim, writesAConstraint bool, d door) []Span {
+func doorHowWords(g *Grant, st Statement, term []Claim, writesAConstraint bool, d door) []Span {
 	s := partRef(d, g.Statement, st, true)
 	switch trust.IssuerRef(g.Issuer) {
 	case "":
@@ -278,8 +278,8 @@ func doorPlatformWords(r row, d door) []Span {
 	}
 	s := spans(who, Span{Text: " " + verb + " " + d.enter()})
 	pops := r.populations()
-	if basis, first, shared, _ := reason(pops); shared && len(lead) == 1 {
-		if why := unconfined(basis, pops[0].Bounded, first.issuer); why != "" {
+	if _, first, shared, _ := reason(pops); shared && len(lead) == 1 {
+		if why := unconfinedOf(pops[0].Population, first.issuer); why != "" {
 			s = append(s, Span{Text: "; " + why})
 		}
 	}

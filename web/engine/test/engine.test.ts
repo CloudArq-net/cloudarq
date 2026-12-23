@@ -57,7 +57,7 @@ test("the engine answers, and the answer is version 1 of the schema", async () =
 	strictEqual(explained.grants.length, 1);
 });
 
-test("remark re-marks a role the findings kept as the findings answer it with the owners declared now", async () => {
+test("remark re-marks a role the findings kept as the findings answer it with the owners declared now, placed again", async () => {
 	const engine = await loadEngine(module);
 	const bundle = new TextEncoder().encode(JSON.stringify({
 		format: "cloudarq.collect/v1", provider: "aws", account: "123456789012", partition: "aws",
@@ -69,7 +69,9 @@ test("remark re-marks a role the findings kept as the findings answer it with th
 	// the owner moves the role, or re-marking it would prove nothing
 	notDeepStrictEqual(now.roles[0].answer, kept.roles[0].answer);
 	const remarked = engine.remark(JSON.stringify(kept.roles[0].answer), "github:acme", kept.engine);
-	deepStrictEqual(JSON.parse(remarked), now.roles[0].answer);
+	// a read never says it is placed again, and a re-mark always does
+	strictEqual(now.roles[0].answer.placedAgain, undefined);
+	deepStrictEqual(JSON.parse(remarked), { ...now.roles[0].answer, placedAgain: true });
 	const declined = JSON.parse(engine.remark(JSON.stringify(kept.roles[0].answer), "github:acme", `${kept.engine}-another-build`));
 	strictEqual(declined.v, 1);
 	strictEqual(declined.declined, "engine");

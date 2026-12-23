@@ -77,11 +77,18 @@ const (
 // one space: the future licence FSL-1.1-ALv2 grants, the licence the
 // releases before v0.4.0 shipped under, the licence contributions are
 // accepted under, which is not the engine's, the licence of the list the
-// vendors' accounts were first gathered from as candidates, and what this
-// check holds.
+// vendors' accounts were first gathered from as candidates, what this
+// check holds, and the one sentence of AWS's MSK documentation, quoted as
+// evidence, that names the Apache Kafka project and not the licence.
 // This file, which states the rules and their fixtures, is the one file
 // of the engine's own the check does not read (licenceRules).
 var reviewed = map[string][]string{
+	"cmd/cloudarq/testdata/bundles/12-aws-service-linked-roles-acting-for-the-account.json": {
+		"Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.",
+	},
+	"internal/parse/aws/intermediary.go": {
+		"Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.",
+	},
 	"README.md": {
 		"From v0.4.0, CloudArq is source available under the Functional Source License, Version 1.1, with the Apache License 2.0 as its future licence (FSL-1.1-ALv2); see [LICENSE](LICENSE).",
 		"each version becomes available under the Apache License 2.0 on the second anniversary of the day it was made available.",

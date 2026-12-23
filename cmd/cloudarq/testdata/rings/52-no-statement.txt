@@ -1,8 +1,8 @@
-read as an aws trust policy · version 2012-10-17 · 56 bytes · 4 lines · 0 statements
-sha256 f333793627fcd2f5523c3eb5b025f99fa0cbd8a4538ac2ef0c780156aca39187
+read as an aws trust policy · version 2012-10-17 · 49 bytes · 4 lines · 0 statements
+sha256 e5ff0e2b2800ac8616d8468658f27ae87093eb18536c9d869a3b541529a3a85d
 
 document notes
-  1  the document has no Statement member; the IAM grammar requires one
+  1  Statement is an empty list, so the document grants nothing
      anomaly · malformed · Statement · document
 
 The document holds no statement, so who can assume this role is not known.

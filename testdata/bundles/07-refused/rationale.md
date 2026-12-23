@@ -5,8 +5,9 @@ A bundle `cloudarq-collect` writes when AWS refuses `organizations:DescribeOrgan
 The same two roles as case 06.
 
 **Expected.** The findings write `"organization": {"status": "refused"}` and ask nothing, since no
-Organization was read to ask about. `break-glass` is recognised as yours all the same: the account
-read is yours whatever Organizations answers. `OrganizationAccountAccessRole` reads *"A named
+Organization was read to ask about. `break-glass`'s owner is recognised as yours all the same: the
+account read is yours whatever Organizations answers; the role reads *"Not ruled out: anyone,
+through aws:123456789012."*, as in case 04. `OrganizationAccountAccessRole` reads *"A named
 outsider can assume this role."* The command exits 0 and says on standard error what the collector
 was refused, in AWS's words, as it says of any refusal.
 

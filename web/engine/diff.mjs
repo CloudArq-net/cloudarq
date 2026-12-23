@@ -57,6 +57,11 @@ const corpus = [
   ...readdirSync("testdata/policies").filter(f => f.endsWith(".json")).sort().map(f => join("testdata/policies", f)),
   ...readdirSync("testdata/grants").sort().map(d => join("testdata/grants", d, "aws.json")),
 ];
+// What a person pastes that is not a bare trust policy: the output of the
+// AWS CLI around one, a policy URL-encoded, and documents that are no trust
+// policy at all, each of which the engine unwraps or names before any
+// policy is read, in every format the directory holds.
+const given = readdirSync("testdata/given").sort().map(f => join("testdata/given", f));
 
 // policyOf is a policy of n statements, each its own repository, so the
 // answer has n grants
@@ -81,12 +86,15 @@ function policyOf(n) {
 }
 
 // The engine's bounds, as the report package states them; the shapes below
-// sit on either side of each. deepObjects(n) nests n + 1 objects.
+// sit on either side of each. deepObjects(n) nests n + 1 objects, and so
+// does deepPolicy(n), beside the Statement member a document writes to be
+// read as a policy rather than named as no policy at all.
 const maxDocumentBytes = 256 << 10;
 const maxTokenBytes = 16 << 10;
 const maxDocumentNesting = 1000;
 const maxTokenNesting = 500;
 const deepObjects = n => "{" + '"a":{'.repeat(n) + "}".repeat(n + 1);
+const deepPolicy = n => '{"Statement":[],"a":' + deepObjects(n - 1) + "}";
 const padded = (n, head, tail) => head + "a".repeat(n - head.length - tail.length) + tail;
 const shapes = {
   "objects-125-deep.json": deepObjects(125),
@@ -94,6 +102,8 @@ const shapes = {
   "objects-999-deep.json": deepObjects(maxDocumentNesting - 1),
   "objects-1000-deep.json": deepObjects(maxDocumentNesting),
   "objects-1001-deep.json": deepObjects(maxDocumentNesting + 1),
+  "policy-200-deep.json": deepPolicy(200),
+  "policy-999-deep.json": deepPolicy(maxDocumentNesting - 1),
   "arrays-3000-deep.json": '{"Statement":' + "[".repeat(3000) + "]".repeat(3000) + "}",
   "condition-value-900-deep.json": '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":' + "[".repeat(900) + "]".repeat(900) + "}}}]}",
   "misspelt-member.json": '{"Version":"2012-10-17","Statement":[],"Statment":{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRole"}}',
@@ -106,7 +116,7 @@ const shapes = {
 };
 for (const [name, text] of Object.entries(shapes)) writeFileSync(join(work, name), text);
 const fifty = shapes["fifty-statements.json"];
-const documents = [...corpus, ...Object.keys(shapes).map(name => join(work, name))];
+const documents = [...corpus, ...given, ...Object.keys(shapes).map(name => join(work, name))];
 
 // Tokens every document is explained against: one no corpus grant admits on
 // every claim, so that explain's rejection paths are compared as well as its
@@ -180,6 +190,14 @@ const bundles = {
     Arn: role.Arn.replace(":role/", ":role/aws-service-role/organizations.amazonaws.com/"),
   })) })) })),
 };
+// Bundle depth: the corpus's first role with a member nesting arrays so
+// the whole bundle is n levels deep, at the bound and far past both it and
+// where the engine trapped before it (about 1,325 levels), so native and
+// the engine give the same refusal rather than a trap.
+const maxBundleNesting = 500;
+const deepBundle = n => '{"deep":' + "[".repeat(n - 1) + "]".repeat(n - 1) + "," + collected(corpus.slice(0, 1)).slice(1);
+bundles["bundle-500-deep.json"] = deepBundle(maxBundleNesting);
+bundles["bundle-2000-deep.json"] = deepBundle(2000);
 for (const name of readdirSync("testdata/bundles").sort()) {
   bundles[`corpus-${name}.json`] = readFileSync(join("testdata/bundles", name, "bundle.json"), "utf8");
 }
@@ -191,6 +209,19 @@ for (const bundle of Object.keys(bundles)) {
     findingsCalls++;
     const fromWasm = engine.findings(readFileSync(join(work, bundle)), ownerLists[owners]);
     compare(`findings ${bundle} with ${owners}`, fromWasm, native("findings", join(work, bundle), join(work, owners), engineName));
+  }
+}
+{
+  const deep = JSON.parse(engine.findings(readFileSync(join(work, "bundle-2000-deep.json")), ""));
+  const sentence = `the bundle is nested 2000 levels deep; the engine reads up to ${maxBundleNesting} levels, and level ${maxBundleNesting + 1} opens at byte ${8 + maxBundleNesting - 1}`;
+  if (deep.error !== sentence || deep.roles) {
+    console.error(`FAIL: the bundle nested 2000 deep was not refused as expected: ${JSON.stringify(deep).slice(0, 300)}`);
+    process.exit(1);
+  }
+  const atTheBound = JSON.parse(engine.findings(readFileSync(join(work, "bundle-500-deep.json")), ""));
+  if (atTheBound.error || atTheBound.roles?.length !== 1) {
+    console.error(`FAIL: the bundle nested ${maxBundleNesting} deep, the bound itself, was not read: ${JSON.stringify(atTheBound).slice(0, 300)}`);
+    process.exit(1);
   }
 }
 // A differential in which no role was said to be AWS's compared that
@@ -302,7 +333,7 @@ if (documents.length === 0 || differences > 0) process.exit(1);
 // refuses one past the bound in a sentence that names the depth and the
 // bound, and answers the document after either as it would have anyway.
 {
-  const answered = JSON.parse(admits(deepObjects(200)));
+  const answered = JSON.parse(admits(deepPolicy(200)));
   if (answered.error || answered.grants.length !== 1) {
     console.error(`FAIL: the document nested 201 deep was not answered: ${JSON.stringify(answered).slice(0, 200)}`);
     process.exit(1);

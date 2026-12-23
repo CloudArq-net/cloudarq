@@ -22,9 +22,10 @@ package vendors
 
 import (
 	_ "embed"
-	"encoding/json"
 	"slices"
 	"sync"
+
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 )
 
 //go:embed aws-accounts.json
@@ -79,7 +80,7 @@ func find(rows []Account, partition, account string) int {
 // that does not read names nobody rather than some of it.
 func parse(raw []byte) ([]Account, error) {
 	var out []Account
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := jsonread.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}
 	return out, nil

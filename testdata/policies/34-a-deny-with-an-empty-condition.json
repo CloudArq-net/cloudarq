@@ -1,0 +1,31 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TheVendorsAccount",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:root"
+      },
+      "Action": "sts:AssumeRole"
+    },
+    {
+      "Sid": "DenyUnderAnEmptyCondition",
+      "Effect": "Deny",
+      "Principal": {
+        "AWS": "arn:aws:iam::444455556666:root"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {}
+    },
+    {
+      "Sid": "AllowUnderAnEmptyCondition",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::111122223333:role/ci"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {}
+    }
+  ]
+}

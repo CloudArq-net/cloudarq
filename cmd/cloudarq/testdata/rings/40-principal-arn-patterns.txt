@@ -1,10 +1,10 @@
 read as an aws trust policy · version 2012-10-17 · 609 bytes · 31 lines · 2 statements
 sha256 940cc3d1552ea3c48e124c58290dbc5357789c64bec954fed4799c98b7740a42
 
-Anyone on AWS can assume this role; so can cloud services.
+A named outsider can assume this role; cloud services can; others could.
 
-  Anyone            unknown               No grant is placed with people who have no account anywhere.
-  Anyone on AWS     exact    grant 3      Anyone on AWS can assume this role; no condition confines callers to one account or organisation.
+  Anyone            unknown               No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on AWS     unknown  grant 3      Anyone on AWS could assume this role; one of its conditions was not read.
   A named outsider  exact    grant 4      aws:111122223333 can assume this role and is not declared as yours.
   Your pipelines    exact                 No grant is confined to owners declared as yours.
   Your people       exact                 No grant trusts a SAML provider declared as yours.
@@ -13,12 +13,11 @@ Anyone on AWS can assume this role; so can cloud services.
 
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 
-aws-account/any-account · Anyone on AWS can assume this role; no condition confines callers to one account or organisation.
 aws-account/no-external-id · aws:111122223333 can assume this role and is not declared as yours.
 
 grant 1 of 4 · statement[0] "RolesOfOneAccount" · Allow · service · unknown
 Who this statement admits is not known: the condition key "aws:PrincipalArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; the statement applies to every principal, and which AWS services it covers through sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -39,7 +38,7 @@ statement[0] "RolesOfOneAccount" · offset 50 · 277 bytes · lines 4-16 · issu
 
 grant 2 of 4 · statement[1] "AccountNotClosed" · Allow · service · unknown
 Who this statement admits is not known: the condition key "aws:PrincipalArn" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; the statement applies to every principal, and which AWS services it covers through sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -58,7 +57,7 @@ notes
 
 statement[1] "AccountNotClosed" · offset 333 · 269 bytes · lines 17-29 · issuer at line 20 Principal · sha256 f1491908f40ca53f6b29f5a5a6ecd6edeff2c5b768a86ad7635e62665b0aff52
 
-grant 3 of 4 · statement[1] "AccountNotClosed" · Allow · aws:sts · platform · exact
+grant 3 of 4 · statement[1] "AccountNotClosed" · Allow · aws:sts · platform · unknown
 This role admits any AWS principal whose aws:principalarn matches arn:aws:iam::11112222333*.
 Who holds those identities now is not computed here: no network request is made.
 

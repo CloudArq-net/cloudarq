@@ -3,7 +3,7 @@ sha256 839bdd0d843f3e80a443352afe4b6186df5ef9c199b37b2c6985cc8fe1437e4f
 
 Anyone on AWS can assume this role; so can cloud services.
 
-  Anyone            unknown           No grant is placed with people who have no account anywhere.
+  Anyone            unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
   Anyone on AWS     exact    grant 2  Anyone on AWS can assume this role; no condition confines callers to one account or organisation.
   A named outsider  exact             No grant is placed with a named outsider.
   Your pipelines    exact             No grant is confined to owners declared as yours.
@@ -17,7 +17,7 @@ aws-account/any-account · Anyone on AWS can assume this role; no condition conf
 
 grant 1 of 2 · statement[0] "AnyAccountWithTheExternalID" · Allow · service · unknown
 Who this statement admits is not known: the condition key "sts:ExternalId" is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained; the statement applies to every principal, and which AWS services it covers through sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it

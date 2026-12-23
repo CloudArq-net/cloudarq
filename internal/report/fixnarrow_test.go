@@ -484,7 +484,7 @@ func TestANarrowingNeverWidens(t *testing.T) {
 	}
 	// lets reports whether the grants of a reading let tok in: an Allow
 	// may, and no exact Deny refuses it
-	lets := func(x reading, tok map[eval.ClaimKey]string) bool {
+	lets := func(x *reading, tok map[eval.ClaimKey]string) bool {
 		in := false
 		for _, gr := range x.grants {
 			switch {
@@ -1458,7 +1458,7 @@ func TestANarrowingProvenHoldsOfEveryRunGitHubWrites(t *testing.T) {
 // again from edited, is within a term of the grant as it was, as within
 // proves it, meeting each set with the old one and never reading a set
 // written alike as within itself.
-func withinAlone(t fatalT, original reading, g int, edited []byte) bool {
+func withinAlone(t fatalT, original *reading, g int, edited []byte) bool {
 	t.Helper()
 	again, err := readPolicy(edited)
 	if err != nil {
@@ -1932,14 +1932,13 @@ func denyOfProvider(principal string) string {
 		mayCover(`"Principal": {"Federated": "`+principal+`"}`, "Deny", `"StringEquals": {`+ghKey("environment")+`: "staging"}`))
 }
 
-// A Deny is credited with refusing a run only where its principal is the
-// provider the narrowed grant's names: written alike, or of the same
-// account and host. One of another account's provider, of any account's,
-// or of the bare host, each of which the parser reads as GitHub's issuer,
-// may never apply to a token that comes through this account's: a
-// narrowing that rests on it refusing the runs another grant lets in is
-// refused by grants, saying that it names a provider other than the
-// narrowed grant's; the same provider's is proven, shutting out staging.
+// A Deny is credited with refusing a run only where its principal is
+// written as the narrowed grant's: IAM compares a principal as written, so
+// a Deny of another account's provider, of any account's or of the bare
+// host, each of which the parser reads onto GitHub's issuer, is not
+// applied, and may refuse every run. A narrowing that would rest on it is
+// refused by grants, saying the Deny is not read whole; the same
+// provider's is proven, shutting out staging.
 func TestANarrowingCountsADenyOnlyOfTheSameProvider(t *testing.T) {
 	staging := ghToken("sub", "repo:acme/app:environment:staging", "environment", "staging", "ref", "refs/heads/main", "repository", "acme/app")
 	for _, c := range []struct {
@@ -1971,9 +1970,9 @@ func TestANarrowingCountsADenyOnlyOfTheSameProvider(t *testing.T) {
 				}
 				return
 			}
-			name := fmt.Sprintf("grant %d, a Deny", deny)
-			if f.Status == fixProven || f.Check != checkGrants || !strings.Contains(f.Sentence, name) || !strings.Contains(f.Sentence, "names a provider other than") {
-				t.Fatalf("%s %s %q; want it refused by grants, saying %s names a provider other than the narrowed grant's", f.Status, f.Check, f.Sentence, name)
+			want := fmt.Sprintf("grant %d, a Deny that may apply to the tokens grant %d lets in, is not read whole, so it may refuse every run, and the engine does not prove that any run gets in with the condition.", deny, grant)
+			if f.Status == fixProven || f.Check != checkGrants || !strings.HasSuffix(f.Sentence, want) {
+				t.Fatalf("%s %s %q; want it refused by grants, ending %q", f.Status, f.Check, f.Sentence, want)
 			}
 		})
 	}
@@ -1981,10 +1980,11 @@ func TestANarrowingCountsADenyOnlyOfTheSameProvider(t *testing.T) {
 
 // A Deny whose principal is the bare host, or this account's provider with
 // its host written in another case, may or may not be applied by AWS to a
-// token that comes through the narrowed grant's provider: where it does,
-// it refuses the runs the other grant lets in. The narrowing that would
-// rest on one, or on both, says that narrowing the grant alone is not
-// proven to shut them out of the role, never that it does not.
+// token that comes through the narrowed grant's provider, so it is not
+// applied, and may refuse every run, the runs the other grant lets in
+// among them. The narrowing that would rest on one, or on both, says the
+// Denies are not read whole and that no run is proven to get in, never
+// that the narrowing does not shut the runs out.
 func TestANarrowingRestingOnADenyOfAnotherProviderSaysOnlyThatItIsNotProven(t *testing.T) {
 	bare := mayCover(`"Principal": {"Federated": "`+githubHost+`"}`, "Deny", `"StringEquals": {`+ghKey("environment")+`: "staging"}`)
 	cased := mayCover(`"Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/`+strings.ToUpper(githubHost)+`"}`, "Deny", `"StringEquals": {`+ghKey("environment")+`: "staging"}`)
@@ -2011,7 +2011,11 @@ func TestANarrowingRestingOnADenyOfAnotherProviderSaysOnlyThatItIsNotProven(t *t
 			if f == nil {
 				t.Fatal("no narrowing is said")
 			}
-			want := fmt.Sprintf("narrowing grant %d alone is not proven to shut them out of the role.", grant)
+			each := "it"
+			if len(c.denies) > 1 {
+				each = "each"
+			}
+			want := "not read whole, so " + each + " may refuse every run, and the engine does not prove that any run gets in with the condition."
 			if f.Status == fixProven || f.Check != checkGrants || !strings.HasSuffix(f.Sentence, want) || strings.Contains(f.Sentence, "does not shut them out") {
 				t.Fatalf("%s %s %q; want it refused by grants, ending %q", f.Status, f.Check, f.Sentence, want)
 			}
@@ -2068,58 +2072,36 @@ func TestANarrowingTriesAValueUnderTheShorterOfTwoPrefixes(t *testing.T) {
 }
 
 // Where a run the narrowing would shut out is let in by another grant and
-// refused by no Deny at all, the narrowing says that grant still lets it
-// in, so the narrowing alone does not shut it out of the role, naming no
-// Deny: a Deny of another provider that would refuse other runs is no
-// reason for that one. Where that Deny would refuse every such run, the
-// narrowing names it and says only that it is not proven.
+// refused by no Deny, the narrowing says that grant still lets it in, so
+// the narrowing alone does not shut it out of the role, naming no Deny: a
+// Deny of the same provider that refuses other runs, those of staging, is
+// no reason for that one.
 func TestANarrowingSaysARunNoDenyRefusesIsNotShutOut(t *testing.T) {
 	own := ghStatement("Allow", `"StringEquals": {`+ghKey("aud")+`: "sts.amazonaws.com"}, "StringLike": {`+ghKey("sub")+`: "repo:acme/app:*"}`)
 	of := func(env string) string {
 		return ghStatement("Allow", `"StringEquals": {`+ghKey("aud")+`: "sts.amazonaws.com"}, "StringLike": {`+ghKey("sub")+`: "repo:acme/app:environment:`+env+`"}`)
 	}
-	deny := mayCover(`"Principal": {"Federated": "`+githubHost+`"}`, "Deny", `"StringEquals": {`+ghKey("environment")+`: "staging"}`)
+	deny := mayCover(`"Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/`+githubHost+`"}`, "Deny", `"StringEquals": {`+ghKey("environment")+`: "staging"}`)
 	dev := ghToken("sub", "repo:acme/app:environment:dev", "environment", "dev", "ref", "refs/heads/main", "repository", "acme/app")
-	for _, c := range []struct {
-		name   string
-		policy string
-		// plain is where the narrowing names the grant that lets in a run
-		// no Deny refuses
-		plain bool
-	}{
-		{"a run of dev no Deny refuses", ghPolicy(own, of("staging"), of("dev"), deny), true},
-		{"only runs of staging the Deny refuses", ghPolicy(own, of("staging"), deny), false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			grant, staging := grantFrom(t, c.policy, 1), grantFrom(t, c.policy, 2)
-			denied := grantFrom(t, c.policy, strings.Count(c.policy, `"Effect"`))
-			a, err := AnswerNarrowing([]byte(c.policy), ownOwner, []Narrowing{{Grant: grant, Claim: "environment", Value: "prod"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			f := narrowOf(t, a, grant, 1)
-			if f == nil {
-				t.Fatal("no narrowing is said")
-			}
-			if f.Status == fixProven || f.Check != checkGrants {
-				t.Fatalf("%s %s %q; want it refused by grants", f.Status, f.Check, f.Sentence)
-			}
-			if c.plain {
-				other := grantFrom(t, c.policy, 2+1)
-				if !letsIn(t, []byte(c.policy), dev) {
-					t.Fatalf("the policy does not let in %v", dev)
-				}
-				want := fmt.Sprintf("grant %d still lets in runs the condition would shut out of grant %d, so narrowing grant %d alone does not shut them out of the role.", other, grant, grant)
-				if !strings.HasSuffix(f.Sentence, want) || strings.Contains(f.Sentence, "Deny") || strings.Contains(f.Sentence, fmt.Sprintf("grant %d", staging)) {
-					t.Fatalf("%q; want it to end %q, naming neither grant %d nor a Deny", f.Sentence, want, staging)
-				}
-				return
-			}
-			want := fmt.Sprintf("grant %d still lets in runs the condition would shut out of grant %d, and grant %d, a Deny that would refuse them, names a provider other than the one grant %d's principal names;", staging, grant, denied, grant)
-			if !strings.Contains(f.Sentence, want) || !strings.HasSuffix(f.Sentence, fmt.Sprintf("narrowing grant %d alone is not proven to shut them out of the role.", grant)) {
-				t.Fatalf("%q; want it to say %q and that the narrowing alone is not proven", f.Sentence, want)
-			}
-		})
+	policy := ghPolicy(own, of("staging"), of("dev"), deny)
+	grant, staging, other := grantFrom(t, policy, 1), grantFrom(t, policy, 2), grantFrom(t, policy, 3)
+	a, err := AnswerNarrowing([]byte(policy), ownOwner, []Narrowing{{Grant: grant, Claim: "environment", Value: "prod"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := narrowOf(t, a, grant, 1)
+	if f == nil {
+		t.Fatal("no narrowing is said")
+	}
+	if f.Status == fixProven || f.Check != checkGrants {
+		t.Fatalf("%s %s %q; want it refused by grants", f.Status, f.Check, f.Sentence)
+	}
+	if !letsIn(t, []byte(policy), dev) {
+		t.Fatalf("the policy does not let in %v", dev)
+	}
+	want := fmt.Sprintf("grant %d still lets in runs the condition would shut out of grant %d, so narrowing grant %d alone does not shut them out of the role.", other, grant, grant)
+	if !strings.HasSuffix(f.Sentence, want) || strings.Contains(f.Sentence, "Deny") || strings.Contains(f.Sentence, fmt.Sprintf("grant %d", staging)) {
+		t.Fatalf("%q; want it to end %q, naming neither grant %d nor a Deny", f.Sentence, want, staging)
 	}
 }
 

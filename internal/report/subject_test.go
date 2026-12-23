@@ -111,8 +111,10 @@ func TestAnExactSubjectSaysHowExact(t *testing.T) {
 		// another way in, wherever it lands, is not that subject
 		{"beside a SAML line", []map[string]any{gitHubSubject("Allow", "StringEquals", main), aProvider}, "",
 			"A named outsider can assume this role; so can SAML sign-ins."},
+		// the account declared lets in principals whose callers are not
+		// read, so anyone further out is not ruled out
 		{"beside an account declared", []map[string]any{gitHubSubject("Allow", "StringEquals", main), anAccount}, "aws:111122223333",
-			"A named outsider can assume this role."},
+			"A named outsider can assume this role; others are not ruled out."},
 		{"beside an account not declared", []map[string]any{gitHubSubject("Allow", "StringEquals", main), anAccount}, "",
 			"A named outsider can assume this role."},
 		{"two grants of one owner", []map[string]any{gitHubSubject("Allow", "StringEquals", main), gitHubSubject("Allow", "StringEquals", "repo:acme/web:ref:refs/heads/main")}, "",

@@ -2,6 +2,7 @@ package ring
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
@@ -110,10 +111,12 @@ var hcpOrganizationCharacters = []CharRange{{'A', 'Z'}, {'a', 'z'}, {'0', '9'}, 
 // HashiCorp says "can be changed" and by an id it says nothing of passing
 // on. Both subject forms it documents, a workspace run's and a module test
 // run's, lead with organization: and the organization's name, which the
-// colon after it ends.
+// colon after it ends. Its organizations are declared by name under
+// terraform, as the census records.
 func hcpTerraformFacts() Facts {
 	return Facts{
 		IssuerKind:        Shared,
+		Namespace:         NamespaceTerraform,
 		AnonymousTokens:   No,
 		PrincipalModelled: true,
 		Tenancy: &Tenancy{
@@ -188,10 +191,13 @@ func censusFacts(issuer trust.IssuerRef) Facts {
 	return Facts{PrincipalModelled: true}
 }
 
-// factsOf is the facts internal/report hands the classifier for a grant of d:
-// the census's for its issuer, and what the parser reads of the statement
-// the grant came from, whether it modelled the grant's principal and who
-// a grant that names no issuer admits.
+// factsOf is the facts internal/report hands the classifier for a grant of d
+// read alone, with no account: the census's for its issuer, and what the
+// parser reads of the statement the grant came from, whether it modelled
+// the grant's principal, who a grant that names no issuer admits, and, for
+// a service whose place turns on them, one the table of held workloads
+// lists or one a row records the role as passed to, its conditions on
+// aws:SourceAccount and aws:SourceArn.
 func factsOf(t failer, g trust.Grant, d aws.Document) Facts {
 	t.Helper()
 	s, ok := statementOf(g, d)
@@ -203,6 +209,12 @@ func factsOf(t failer, g trust.Grant, d aws.Document) Facts {
 	facts.PrincipalModelled = s.ModelsPrincipalOf(g)
 	paths := aws.OrganisationPaths(s.Raw)
 	facts.Paths = &paths
+	if name, ok := strings.CutPrefix(string(g.Issuer), aws.ServiceIssuerPrefix); ok {
+		if _, held := aws.HeldWorkloadOf(name); held || aws.Passed(name) {
+			sources := aws.SourceAccounts(s.Raw)
+			facts.Sources = &sources
+		}
+	}
 	return facts
 }
 

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,18 +67,27 @@ func TestABundleAsJSONIsTheEnginesFindingsBytes(t *testing.T) {
 	}
 }
 
+// A bundle as text is each role's answer under its name: its policy's own
+// answer, with each finding's id, which only a role's ARN makes, after it.
+// The deploy role's policy meets a rule, so its answer names one id.
 func TestABundleAsTextIsEachRolesAnswerUnderItsName(t *testing.T) {
 	path, _ := writtenBundle(t, map[string]string{"deploy": bundleGitHubTrust, "worker": bundleServiceTrust}, []any{}, []any{})
 	got := ask(t, "--bundle", path)
 	want := `"deploy"  "arn:aws:iam::123456789012:role/deploy"` + "\n\n" + report.AnswerOf([]byte(bundleGitHubTrust)).Text(report.Options{}) +
 		"\n" + `"worker"  "arn:aws:iam::123456789012:role/worker"` + "\n\n" + report.AnswerOf([]byte(bundleServiceTrust)).Text(report.Options{})
-	if got.code != exitAnswered || got.stdout != want {
-		t.Fatalf("exit %d\n got %s\nwant %s", got.code, got.stdout, want)
+	ids := regexp.MustCompile(` · [0-9a-f]{64}\n`)
+	if n := len(ids.FindAllString(got.stdout, -1)); n != 1 {
+		t.Errorf("the answer names %d findings' ids, want 1:\n%s", n, got.stdout)
+	}
+	if unkeyed := ids.ReplaceAllString(got.stdout, "\n"); got.code != exitAnswered || unkeyed != want {
+		t.Fatalf("exit %d\n got %s\nwant %s", got.code, unkeyed, want)
 	}
 }
 
 // The account the bundle was read from is the reader's in the text as in
-// the findings: a role trusting it is answered with it recognised.
+// the findings: a role trusting it is answered with it recognised, and
+// with anyone, not known, since who can act as the principals of the
+// account is not read.
 func TestABundlesTextRecognisesTheAccountItWasReadFrom(t *testing.T) {
 	path, raw := writtenBundle(t, map[string]string{"deploy": bundleOwnTrust}, []any{}, []any{})
 	b, err := report.ReadBundle(raw)
@@ -89,7 +99,7 @@ func TestABundlesTextRecognisesTheAccountItWasReadFrom(t *testing.T) {
 	if got.code != exitAnswered || got.stdout != want {
 		t.Fatalf("exit %d\n got %s\nwant %s", got.code, got.stdout, want)
 	}
-	for _, line := range []string{"Nothing outside your company can assume this role.", "aws:123456789012, recognised: the account this scan read, can assume this role."} {
+	for _, line := range []string{"Not ruled out: anyone, through aws:123456789012.", "it trusts the principals of aws:123456789012, recognised: the account this scan read; who can act as them is not followed."} {
 		if !strings.Contains(got.stdout, line) {
 			t.Errorf("the text does not say %q:\n%s", line, got.stdout)
 		}
@@ -100,6 +110,8 @@ func TestABundlesTextRecognisesTheAccountItWasReadFrom(t *testing.T) {
 // says so under its name, with the question and what it would then read,
 // before its answer, which stays as its trust policy gives it; and so does
 // declaring the Organization, which the bundle holds that account to be in.
+// What it would then read is not known, since who can act as the
+// principals of an account of the reader's is not read.
 func TestARoleTheOrganizationsQuestionWouldMoveSaysSoUnderItsName(t *testing.T) {
 	const managementTrust = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}]}`
 	_, raw := writtenBundle(t, map[string]string{"deploy": managementTrust, "worker": bundleServiceTrust}, []any{}, []any{})
@@ -124,9 +136,9 @@ func TestARoleTheOrganizationsQuestionWouldMoveSaysSoUnderItsName(t *testing.T) 
 	got := ask(t, "--bundle", path)
 	want := `"deploy"  "arn:aws:iam::123456789012:role/deploy"` + "\n\n" +
 		"aws:111122223333 · Is this account, which manages your AWS Organization, yours? A reseller or a managed service provider may run it.\n" +
-		"If aws:111122223333 is yours, this role reads: Nothing outside your company can assume this role.\n\n" +
+		"If aws:111122223333 is yours, this role reads: Not ruled out: anyone, through aws:111122223333.\n\n" +
 		"aws:o-exampleorgid · Is every account in this AWS Organization yours?\n" +
-		"If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.\n\n" +
+		"If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through aws:111122223333.\n\n" +
 		b.AnswerFor(b.Roles[0], nil).Text(report.Options{}) +
 		"\n" + `"worker"  "arn:aws:iam::123456789012:role/worker"` + "\n\n" + b.AnswerFor(b.Roles[1], nil).Text(report.Options{})
 	if got.code != exitAnswered || got.stdout != want {
@@ -169,7 +181,8 @@ func TestARoleTheOrganizationDeclaredMovedIsAskedNeitherQuestion(t *testing.T) {
 			t.Errorf("with the Organization declared, the role is still asked %q:\n%s", question, declared.stdout)
 		}
 	}
-	if declared.code != exitAnswered || !strings.Contains(declared.stdout, "\nNothing outside your company can assume this role.\n") {
+	// what a yes said it would read: not known, through the account
+	if declared.code != exitAnswered || !strings.Contains(declared.stdout, "\nNot ruled out: anyone, through aws:111122223333.\n") {
 		t.Errorf("with the Organization declared, exit %d, and the role does not read as a yes said it would:\n%s", declared.code, declared.stdout)
 	}
 	var findings struct {
@@ -299,10 +312,10 @@ func bundleCaseNames(t *testing.T) []string {
 			names = append(names, e.Name())
 		}
 	}
-	// Ten cases: one fewer, its goldens taken with it, and every test that
-	// walks the corpus would pass over what is left.
-	if len(names) < 10 {
-		t.Fatalf("%d bundle cases, and the corpus holds ten; the goldens would cover too little", len(names))
+	// Fifteen cases: one fewer, its goldens taken with it, and every test
+	// that walks the corpus would pass over what is left.
+	if len(names) < 15 {
+		t.Fatalf("%d bundle cases, and the corpus holds fifteen; the goldens would cover too little", len(names))
 	}
 	return names
 }
@@ -399,9 +412,14 @@ func matchesGolden(t *testing.T, golden, got string) {
 // A role AWS made for one of its services is said to be AWS's under its
 // name, in the findings' own words, before its answer, which is the answer
 // its trust policy gives alone but for the line naming the organisation's
-// resource control policies, which do not apply to a service-linked role.
+// resource control policies, which do not apply to a service-linked role,
+// and, for Support, whose own pages say it uses its role for support of
+// the account and which AWS Organizations gives no trusted access, but for
+// its line of cloud services, which names whom it acts for.
 func TestARoleAWSMadeIsSaidToBeAWSsUnderItsName(t *testing.T) {
 	const rcps = "This can narrow the rings and was not read: the organisation's resource control policies.\n\n"
+	const support = "support.amazonaws.com can assume this role"
+	linkedLine := strings.NewReplacer(support+"; who can make it act is not read.", support+", which AWS made for it, for support of this account; who can make it act is not read.")
 	path := filepath.Join(bundleCases, "01-aws-service-linked-roles", "bundle.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -423,7 +441,7 @@ func TestARoleAWSMadeIsSaidToBeAWSsUnderItsName(t *testing.T) {
 			t.Fatalf("%s: its trust policy read alone does not name the resource control policies alone:\n%s", role.Name, alone)
 		}
 		want := strconv.QuoteToASCII(role.Name) + "  " + strconv.QuoteToASCII(role.Arn) + "\n\n" +
-			role.Managed.Sentence + "\n" + role.Managed.Caption + "\n\n" + strings.Replace(alone, rcps, "", 1)
+			role.Managed.Sentence + "\n" + role.Managed.Caption + "\n\n" + linkedLine.Replace(strings.Replace(alone, rcps, "", 1))
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("%s is not printed as\n%s\n--- got ---\n%s", role.Name, want, got.stdout)
 		}
@@ -484,11 +502,12 @@ func TestTheCommandNeverSaysTheManagementAccountsEmailAddress(t *testing.T) {
 // Organization alone declared, a role that trusts that account still says
 // so in the words that recognise it, and its owner is recognised and not
 // declared, as it is with nothing declared; and the role lands where it
-// does then.
+// does then: with anyone, not known, since who can act as the principals
+// of the account is not read.
 func TestTheAccountReadIsStillRecognisedWithItsOrganizationDeclared(t *testing.T) {
 	for _, c := range []struct{ name, account string }{{"04-member-account", "123456789012"}, {"05-management-account-declared", "111122223333"}} {
 		path := filepath.Join(bundleCases, c.name, "bundle.json")
-		sentence := "aws:" + c.account + ", recognised: the account this scan read, can assume this role."
+		sentence := "it trusts the principals of aws:" + c.account + ", recognised: the account this scan read; who can act as them is not followed."
 		for _, owners := range [][]string{nil, {"--owner", "aws:o-exampleorgid"}} {
 			text := ask(t, slices.Concat([]string{"--bundle", path}, owners)...)
 			if text.code != exitAnswered || !strings.Contains(text.stdout, sentence) || strings.Contains(text.stdout, "aws:"+c.account+", declared as yours") {
@@ -510,8 +529,8 @@ func TestTheAccountReadIsStillRecognisedWithItsOrganizationDeclared(t *testing.T
 				t.Fatalf("%s: no role break-glass", c.name)
 			}
 			a := findings.Roles[i].Answer
-			if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Place != "yours" || a.Grants[0].Populations[0].State != "exact" {
-				t.Fatalf("%s, %v: break-glass lands %+v, want yours exact", c.name, owners, a.Grants)
+			if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Place != "anyone" || a.Grants[0].Populations[0].State != "unknown" || a.Grants[0].Populations[0].Basis != "callers-not-followed" {
+				t.Fatalf("%s, %v: break-glass lands %+v, want anyone unknown, its callers not followed", c.name, owners, a.Grants)
 			}
 			o := a.Grants[0].Populations[0].Owners
 			if len(o) != 1 || o[0].Declaration != "aws:"+c.account || o[0].Declared || !o[0].Recognised {
@@ -552,6 +571,75 @@ func TestBundlesNameTheRCPBoundOnlyWhereItCanApply(t *testing.T) {
 		}
 		if want := map[bool]int{true: roles, false: 0}[c.names]; inText != want || inJSON != want {
 			t.Errorf("%s: %d roles, the resource control policies named in the text %d times and in the JSON %d; want %d each", c.name, roles, inText, inJSON, want)
+		}
+	}
+}
+
+// An account's id alone writes no partition: "When you specify an AWS
+// account, you can use the account ARN (arn:aws:iam::account-ID:root), or
+// a shortened form that consists of the "AWS": prefix followed by the
+// account ID"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html).
+// A role of a bundle is in the partition the bundle names, so the id is
+// that partition's account. In a bundle of aws-cn the id and aws's root ARN
+// of the same digits are two accounts, and a Deny of either beside an Allow
+// of the other is not applied, as one written otherwise is not, so the
+// outsider stays placed; the id and aws-cn's root ARN are one account, and
+// a Deny of either refuses the other whole. A bundle of aws reads them as a
+// policy given alone does. Before, a bundle of aws-cn read the id as aws's
+// account, and an Allow of it beside a Deny of aws's root read "Nothing
+// outside your company can assume this role."
+func TestABundleReadsAnAccountsIDInItsOwnPartition(t *testing.T) {
+	const id = "444455556666"
+	const refused, open = "Nothing outside your company can assume this role.", "A named outsider can assume this role."
+	type grant struct {
+		Effect    string
+		Placement []string
+	}
+	for _, c := range []struct{ partition, root, headline string }{
+		{"aws-cn", "arn:aws:iam::" + id + ":root", open},
+		{"aws-cn", "arn:aws-cn:iam::" + id + ":root", refused},
+		{"aws", "arn:aws:iam::" + id + ":root", refused},
+		{"aws", "arn:aws-cn:iam::" + id + ":root", open},
+	} {
+		for _, pair := range [][2]string{{id, c.root}, {c.root, id}} {
+			allow, deny := pair[0], pair[1]
+			policy, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": []any{
+				map[string]any{"Effect": "Allow", "Principal": map[string]any{"AWS": allow}, "Action": "sts:AssumeRole"},
+				map[string]any{"Effect": "Deny", "Principal": map[string]any{"AWS": deny}, "Action": "sts:AssumeRole"},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle, err := json.Marshal(map[string]any{
+				"format": "cloudarq.collect/v1", "provider": "aws", "account": "123456789012", "partition": c.partition, "alias": nil,
+				"collected_at": "2026-10-02T18:00:00Z", "collector": "cloudarq-collect 0.2.0",
+				"pages": []any{map[string]any{"Roles": []any{map[string]any{"Path": "/", "RoleName": "deploy", "RoleId": "AROADEPLOY",
+					"Arn": "arn:" + c.partition + ":iam::123456789012:role/deploy", "CreateDate": "2024-01-02T03:04:05Z", "AssumeRolePolicyDocument": string(policy)}}, "IsTruncated": false}},
+				"refused": []any{}, "limits": []any{},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := invocation{args: []string{"admits", "--bundle", "-", "--json"}, stdin: string(bundle)}.run(t)
+			var findings struct {
+				Roles []struct {
+					Answer struct {
+						Headline struct{ Sentence string }
+						Grants   []grant
+					}
+				}
+			}
+			if err := json.Unmarshal([]byte(got.stdout), &findings); err != nil || got.code != exitAnswered || len(findings.Roles) != 1 {
+				t.Fatalf("%s, Allow %s beside Deny %s: exit %d, %v, stdout %q, stderr %q", c.partition, allow, deny, got.code, err, got.stdout, got.stderr)
+			}
+			answer := findings.Roles[0].Answer
+			refusedWhole := slices.ContainsFunc(answer.Grants, func(g grant) bool {
+				return g.Effect == "Allow" && slices.Equal(g.Placement, []string{"nobody"})
+			})
+			if answer.Headline.Sentence != c.headline || refusedWhole != (c.headline == refused) {
+				t.Errorf("a bundle of %s, Allow %s beside Deny %s: %q, the Allow refused whole %t; want %q", c.partition, allow, deny, answer.Headline.Sentence, refusedWhole, c.headline)
+			}
 		}
 	}
 }

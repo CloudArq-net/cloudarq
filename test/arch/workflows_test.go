@@ -54,9 +54,9 @@ const (
 // an entry cannot outlive the job it was written for.
 //
 // release.yml's build job asks GitHub for a signing identity (id-token) to
-// attest the files it built (attestations). ci.yml's check job reads the
-// repository's contents, since a token that holds nothing cannot clone a
-// private copy of it. No workflow here writes the repository's contents,
+// attest the files it built (attestations). ci.yml's check job and
+// windows.yml's windows job read the repository's contents, since a token
+// that holds nothing cannot clone a private copy of it. No workflow here writes the repository's contents,
 // packages or releases.
 var jobGrants = map[string]map[string]map[string]string{
 	"ci.yml": {
@@ -64,6 +64,9 @@ var jobGrants = map[string]map[string]map[string]string{
 	},
 	"release.yml": {
 		"build": {"id-token": "write", "attestations": "write"},
+	},
+	"windows.yml": {
+		"windows": {"contents": "read"},
 	},
 }
 
@@ -476,7 +479,7 @@ jobs:
 
 // TestCIChecksTheCollectorsModule: the collector is a module of its own, so
 // make build, vet and test at the root never reach it. ci.yml runs it
-// through make collect, or through make check, which runs make collect.
+// through make collect, or through make check-go, which runs make collect.
 func TestCIChecksTheCollectorsModule(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), ".github", "workflows", "ci.yml"))
 	if err != nil {
@@ -493,7 +496,7 @@ func TestCIChecksTheCollectorsModule(t *testing.T) {
 			continue
 		}
 		runs++
-		if v == "make collect" || v == "make check" {
+		if v == "make collect" || v == "make check-go" {
 			t.Logf("ci.yml:%d runs %s, the run step %d read", l.n, v, runs)
 			return
 		}
@@ -501,7 +504,7 @@ func TestCIChecksTheCollectorsModule(t *testing.T) {
 	if runs == 0 {
 		t.Fatal("ci.yml has no run: step; this test examined nothing")
 	}
-	t.Errorf("none of ci.yml's %d run steps is make collect or make check, so the collector's module is never built or tested there", runs)
+	t.Errorf("none of ci.yml's %d run steps is make collect or make check-go, so the collector's module is never built or tested there", runs)
 }
 
 // checkWorkflow reads one workflow and returns what it read and every rule

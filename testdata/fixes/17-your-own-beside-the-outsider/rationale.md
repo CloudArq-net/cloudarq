@@ -5,8 +5,9 @@ account's root, `444455556666`, declared as yours.
 
 **Expected.** The vendor's fix is proven and removes its string from `Principal.AWS` (`removes` is
 `principal`): in statement 1 (`VendorAndUs`), lines 3-8, remove `"arn:aws:iam::111122223333:root"`.
-Your account's grant is left, and the policy opens on "Nothing outside your company can assume this
-role." `--explain` gives your own account no fix: the answer carries the one it would have were it
+Your account's grant is left, and the policy opens on "Not ruled out: anyone, through
+aws:444455556666.", since who can act as your account's principals is not read. `--explain`
+gives your own account no fix: the answer carries the one it would have were it
 not declared, as in case 07.
 
 **Why.** The least edit that shuts the vendor out leaves your own account in the statement, so the

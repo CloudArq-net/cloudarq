@@ -891,7 +891,7 @@ func (v *AzureVendor) assignmentWords(resources map[string]*resourceRead) []Span
 			return cmp.Or(strings.Compare(plain(x), plain(y)), strings.Compare(asWritten(x), asWritten(y)))
 		})
 		roles = slices.CompactFunc(roles, func(x, y []Span) bool { return asWritten(x) == asWritten(y) })
-		s = append(s, joined(roles)...)
+		s = append(s, joined(roles, " and ")...)
 	}
 	if !l.whole() {
 		s = append(append(s, Span{Text: "; "}), l.why("not every one was read")...)
@@ -989,21 +989,6 @@ func resourcePrincipalWords(id string, r *resourceRead) []Span {
 	return spans(Span{Text: nameUpTo(*r.displayName) + " ("}, Span{Text: id, Mark: "code"}, Span{Text: ")"})
 }
 
-// joined is a list of phrases said as one: "a", "a and b", "a, b and c".
-func joined(items [][]Span) []Span {
-	var s []Span
-	for i, item := range items {
-		switch {
-		case i > 0 && i == len(items)-1:
-			s = append(s, Span{Text: " and "})
-		case i > 0:
-			s = append(s, Span{Text: ", "})
-		}
-		s = append(s, item...)
-	}
-	return s
-}
-
 // grantSentences says the vendor's delegated permission grants: the scopes
 // it holds for every user, those it holds user by user, with how many
 // users each set of scopes was granted for, and those of a consentType the
@@ -1089,7 +1074,7 @@ func vendorGrantsWords(grants []vendorGrant, resources map[string]*resourceRead,
 				scopes[i] = append(scopes[i], Span{Text: " for "}, Span{Text: "at least", Mark: "unknown"}, Span{Text: " " + counted(g.users, "user")})
 			}
 		}
-		s = append(s, joined(scopes)...)
+		s = append(s, joined(scopes, " and ")...)
 	}
 	return s
 }
@@ -1110,7 +1095,7 @@ func otherGrantsWords(grants []vendorGrant, resources map[string]*resourceRead) 
 		for i, g := range on.items {
 			scopes[i] = []Span{{Text: quote(g.consentType) + " with "}, scopeSpan(g.scope)}
 		}
-		s = append(s, joined(scopes)...)
+		s = append(s, joined(scopes, " and ")...)
 	}
 	return s
 }

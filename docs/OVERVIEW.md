@@ -26,7 +26,15 @@ because an alternative that was not evaluated could admit anything, and it is th
 under `Meet`, because a conjunct that was not evaluated could only have narrowed. So an
 unevaluated constraint reaches the answer by arithmetic, and by the lattice's laws, which the
 property tests check, it can only widen what is reported. The one place where Unknown has to point the other way is a Deny:
-a Deny the parser cannot fully evaluate is not applied, and the answer says so.
+a Deny the parser cannot fully evaluate is not subtracted from the admitted set, and the answer says so.
+What such a Deny may leave of an Allow of any AWS principal is read in its ring instead: the
+accounts or organizations it spares, or unknown where it may refuse nearly every caller.
+A Principal that names one IAM role or user holds its id, and a condition on `aws:PrincipalArn` a name:
+an account can rename a user, and make a role or a user again under the same name. So a Deny whose
+Principal is one role or user closes only an Allow whose Principal is that same one, and whoever would
+get in under a new name, or by being made again under the same one, is never said to be kept out. A role
+cannot be renamed, so a Deny of its name under `StringEquals` or `StringLike` closes an Allow whose
+Principal is that role.
 
 `Contains` is exact for every set, so the lattice laws are checked by property tests.
 `IsEmpty` and `IsTop` answer true only when they can prove it; whether two patterns share a
@@ -199,4 +207,5 @@ under `testdata/policies` and `testdata/grants` and a set of generated documents
 WebAssembly engine and the native one and requires the same bytes from both, for `admits` and
 for `explain`. It also builds the tests of `internal/registry` with TinyGo for wasip1 and runs
 them under Node's WASI, since a lookup the native build keeps on the stack can allocate on the
-WebAssembly heap. It needs TinyGo, Binaryen's `wasm-opt`, `brotli` and Node.
+WebAssembly heap. It needs TinyGo, Binaryen's `wasm-opt`, `brotli` and Node. `make size`, a part
+of `make check`, builds the module alone and holds it to the budget.

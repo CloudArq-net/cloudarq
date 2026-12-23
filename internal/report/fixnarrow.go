@@ -3,7 +3,6 @@
 package report
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -16,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
@@ -96,12 +96,10 @@ type Narrowing struct {
 	Repository        string
 }
 
-// narrowIssuer is the issuer whose tokens the engine narrows, and
-// narrowClaims the claims it narrows them on, in the order a reader is
-// asked for them: the environment the job uses first, since a ref pin
-// lets in a run another event started on the default branch.
-const narrowIssuer trust.IssuerRef = "https://token.actions.githubusercontent.com"
-
+// narrowClaims are the claims the engine narrows narrowIssuer's tokens on,
+// in the order a reader is asked for them: the environment the job uses
+// first, since a ref pin lets in a run another event started on the
+// default branch.
 var narrowClaims = []string{"environment", "ref"}
 
 // repositoryClaim is the claim a narrowing names a repository on, beside
@@ -119,7 +117,7 @@ const narrowOperator = "StringEquals"
 // of the answer, a population named twice, or a policy not read, where no
 // population is there to name, is refused whole, with no answer.
 func AnswerNarrowing(policy, owners []byte, narrowings []Narrowing) (Answer, error) {
-	a, p := answerPlaced(policy, owners, nil, "")
+	a, p := answerPlaced(policy, owners, "", "", nil, "")
 	if len(narrowings) == 0 {
 		return a, nil
 	}
@@ -225,18 +223,19 @@ func (r *reading) narrow(i, j int, n Narrowing, p *placing) *Fix {
 	if err != nil {
 		return refuse(checkSpan, spanWords(err.Error()))
 	}
-	again, err := readPolicyAfter(edited, &r.read)
+	again, err := readPolicyIn(edited, r.partition, &r.read)
 	if err != nil {
 		return refuse(checkParse, spans(Span{Text: "with the condition added, the policy is not read: " + err.Error() + "."}))
 	}
-	if fault, ok := newAnomaly(*r, again, true); ok {
+	if fault, ok := newAnomaly(r, again, true); ok {
 		return refuse(checkParse, spans(Span{Text: "with the condition added, the policy reads with a fault it does not have now: " + fault.Message + "."}))
 	}
 	k, ok := r.readAgain(i, again)
 	if !ok {
 		return refuse(checkGrants, spans(Span{Text: "with the condition added, grant " + strconv.Itoa(i+1) + " is not read again, once, from the principal it is read from now."}))
 	}
-	placedAgain := again.place(p.declared.Owners, p.recognised...)
+	again.callers = r.callers
+	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	if why, ok := r.othersAlike(i, again, k, placedAgain, p); !ok {
 		return refuse(checkGrants, why)
 	}
@@ -334,22 +333,14 @@ func (r *reading) narrow(i, j int, n Narrowing, p *placing) *Fix {
 		return refuse(checkGrants, deniedWords(i+1, denied))
 	}
 	// still are the grants that let in a run shut out of grant i that no
-	// Deny refuses; past are those that let in one only a Deny of another
-	// provider, of unheeded, would refuse; shutOf are, of each value tried
-	// of the claim, the first none, whether a run of it is shut out
+	// Deny refuses; shutOf are, of each value tried of the claim, the first
+	// none, whether a run of it is shut out
 	slot := trial.envs
 	if claim == "ref" {
 		slot = trial.refs
 	}
 	shutOf := make([]bool, 1+len(slot))
-	var still, past, unheeded []int
-	gather := func(into *[]int, qs []int) {
-		for _, q := range qs {
-			if !slices.Contains(*into, q) {
-				*into = append(*into, q)
-			}
-		}
-	}
+	var still []int
 	// a run grant i refuses is shut out by no condition, so a block of
 	// runs it refuses each of is not made
 	mine := admits.grant(i)
@@ -360,13 +351,11 @@ func (r *reading) narrow(i, j int, n Narrowing, p *placing) *Fix {
 			} else {
 				shutOf[1+x.s.env] = true
 			}
-			by, others := r.stillLetIn(i, x, admits)
-			if len(others) == 0 {
-				gather(&still, by)
-				continue
+			for _, q := range r.stillLetIn(i, x, admits) {
+				if !slices.Contains(still, q) {
+					still = append(still, q)
+				}
 			}
-			gather(&past, by)
-			gather(&unheeded, others)
 		}
 	}
 	// shut are the values of the claim of the runs shut out, "" for none
@@ -385,12 +374,7 @@ func (r *reading) narrow(i, j int, n Narrowing, p *placing) *Fix {
 	}
 	if len(still) > 0 {
 		slices.Sort(still)
-		return refuse(checkGrants, stillWords(i+1, still, nil))
-	}
-	if len(past) > 0 {
-		slices.Sort(past)
-		slices.Sort(unheeded)
-		return refuse(checkGrants, stillWords(i+1, past, unheeded))
+		return refuse(checkGrants, stillWords(i+1, still))
 	}
 	unproven, decided := r.notProvenShut(i, narrowed, tries, m)
 	if !decided {
@@ -522,8 +506,8 @@ func narrowsOn(issuer trust.IssuerRef, claim string) bool {
 // readAgain is the grant of the policy read again that grant i is read
 // again as: read from the same statement, by the same issuer, from the
 // principal written alike, and the only grant of either policy so read.
-func (r *reading) readAgain(i int, again reading) (int, bool) {
-	alike := func(x reading, k int) bool {
+func (r *reading) readAgain(i int, again *reading) (int, bool) {
+	alike := func(x *reading, k int) bool {
 		return x.statements[k] == r.statements[i] && x.grants[k].Issuer == r.grants[i].Issuer &&
 			x.written[k].Member == r.written[i].Member && x.written[k].Text == r.written[i].Text
 	}
@@ -534,7 +518,7 @@ func (r *reading) readAgain(i int, again reading) (int, bool) {
 		}
 	}
 	for q := range r.grants {
-		if q != i && alike(*r, q) {
+		if q != i && alike(r, q) {
 			return 0, false
 		}
 	}
@@ -545,12 +529,12 @@ func (r *reading) readAgain(i int, again reading) (int, bool) {
 // the narrowed one, numbered k there, is one of the original's but grant
 // i, one for one, with the same caveats and placed by the same facts, and
 // why not where one is not.
-func (r *reading) othersAlike(i int, again reading, k int, placedAgain []placed, p *placing) ([]Span, bool) {
-	others := again
+func (r *reading) othersAlike(i int, again *reading, k int, placedAgain []placed, p *placing) ([]Span, bool) {
+	others := *again
 	others.grants = slices.Delete(slices.Clone(again.grants), k, k+1)
 	others.written = slices.Delete(slices.Clone(again.written), k, k+1)
 	others.statements = slices.Delete(slices.Clone(again.statements), k, k+1)
-	twins, missing, extra := twinsOf(*r, []int{i + 1}, others)
+	twins, missing, extra := twinsOf(r, []int{i + 1}, &others)
 	switch {
 	case extra:
 		return spans(Span{Text: "with the condition added, the policy would make a grant it does not make now, so the condition reaches beyond grant " + strconv.Itoa(i+1) + "."}), false
@@ -562,7 +546,7 @@ func (r *reading) othersAlike(i int, again reading, k int, placedAgain []placed,
 		if q >= k {
 			at++
 		}
-		if !sameCaveats(again.grants[at], r.grants[twin]) || !placedAlike(placedAgain[at], p.placed[twin]) {
+		if !sameCaveats(again.grants[at], r.grants[twin]) || !placedAlike(&placedAgain[at], &p.placed[twin]) {
 			return spans(Span{Text: "with the condition added, grant " + strconv.Itoa(twin+1) + " would not be placed as it is now."}), false
 		}
 	}
@@ -615,10 +599,6 @@ func ghRepository(repo string) string {
 	return withoutID(owner) + "/" + withoutID(name)
 }
 
-// pullRefs is what a pull request's ref begins with, as GitHub writes it
-// for a run a pull request started, refs/pull/<number>/merge.
-const pullRefs = "refs/pull/"
-
 // formWritten reports whether tok, in GitHub's default form, is a run
 // whose form of sub GitHub's OIDC reference
 // (https://docs.github.com/en/actions/reference/security/oidc) says it
@@ -642,176 +622,6 @@ func formWritten(x run) bool {
 	rest, _ := strings.CutPrefix(sub, "repo:")
 	_, form, _ := strings.Cut(rest, ":")
 	return form != "pull_request" || strings.HasPrefix(ref, pullRefs)
-}
-
-// writtenRef reports whether ref is one GitHub writes for a run: a
-// branch's, refs/heads/<branch>, or a tag's, refs/tags/<tag>, whose name
-// git accepts (refRejected) and is not one git branch, git tag or
-// git check-ref-format --branch refuses (createRefused), nor one GitHub
-// refuses a push of (pushRefused) or that looks like a Git object ID
-// (objectIDLike), or a pull request's,
-// refs/pull/<number>/merge. GitHub's documentation of its token's claims
-// lists ref and does not say a token may carry none, so a run with no
-// ref, or on any other, is tried only as one a narrowing may shut out,
-// never as the run that shows that someone still gets in.
-func writtenRef(ref string) bool {
-	for _, under := range []string{"refs/heads/", "refs/tags/"} {
-		if name, ok := strings.CutPrefix(ref, under); ok && name != "" {
-			refuser, _ := createRefused(ref)
-			return refRejected(ref) == "" && refuser == "" && pushRefused(ref) == "" && !objectIDLike(ref)
-		}
-	}
-	number, pull := strings.CutPrefix(ref, pullRefs)
-	number, merge := strings.CutSuffix(number, "/merge")
-	return pull && merge && number != "" && number[0] != '0' && strings.Trim(number, "0123456789") == ""
-}
-
-// refRejected is why git rejects ref as the name of a ref, by the rules
-// of git check-ref-format (https://git-scm.com/docs/git-check-ref-format),
-// each in its order there, or "" where git accepts it: no
-// slash-separated component begins with a dot or ends with .lock; it
-// holds a slash; no two dots in a row; no byte below \040, no \177, no
-// space, ~, ^ or :; no ?, * or [; it neither begins nor ends with a
-// slash, and holds no two in a row; it does not end with a dot; it holds
-// no @{; it is not @ alone; and it holds no \. GitHub writes a run only
-// on a branch or a tag git holds, so no run is on a ref git rejects.
-func refRejected(ref string) string {
-	for _, part := range strings.Split(ref, "/") {
-		switch {
-		case strings.HasPrefix(part, "."):
-			return "a part of it between slashes begins with a dot"
-		case strings.HasSuffix(part, ".lock"):
-			return "a part of it between slashes ends with .lock"
-		}
-	}
-	switch {
-	case !strings.Contains(ref, "/"):
-		return "it holds no slash"
-	case strings.Contains(ref, ".."):
-		return "it holds two dots in a row"
-	case strings.ContainsFunc(ref, func(c rune) bool { return c < 0o40 || c == 0o177 }):
-		return "it holds a control character"
-	case strings.ContainsAny(ref, " ~^:"):
-		return "it holds a space, a ~, a ^ or a :"
-	case strings.ContainsAny(ref, "?*["):
-		return "it holds a ?, a * or a ["
-	case strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/"):
-		return "it begins or ends with a slash"
-	case strings.Contains(ref, "//"):
-		return "it holds two slashes in a row"
-	case strings.HasSuffix(ref, "."):
-		return "it ends with a dot"
-	case strings.Contains(ref, "@{"):
-		return "it holds @{"
-	case ref == "@":
-		return "it is @ alone"
-	case strings.Contains(ref, `\`):
-		return `it holds a \`
-	}
-	return ""
-}
-
-// createRefused is the command of git's that refuses ref, whose name
-// git accepts as a ref's (refRejected), as a branch or a tag, said as the
-// words before ref, and why, said as the words after it; or "" where
-// none of these does. They are the commands the sources name, not git at
-// large: git update-ref writes refs/tags/-x.
-//
-// Of a branch, git check-ref-format --branch "may be stricter than what
-// git check-ref-format refs/heads/$name says (e.g. a dash may appear at
-// the beginning of a ref component, but it is explicitly forbidden at the
-// beginning of a branch name)"
-// (https://git-scm.com/docs/git-check-ref-format), and git's release
-// notes for 2.16.0 say "git branch" and "git checkout -b" "are now
-// forbidden from creating a branch whose name is "HEAD""
-// (https://github.com/git/git/blob/master/Documentation/RelNotes/2.16.0.adoc).
-//
-// Of a tag, git tag -- -x, run with git 2.43, printed "fatal: '-x' is not
-// a valid tag name."; in 2.43 the check is strbuf_check_tag_ref in
-// builtin/tag.c, which refuses a name that begins with a dash and not
-// HEAD, and git tag HEAD succeeds there. git's release notes for 2.48.0
-// say ""git tag" has been taught to refuse to create refs/tags/HEAD", so
-// git tag refuses it from 2.48.0 on
-// (https://github.com/git/git/blob/master/Documentation/RelNotes/2.48.0.adoc).
-//
-// A push of such a ref to a bare repository is taken, and nothing GitHub
-// documents says it writes no run on one. The engine does not take a run
-// on one as one GitHub writes, so it proves no narrowing that rests on
-// one, and refuses a narrowing to one as not proven, never as one that
-// lets no one in.
-func createRefused(ref string) (refuser, why string) {
-	if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
-		switch {
-		case strings.HasPrefix(name, "-"):
-			return "git's rules for a branch name, git check-ref-format --branch, refuse ", ", since they forbid a dash at the beginning of a branch name"
-		case name == "HEAD":
-			return "git branch refuses to create ", ", since git's release notes for 2.16.0 say git branch and git checkout -b are forbidden from creating a branch whose name is HEAD"
-		}
-	}
-	if name, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
-		switch {
-		case strings.HasPrefix(name, "-"):
-			return "git tag refuses to create ", ": with git 2.43, it says a name that begins with a dash \"is not a valid tag name\""
-		case name == "HEAD":
-			return "git tag, from git 2.48.0 on, refuses to create ", ", as git's release notes for 2.48.0 say"
-		}
-	}
-	return "", ""
-}
-
-// pushRefused is why GitHub refuses a push of ref as a branch or a tag,
-// or "" where it does not say it does. GitHub "restricts a small number
-// of branch and tag names from being pushed up": "No names which look
-// like Git object IDs (40 characters containing only 0-9 and A-F)" and
-// "No names beginning with refs/"
-// (https://docs.github.com/en/get-started/using-git/dealing-with-special-characters-in-branch-and-tag-names);
-// a push of one is refused with the error GH002, which that page does not
-// name. GitHub writes a run only on a branch or a tag its repository
-// holds, so no run is on one of these. The page spells a name that looks
-// like a Git object ID with 0-9 and A-F alone; one with a lowercase a-f
-// looks like one too, and is read as one GitHub may refuse
-// (objectIDLike).
-func pushRefused(ref string) string {
-	for _, under := range []string{"refs/heads/", "refs/tags/"} {
-		name, ok := strings.CutPrefix(ref, under)
-		switch {
-		case !ok:
-		case len(name) == 40 && strings.Trim(name, "0123456789ABCDEF") == "":
-			return "GitHub refuses a push of a branch or a tag whose name is 40 characters of 0-9 and A-F, which looks like a Git object ID"
-		case strings.HasPrefix(name, "refs/"):
-			return "GitHub refuses a push of a branch or a tag whose name begins with refs/"
-		}
-	}
-	return ""
-}
-
-// objectIDLike reports whether ref is a branch's or a tag's whose name is
-// 40 hexadecimal characters, a lowercase a-f among them. GitHub's page
-// restricts names that look like Git object IDs, and spells them as "40
-// characters containing only 0-9 and A-F" (pushRefused); a name with a
-// lowercase a-f looks like one too, so the engine reads it as one GitHub
-// may refuse, but does not say GitHub refuses it. It does not take a run
-// on it as one GitHub writes, and proves no narrowing to it or resting on
-// it.
-func objectIDLike(ref string) bool {
-	for _, under := range []string{"refs/heads/", "refs/tags/"} {
-		if name, ok := strings.CutPrefix(ref, under); ok && len(name) == 40 && strings.Trim(name, "0123456789abcdefABCDEF") == "" && pushRefused(ref) == "" {
-			return true
-		}
-	}
-	return false
-}
-
-// decimalID reports whether id is in the form GitHub's documentation
-// shows its ids in: a decimal number, digits with no leading 0. That
-// documentation states no rule for an id's form; it shows a token's ids
-// so, "repository_id": "74" and "repository_owner_id": "65"
-// (https://docs.github.com/en/actions/concepts/security/openid-connect),
-// and its reference the ids of the immutable sub,
-// "repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main"
-// (https://docs.github.com/en/actions/reference/security/oidc).
-func decimalID(id string) bool {
-	return id != "" && id[0] != '0' && strings.Trim(id, "0123456789") == ""
 }
 
 // idsWritten reports whether x's repository_owner_id and repository_id,
@@ -1671,8 +1481,8 @@ func (r *reading) deniedAll(i int, in iter.Seq[run], admits *judge) []int {
 // where, for each of its terms and each of grant i's, the two are
 // disjoint, as the sets' own Meet proves
 // it; or each term of their overlap is within a term of narrowed, or of
-// an exact Deny of the issuer whose principal names grant i's provider
-// (sameProvider); or both terms, and every Deny of the issuer, are read
+// an exact Deny of the issuer, which the parser reads exactly only where
+// its principal is written as grant i's (aws.Document.Read); or both terms, and every Deny of the issuer, are read
 // whole, so the runs tried, none of which it let in, are every run in
 // GitHub's default form (pool), and no meet is made. decided is false
 // where the meets are past what m has left, and then nothing is proven.
@@ -1683,7 +1493,7 @@ func (r *reading) notProvenShut(i int, narrowed trust.Grant, tries pool, m *meet
 	for q, d := range r.grants {
 		if d.Effect == trust.Deny && d.Issuer == g.Issuer {
 			deniesWhole = deniesWhole && tries.whole[q]
-			if d.Exact() && r.sameProvider(i, q) {
+			if d.Exact() {
 				denies = append(denies, d.Admits.Terms()...)
 			}
 		}
@@ -2360,71 +2170,30 @@ func (x *subIndex) begins(k int, a []byte) bool {
 // stillLetIn are the numbers of the grants of the policy but grant i that
 // still let tok in: an Allow that may apply to grant i's issuer's tokens
 // (mayApply) and is proven to admit it, its set exact and tok inside it,
-// unless an exact Deny of that issuer whose principal names grant i's
-// provider (sameProvider) refuses it. One that may admit it but is not
-// proven to is not proven not to (notProvenShut). unheeded are the exact
-// Denies of the issuer that would refuse tok but name another provider,
-// where one still lets it in. The grants of the policy read again but the
-// narrowed one are the original's, one for one (othersAlike), so the
+// unless an exact Deny of that issuer refuses it. The parser reads a Deny
+// of the issuer exactly only where its principal is written as grant i's,
+// since IAM compares a principal as written (aws.Document.Read): a Deny of
+// another account's provider, or of the bare host, which the parser reads
+// onto the same issuer, is not applied, and may refuse every run
+// (deniesNotWhole). One that may admit tok but is not proven to is not
+// proven not to (notProvenShut). The grants of the policy read again but
+// the narrowed one are the original's, one for one (othersAlike), so the
 // original's are read, by the numbers the answer gives them. admits
 // decides each grant's set (deciders).
-func (r *reading) stillLetIn(i int, x run, admits *judge) (out, unheeded []int) {
+func (r *reading) stillLetIn(i int, x run, admits *judge) []int {
 	issuer := r.grants[i].Issuer
 	for q, d := range r.grants {
-		if d.Effect != trust.Deny || !d.Exact() || d.Issuer != issuer || admits.decide(q, x) != eval.Inside {
-			continue
+		if d.Effect == trust.Deny && d.Exact() && d.Issuer == issuer && admits.decide(q, x) == eval.Inside {
+			return nil
 		}
-		if r.sameProvider(i, q) {
-			return nil, nil
-		}
-		unheeded = append(unheeded, q+1)
 	}
+	var out []int
 	for q, o := range r.grants {
 		if q != i && o.Effect == trust.Allow && r.mayApply(i, q) && o.Exact() && admits.decide(q, x) == eval.Inside {
 			out = append(out, q+1)
 		}
 	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	return out, unheeded
-}
-
-// sameProvider reports whether grant q's principal, as its statement
-// writes it, names the provider grant i's names: written alike, or the
-// ARN of an OIDC provider of the same partition, account and host. The
-// parser reads a principal of another account's provider, of any
-// account's, or the bare host, as the same issuer, but AWS may never apply
-// a Deny of one to a token that comes through grant i's provider, so the
-// narrowing credits such a Deny with refusing no run; one that may refuse
-// still lowers what is proven (deniesNotWhole, deniedAll).
-func (r *reading) sameProvider(i, q int) bool {
-	a, b := r.written[i], r.written[q]
-	if a.Member != b.Member {
-		return false
-	}
-	if a.Text == b.Text {
-		return true
-	}
-	pa, aok := oidcProviderOf(a.Text)
-	pb, bok := oidcProviderOf(b.Text)
-	return aok && bok && pa == pb
-}
-
-// oidcProviderOf is the partition, account and host of an OIDC provider's ARN,
-// arn:<partition>:iam::<account>:oidc-provider/<host>, its account twelve
-// digits and its host with no wildcard; ok is false for any other text.
-func oidcProviderOf(arn string) (string, bool) {
-	parts := strings.SplitN(arn, ":", 6)
-	if len(parts) != 6 || parts[0] != "arn" || parts[1] == "" || parts[2] != "iam" || parts[3] != "" {
-		return "", false
-	}
-	account := parts[4]
-	host, provider := strings.CutPrefix(parts[5], "oidc-provider/")
-	if len(account) != 12 || strings.Trim(account, "0123456789") != "" || !provider || host == "" || strings.ContainsAny(host, "*?") {
-		return "", false
-	}
-	return parts[1] + ":" + account + ":" + host, true
+	return out
 }
 
 // runWords are the runs a narrowing names, in words.
@@ -2437,14 +2206,8 @@ func runWords(n Narrowing) []Span {
 
 // stillWords is why a narrowing of grant number is refused where the
 // grants numbered others still let in a run it shuts out of that grant,
-// and the Denies numbered unheeded, which would refuse it, name another
-// provider than that grant's principal (sameProvider). AWS may or may not
-// apply those to the grant's tokens, so the narrowing is then said only
-// not to be proven to shut the runs out of the role. Where some such run
-// is refused by no Deny at all, unheeded is none and others are the
-// grants that let those runs in: the narrowing alone does not shut them
-// out, and a Deny that would refuse other runs is not named for them.
-func stillWords(number int, others, unheeded []int) []Span {
+// which no Deny refuses: the narrowing alone does not shut them out.
+func stillWords(number int, others []int) []Span {
 	names := make([]string, len(others))
 	for k, q := range others {
 		names[k] = strconv.Itoa(q)
@@ -2454,14 +2217,7 @@ func stillWords(number int, others, unheeded []int) []Span {
 		who = "grants " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " still let"
 	}
 	n := strconv.Itoa(number)
-	if len(unheeded) == 0 {
-		return spans(Span{Text: who + " in runs the condition would shut out of grant " + n + ", so narrowing grant " + n + " alone does not shut them out of the role."})
-	}
-	denies, it := grantNames(unheeded)+", a Deny that would refuse them, names a provider other than the one grant "+n+"'s principal names", "it"
-	if len(unheeded) > 1 {
-		denies, it = grantNames(unheeded)+", Denies that would refuse them, name providers other than the one grant "+n+"'s principal names", "them"
-	}
-	return spans(Span{Text: who + " in runs the condition would shut out of grant " + n + ", and " + denies + "; AWS may not apply " + it + " to a token that comes through grant " + n + "'s provider, so the engine does not count " + it + " as refusing those runs, and narrowing grant " + n + " alone is not proven to shut them out of the role."})
+	return spans(Span{Text: who + " in runs the condition would shut out of grant " + n + ", so narrowing grant " + n + " alone does not shut them out of the role."})
 }
 
 // listed is the values of the list a narrowing replaced, in the order the
@@ -2471,7 +2227,7 @@ func listed(raw []byte, added aws.Addition) []string {
 		return nil
 	}
 	var values []string
-	if json.Unmarshal(raw[added.Offset:added.Offset+added.Length], &values) != nil {
+	if jsonread.Unmarshal(raw[added.Offset:added.Offset+added.Length], &values) != nil {
 		return nil
 	}
 	return values
@@ -2492,7 +2248,7 @@ func (r *reading) narrowEdit(i int, n Narrowing, added aws.Addition, edited []by
 		LastLine:     r.lay.line(at.end - 1),
 		Leaf:         Leaf{Text: w.Text, Member: "Principal." + w.Member, Line: r.lay.line(w.Start), Start: w.Start, End: w.End},
 		GrantNumbers: []int{i + 1},
-		SHA256:       digest(edited),
+		SHA256:       digest(r.asGiven(edited, false)),
 		Adds: &Adds{
 			Conditions: conditionsOf(added.Key, n),
 			Operator:   narrowOperator,

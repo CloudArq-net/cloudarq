@@ -1,18 +1,18 @@
 read as an aws trust policy · version 2012-10-17 · 329 bytes · 17 lines · 1 statement
 sha256 082f33bc922d39dec94c8e7ec5d9e1eee341d7036288806b3c696abd08b0fddf
 
-Nothing outside your company can assume this role.
+Not ruled out: anyone, through aws:464622532012, which Datadog publishes as its own.
 
-  Anyone                exact           No grant is placed with people who have no account anywhere.
-  Anyone on a platform  exact           No grant is placed at a whole platform.
-  A named outsider      exact           No grant is placed with a named outsider.
-  Your AWS accounts     exact  grant 1  aws:464622532012, declared as yours, which Datadog publishes as its own, can assume this role.
-  Your people           exact           No grant trusts a SAML provider declared as yours.
+  Anyone                unknown  grant 1  Anyone could assume this role: it trusts the principals of aws:464622532012, declared as yours, which Datadog publishes as its own; who can act as them is not followed.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
 
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
 owners declared  aws:464622532012
 
-grant 1 of 1 · statement[0] · Allow · aws:sts · yours · exact
+grant 1 of 1 · statement[0] · Allow · aws:sts · anyone · unknown
 This role admits any AWS principal whose aws:principalaccount is 464622532012 and whose sts:externalid is 3f1c9a7e2b8d4c6fa0e5d1b7c9f2a4e8.
 Who holds those identities now is not computed here: no network request is made.
 

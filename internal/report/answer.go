@@ -68,6 +68,11 @@ const (
 	MaxTokenBytes    = 16 << 10
 )
 
+// MaxDeclarationBytes bounds the owners declared, the engine's bound on a
+// whole declaration: a reader of owners stops one byte past it, which is
+// enough for the engine to refuse them.
+const MaxDeclarationBytes = ring.MaxDeclarationBytes
+
 // target is the role the policy is attached to, which a trust policy does
 // not name; the engine reads no account to find it.
 var target = trust.TargetRef{Kind: "role"}
@@ -88,10 +93,16 @@ var vocabulary = aws.DocumentedKeys(registry.AWSDocumentsConditionKey, registry.
 // keeps its headline: a ring nobody placed a grant in is itself an answer,
 // and nothing was read to give it.
 type Answer struct {
-	V        int       `json:"v"`
-	Error    string    `json:"error,omitempty"`
-	Document *Document `json:"document,omitempty"`
-	Grants   []Grant   `json:"grants"`
+	V     int    `json:"v"`
+	Error string `json:"error,omitempty"`
+	// Unwrapped says what was taken off the bytes given to reach the
+	// trust policy answered: the output of aws iam get-role or
+	// list-roles around it, or its URL encoding (given.go). Absent when
+	// the bytes given were the policy. The document and its statements
+	// are located in the policy as unwrapped.
+	Unwrapped string    `json:"unwrapped,omitempty"`
+	Document  *Document `json:"document,omitempty"`
+	Grants    []Grant   `json:"grants"`
 	// Headline is the one sentence the answer opens on: the class of identity
 	// furthest from the user that can assume the role, and every line
 	// beside the rings that holds a grant, which it never omits.
@@ -104,8 +115,11 @@ type Answer struct {
 	// cannot place, SAML sign-ins and cloud services, one row each when it
 	// holds a grant.
 	Beside []Row `json:"beside,omitempty"`
-	// Refused lists the Deny grants, which are in no ring and are never
-	// subtracted from one; Nobody lists the grants that admit no token.
+	// Refused lists the Deny grants, which are in no ring: the rings leave
+	// out a population of an Allow that one refuses whole, hold AWS
+	// principals to the accounts and organisations others spare, and take
+	// nothing else away (refusedWords); Nobody lists the grants that admit
+	// no token, and those left with no population so.
 	Refused *Listing `json:"refused,omitempty"`
 	Nobody  *Listing `json:"nobody,omitempty"`
 	// Declarations echoes the declaration the rings were placed with, so
@@ -129,11 +143,28 @@ type Answer struct {
 	// order of the rows and then of their owners: a name may pass to
 	// another owner, and of an id nothing read says it stays with one.
 	Remarks []string `json:"remarks,omitempty"`
+	// PlacedAgain says the answer is no read: a re-mark gave it, placing an
+	// answer a read kept again for the owners Declarations echoes, and what
+	// it quotes of the document, and the document's digests, are as that
+	// read wrote them (Remark). Every answer a re-mark gives writes it, an
+	// answer placed again from one placed again among them, and no read
+	// writes it.
+	PlacedAgain bool `json:"placedAgain,omitempty"`
 	// beyondABound records that Error is one of the engine's bounds rather
 	// than a reading of the bytes. It is not part of the schema: the JSON
 	// carries the sentence and nothing more, and the terminal rendering is
 	// the only one that adds a second one to it.
 	beyondABound bool
+	// partsNotWhole records that the answer is of a door whose parts a
+	// bundle lists and did not read whole, which leaves anyone at all not
+	// ruled out whatever else the answer holds (Verdict). Not part of the
+	// schema: the rings and the headline already say it.
+	partsNotWhole bool
+	// shapeNamed records that Error names what the bytes given are, which
+	// is not a trust policy in any dialect, or a policy taken off an AWS
+	// shape that the reader refused: the rendering does not send its
+	// reader to another dialect. Not part of the schema.
+	shapeNamed bool
 }
 
 // AzureAnswer is the answer for one workload identity's Microsoft Entra
@@ -250,20 +281,34 @@ type Grant struct {
 	// them again beside its condition. An Azure or a Google Cloud answer's
 	// is null, since no reading of a credential, a provider or a binding
 	// lists them.
-	Unread   []string `json:"unread"`
-	Sentence string   `json:"sentence"`
-	Spans    []Span   `json:"spans"`
-	Caption  string   `json:"caption"`
+	Unread []string `json:"unread"`
+	// OrgPaths is what the conditions on aws:PrincipalOrgPaths of the
+	// grant's statement say of the organisation a caller belongs to, as the
+	// ring read them from the statement's bytes to place the grant
+	// (ring.Facts.Paths), so that a re-mark, which has no statement, places
+	// it by the same reading. Written on a grant of AWS principals, the one
+	// issuer whose place the reading moves, where the statement writes a
+	// condition on the key; absent where it writes none, and on every other
+	// grant.
+	OrgPaths *OrgPaths `json:"orgPaths,omitempty"`
+	Sentence string    `json:"sentence"`
+	Spans    []Span    `json:"spans"`
+	Caption  string    `json:"caption"`
 	// Witness is the decoded payload of one token the grant admits, or ""
-	// when none could be built. WitnessHeading and WitnessCaption are the
-	// words printed over it, in the grant's effect and saying what
-	// the witness proves and what it does not.
+	// when none could be built, and "" on purpose for a grant an AWS service
+	// assumes the role through, since a service holds no token, and for one
+	// Denies of the policy hold (heldWords), which may refuse the token.
+	// WitnessHeading and WitnessCaption are the words printed over it, in
+	// the grant's effect and saying what the witness proves and what it
+	// does not.
 	Witness        string `json:"witness,omitempty"`
 	WitnessHeading string `json:"witnessHeading,omitempty"`
 	WitnessCaption string `json:"witnessCaption,omitempty"`
 	// Placement is where the grant lands: the outermost ring its terms
-	// reach, and each line beside the rings one reaches; or refused, for a
-	// Deny, and nobody, for a grant that admits no token.
+	// reach, and each line beside the rings one reaches, of the populations
+	// no Deny of the policy refuses whole; or refused, for a Deny, and
+	// nobody, for a grant that admits no token or whose every population a
+	// Deny refuses whole.
 	// Values: anyone, platform, outsider, yours, people, saml, service,
 	// refused, nobody.
 	Placement []string `json:"placement,omitempty"`
@@ -274,11 +319,26 @@ type Grant struct {
 	// Populations are where each term lands on its own, in term order, with
 	// the owners that pin it.
 	Populations []Population `json:"populations,omitempty"`
-	// mintsNone is the placement's: no token the issuer mints satisfies
-	// the grant's set, though the set admits someone.
+	// mintsNone is the placement's: nothing the issuer presents satisfies
+	// the grant's set, though the set admits someone: no token the issuer
+	// mints, or no request a service makes, as its statement's conditions
+	// on aws:SourceAccount and aws:SourceArn need a key both absent and
+	// present or share no account (sourcesAdmitNone), or name only other
+	// accounts than the one a service given the role by passing it acts for,
+	// or refuse that one where they need aws:SourceAccount present
+	// (shutOut).
 	mintsNone bool
-	// placedExact is the placement's: the grant is placed, and exactly.
+	// deniedBy are the Denies that refuse the grant whole,
+	// where its placement says they do (ring.Placement.Denied), and nil
+	// otherwise.
+	deniedBy refusers
+	// placedExact is the placement's: the grant is placed, and exactly,
+	// by what its own statement was read to admit, not by the Denies
+	// beside it (pinnedByDenies).
 	placedExact bool
+	// byService is set on a grant an AWS service assumes the role through
+	// (assumedByService), whose caller holds no token.
+	byService bool
 	// request is the parser's: the claims it files the statement's keys
 	// under that describe the request, which the sentence says as the
 	// request's, as the parser's note on each does. Nil for a door's part.
@@ -286,6 +346,29 @@ type Grant struct {
 	// paths is what the conditions on aws:PrincipalOrgPaths of the grant's
 	// statement say, read once for every grant of the statement.
 	paths *aws.PathReading
+	// sources are the grant's statement's conditions on aws:SourceAccount
+	// and aws:SourceArn, where its issuer is a service whose place turns on
+	// them (sourcesRead); nil for any other.
+	sources []aws.SourceCondition
+	// alone is whether its issuer is a service acting for the account's
+	// own resources alone (ring.Facts.ActsForTheAccountAlone), which
+	// sources shutting the account read out leave admitting nobody
+	// (shutOut).
+	alone bool
+	// organisation is whether its issuer is a service acting through its
+	// own role for the AWS Organization the account read is in
+	// (ring.Facts.ActsForTheOrganisation), whose callers are placed with
+	// that Organization, as its caption says.
+	organisation bool
+	// spares is whether it is a Deny read as sparing AWS principals by
+	// their tenancy alone (placed.spares), as its caption says.
+	spares bool
+	// held is what is said of the Denies that hold who the grant lets in
+	// (heldWords), and "" where none does.
+	held string
+	// account is the account read, which sources are read against, and ""
+	// where nobody said, as for a policy read alone.
+	account string
 }
 
 // Sentence is one sentence of the answer: the text, and its spans.
@@ -365,10 +448,30 @@ type Listing struct {
 // the reader's whatever the declaration says, and a role pinned to it
 // nowhere has nothing to say of it.
 type Declarations struct {
-	Normalised   []string         `json:"normalised"`
+	Normalised []string `json:"normalised"`
+	// AnsweredNo are the owners the reader answered are not theirs, each
+	// as a declaration of it, in the order Normalised sorts in. Absent
+	// where they answered none so.
+	AnsweredNo   []string         `json:"answeredNo,omitempty"`
 	RefusedLines []RefusedLine    `json:"refusedLines"`
 	Unmatched    []UnmatchedOwner `json:"unmatched"`
 	Recognitions []Recognition    `json:"recognitions,omitempty"`
+	// Memberships are the accounts the scan read in an AWS Organization,
+	// each with it, in the one answer AWS gave (ring.HeldMember): the
+	// account read, then the account that manages its Organization where
+	// that is another. A scan placed every grant with them, and declaring
+	// the Organization makes them the reader's, so a re-mark, which reads
+	// no bundle, places the grants again with them. Written beside the AWS
+	// account recognised, and empty where the bundle held none, as for an
+	// account read in no Organization, or one whose Organization was
+	// refused or not read; absent beside no account recognised, as for a
+	// pasted policy, beside which no membership is read.
+	Memberships *[]Membership `json:"memberships,omitempty"`
+	// held is the list Memberships points to, and heldIn holds it, the two
+	// a scan's bundle holds at most (heldMembers), so that echoing them
+	// costs a scan's answer nothing beyond its echo.
+	held   []Membership
+	heldIn [2]Membership
 }
 
 // Recognition is one owner recognised as the reader's, in the form a
@@ -378,6 +481,27 @@ type Recognition struct {
 	Sentence    string `json:"sentence"`
 }
 
+// Membership is one account a scan read in an AWS Organization, by their
+// IDs, as the findings' organization names them.
+type Membership struct {
+	Account      string `json:"account"`
+	Organization string `json:"organization"`
+}
+
+// OrgPaths is what the conditions on aws:PrincipalOrgPaths of a statement
+// say of the organisation a caller belongs to (aws.PathReading): the
+// organisations each condition that requires one runs through, every
+// caller belonging to one of each list; the starts of an organisation's
+// id a condition leaves open; the organisations a condition names and
+// requires none of; and whether a condition on the key was not read, or
+// requires no organisation.
+type OrgPaths struct {
+	Pins      [][]string `json:"pins"`
+	Starts    []string   `json:"starts"`
+	Names     []string   `json:"names"`
+	Unsettled bool       `json:"unsettled"`
+}
+
 // RefusedLine is one line of the declaration that declared nothing, by its
 // number and as written, with why.
 type RefusedLine struct {
@@ -385,7 +509,8 @@ type RefusedLine struct {
 	Text string `json:"text"`
 	// Values: not-utf-8, no-namespace, unknown-namespace, claims-not-read,
 	// no-owner, a-repository, not-a-github-owner, not-an-aws-id,
-	// not-a-saml-provider, not-an-issuer-url.
+	// not-a-saml-provider, not-an-issuer-url, not-a-terraform-organization,
+	// answered-both, recognised-as-yours.
 	Reason   string `json:"reason"`
 	Sentence string `json:"sentence"`
 }
@@ -442,8 +567,32 @@ type Population struct {
 	// unread-constraint, tenancy-not-recorded, open-tenant,
 	// membership-not-verified, pinned, controlled-tenant, saml-provider,
 	// account-saml-providers, service-principal, any-service,
-	// service-intermediary.
-	Basis  string  `json:"basis"`
+	// service-intermediary, service-account-workload,
+	// service-organisation-workload, callers-not-followed.
+	Basis string `json:"basis"`
+	// Ground is what binds the service a population lets in to the role's
+	// own account, apart from the basis, so that a reader counting by basis
+	// counts as before; one rule for every service. trust-condition: the
+	// trust binds it to the account read by a condition of its own, the
+	// statement's conditions on aws:SourceAccount or aws:SourceArn holding
+	// every request to that account, or a Deny on the service or on "*"
+	// refusing every request its conditions do not spare, sparing that
+	// account alone; on whatever basis the service has otherwise, a Deny
+	// moving none. pass-rule: otherwise, for a service a row records the
+	// role as passed to, IAM's rule that a role can be passed only to a
+	// service of its own account, whatever the statement writes: Lambda,
+	// EC2 and ECS tasks, on basis service-account-workload, or on basis
+	// service-principal where read with no account under a condition
+	// naming one, which may not be the role's own. service-linked:
+	// otherwise, for a service the table of linked workloads lists, the
+	// role being the service-linked role AWS made for it, whose own pages
+	// say it acts through that role for the account's own resources, and
+	// which AWS Organizations gives no trusted access; on basis
+	// service-account-workload. Absent where none holds, as for a service
+	// read alone with no account whose row records no passing, and on
+	// every population that is not one service's, the face of "*" among
+	// them.
+	Ground string  `json:"ground,omitempty"`
 	Owners []Owner `json:"owners"`
 	// Way is who the population is and how the policy lets it in, in words,
 	// with the principal as the statement writes it.
@@ -485,6 +634,14 @@ type Owner struct {
 	// what they said from what the scan did.
 	Recognised bool `json:"recognised,omitempty"`
 	Recyclable bool `json:"recyclable"`
+	// NotYours is whether the reader said the owner is not theirs, which
+	// leaves it theirs by nothing else, not by an Organization declared
+	// that may hold it: an owner pinned so is a named outsider, a SAML
+	// provider's sign-ins too, not known, since the No says whose the
+	// provider is and not whom it signs in. A No about an owner the
+	// scan recognises is refused (recognised-as-yours), so no such owner
+	// carries it. Absent where they did not say so.
+	NotYours bool `json:"notYours,omitempty"`
 	// Listed is the vendor that publishes the owner as its own AWS
 	// account, where the grant names it by an ARN in the partition the
 	// vendor publishes it in; nil for every other owner. It names the owner
@@ -583,7 +740,7 @@ type Span struct {
 
 // Admits reads a trust policy and renders the answer as JSON, with no owner
 // declared. It is what the WebAssembly engine's admits returns.
-func Admits(policy []byte) []byte { return admitsWith(nil, policy, nil, nil) }
+func Admits(policy []byte) []byte { return admitsWith(nil, policy, nil, "", nil) }
 
 // AppendAdmits appends to dst the answer Admits renders and returns the
 // extended buffer. The WebAssembly engine writes each answer into the
@@ -592,63 +749,104 @@ func Admits(policy []byte) []byte { return admitsWith(nil, policy, nil, nil) }
 // collector for a block of that size and for each smaller one it grew
 // through, and on the 50-statement policy the collector answered those by
 // doubling linear memory once more.
-func AppendAdmits(dst, policy []byte) []byte { return admitsWith(dst, policy, nil, nil) }
+func AppendAdmits(dst, policy []byte) []byte { return admitsWith(dst, policy, nil, "", nil) }
 
 // AdmitsFor reads a trust policy and the owners the user declares as
 // theirs, one declaration a line, and renders the answer as JSON. With no
 // owners it is Admits, byte for byte.
-func AdmitsFor(policy, owners []byte) []byte { return admitsWith(nil, policy, owners, nil) }
+func AdmitsFor(policy, owners []byte) []byte { return admitsWith(nil, policy, owners, "", nil) }
 
 // admitsWith is the one path the entry points take, kept out of line so
 // that the WebAssembly engine carries the reading of a policy once. A
-// scan's findings take it too, with the owners they recognise as the
-// reader's; a policy pasted on its own has none.
+// scan's findings take it too, with the account they read and the owners
+// they recognise as the reader's; a policy pasted on its own has neither.
 //
 //go:noinline
-func admitsWith(dst, policy, owners []byte, recognised []ring.Declaration) []byte {
+func admitsWith(dst, policy, owners []byte, account string, recognised []ring.Declaration) []byte {
 	e := &encoder{b: dst}
-	e.answer(admitsRecognising(policy, owners, recognised))
+	e.answer(admitsRecognising(policy, owners, account, recognised))
 	return e.b
 }
 
-func admits(policy, owners []byte) Answer { return admitsRecognising(policy, owners, nil) }
+func admits(policy, owners []byte) Answer { return admitsRecognising(policy, owners, "", nil) }
 
 // admitsRecognising is the answer with the owners declared and those
 // recognised as the reader's without a declaration, which the classifier
-// places alike and the answer keeps apart.
-func admitsRecognising(policy, owners []byte, recognised []ring.Declaration) Answer {
-	a, _ := answerPlaced(policy, owners, recognised, "")
+// places alike and the answer keeps apart, the policy read as a role of
+// account ("" where nobody said whose).
+func admitsRecognising(policy, owners []byte, account string, recognised []ring.Declaration) Answer {
+	a, _ := answerPlaced(policy, owners, account, "", recognised, "")
 	return a
 }
 
 // answerPlaced is admitsRecognising's answer and the placing it was built
 // from, nil when the policy or the owners were not read and nothing was
-// placed. A scan's findings place the same grants again with each owner
-// they ask about, so they take both and read the policy once.
-func answerPlaced(policy, owners []byte, recognised []ring.Declaration, rcps string) (Answer, *placing) {
+// placed, the policy read as a role in partition, the one a scan's bundle
+// names, or "" where nobody said (readPolicyIn). A scan's findings place
+// the same grants again with each owner they ask about, so they take both
+// and read the policy once.
+//
+// rcps is why the organisation's resource control policies do not apply,
+// as the bundle records it (Bundle.rcpsDoNotApply), which the answer
+// writes. Where it is that AWS made the role for a service, the one fact a
+// bundle gives of a role that a trust policy does not carry, the
+// classifier is told so too (reading.serviceLinked): the answer then says
+// of itself why its service grants were placed as they were.
+//
+// The bytes may wrap the trust policy or be no trust policy at all
+// (given.go): the policy they wrap is answered, with what was taken off,
+// and bytes that are no trust policy are answered with what they are and
+// no grant, whether a person pasted them or a bundle holds them.
+func answerPlaced(given, owners []byte, account, partition string, recognised []ring.Declaration, rcps string) (Answer, *placing) {
+	return answerPlacedIn(given, owners, account, partition, recognised, rcps, false, nil)
+}
+
+// answerPlacedIn is answerPlaced for a role of a scan's bundle, inNone
+// whether AWS answered the scan that the account is in no Organization
+// (Bundle.inNoOrganisation), which the classifier is told
+// (reading.inNoOrganisation), and c the roles of the bundle a grant to an
+// AWS principal of the reader's is followed through (inbound.go);
+// answerPlaced tells it nobody said, and follows no role.
+func answerPlacedIn(given, owners []byte, account, partition string, recognised []ring.Declaration, rcps string, inNone bool, c *callers) (Answer, *placing) {
 	a := Answer{V: Version, Grants: []Grant{}}
-	r, err := readPolicy(policy)
-	if err != nil {
-		a.Error, a.beyondABound = err.Error(), beyondABound(err)
+	g := givenAs(given)
+	if g.refused != "" {
+		a.Error, a.shapeNamed = g.refused, g.named
 		return a, nil
 	}
-	declared := ring.ReadDeclarations(string(owners))
+	r, err := readPolicyIn(g.policy, partition, nil)
+	if err != nil {
+		// A policy taken off the bytes given is refused where it was
+		// written, and of an AWS shape: no other dialect is suggested.
+		a.Error, a.beyondABound, a.shapeNamed = g.notRead(err), beyondABound(err), g.unread != ""
+		return a, nil
+	}
+	declared := ring.ReadDeclarations(string(owners), recognised...)
 	if declared.Overrun != nil {
 		// A declaration past its bounds is refused whole, as a document past
 		// its bounds is: the document was not the fault, so nothing is said
 		// about its dialect.
 		return Answer{V: Version, Error: overrunWords(*declared.Overrun), Grants: []Grant{}, beyondABound: true}, nil
 	}
+	a.Unwrapped = g.unwrapped
 	a.Document, a.RCPsDoNotApply = r.document(), rcps
-	p := &placing{read: r, declared: declared, recognised: recognised, placed: r.place(declared.Owners, recognised...)}
+	if g.whole != nil {
+		// Read in place, the policy is as long as the text given and
+		// breaks its lines where that does; its digest is of that text,
+		// and so is the digest of each edit, with the edit made.
+		a.Document.SHA256 = digest(g.whole)
+		r.given, r.at = g.whole, [2]int{g.start, g.end}
+	}
+	r.serviceLinked, r.inNoOrganisation, r.callers = rcps == rcpsServiceLinked, inNone, c
+	p := &placing{read: r, declared: declared, account: account, recognised: recognised, placed: r.place(declared, account, recognised...)}
 	refusals := deniesOf(r.grants)
 	for i := range r.grants {
-		grant, err := r.grant(i, p.placed[i].placement)
+		grant, err := r.grant(i, &p.placed[i])
 		if err != nil {
 			return Answer{V: Version, Error: fmt.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, p
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = p.placed[i].stated(r.grants[i], refusals)
-		r.ways(i, p.placed[i], &grant, a.Document)
+		r.ways(i, &p.placed[i], &grant, a.Document)
 		a.Grants = append(a.Grants, grant)
 	}
 	a.fixes(r, p)
@@ -656,17 +854,99 @@ func answerPlaced(policy, owners []byte, recognised []ring.Declaration, rcps str
 	return a, p
 }
 
+// toldBound reports whether the classifier is told whether the trust
+// binds a grant's service to the account read by a condition of its own
+// (ring.Facts.Bound): an Allow's grant of a service, any service, in a
+// policy read as a role of an account. A grant whose effect was not read
+// may be a Deny, whose conditions bind nothing, and so is told nothing.
+func toldBound(g trust.Grant, account string) bool {
+	return g.Effect == trust.Allow && account != "" && strings.HasPrefix(string(g.Issuer), aws.ServiceIssuerPrefix)
+}
+
+// unreadDenies are the issuers of the Deny grants of a policy that are not
+// read exactly, "" among them for a face of "*" or a principal the parser
+// could not read, which may refuse any issuer's: each may refuse a request
+// on a condition the engine does not evaluate, or apply to more than its
+// set says.
+func unreadDenies(grants []trust.Grant) map[trust.IssuerRef]bool {
+	out := map[trust.IssuerRef]bool{}
+	for _, d := range grants {
+		if d.Effect == trust.Deny && !d.Exact() {
+			out[d.Issuer] = true
+		}
+	}
+	return out
+}
+
+// underCondition reports whether a statement of the policy that may let in or
+// refuse what a grant admits writes a condition, as far as the grants
+// show: the grant's own set is not exact, so a condition was left unread,
+// or does not admit every token, so one was read; or a Deny of the same
+// issuer, or of none, is not read exactly (unreadDenies). A Deny read
+// exactly and admitting nobody, as one whose actions do not include the
+// grant's, refuses nothing of it, and one read exactly refusing it whole
+// leaves nothing to say of a condition.
+func underCondition(g trust.Grant, unreadDenies map[trust.IssuerRef]bool) bool {
+	return !g.Exact() || !g.Admits.IsTop() || unreadDenies[g.Issuer] || unreadDenies[""]
+}
+
+// heldService reports whether a grant's principal is a service the table
+// of held workloads lists, which the statement's conditions on
+// aws:SourceAccount and aws:SourceArn may hold to the account read, as its
+// words then say; those conditions are read for its grants, and for those
+// of a service acting for the account's own resources alone
+// (sourcesRead), alone.
+func heldService(issuer trust.IssuerRef) bool {
+	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	if !ok {
+		return false
+	}
+	_, held := aws.HeldWorkloadOf(name)
+	return held
+}
+
+// sourcesRead reports whether a grant's principal is a service whose place
+// turns on the statement's conditions on aws:SourceAccount and
+// aws:SourceArn: one the table of held workloads lists (heldService), or
+// one acting for the account's own resources alone, as the classifier
+// reads that of the facts it is given (ring.Facts.ActsForTheAccountAlone,
+// where facts carries ServiceLinked), so that conditions naming only other
+// accounts, or refusing its own where they need aws:SourceAccount present,
+// admit none of its requests. Those conditions are read for such a
+// service's grants alone.
+func sourcesRead(issuer trust.IssuerRef, facts ring.Facts) bool {
+	return facts.ActsForTheAccountAlone(issuer) || heldService(issuer)
+}
+
+// heldByStatement reports whether the grant's principal is a service the
+// table of held workloads lists and its statement's conditions hold it to
+// the account read (ring.Facts.HeldByStatement), which its how line and
+// its fix then say. ECS tasks placed as acting for the account's own tasks
+// by passing alone are placed so all the same, and their fix says what
+// Lambda's does.
+func (p *placed) heldByStatement() bool {
+	return heldService(p.issuer) && p.facts.HeldByStatement()
+}
+
 // place classifies every grant: the census's facts for its issuer, what
 // the parser reads of the statement it came from, whether it modelled the
-// grant's principal and who a grant with no issuer admits, and the owners
-// declared and recognised, which the one classifier places alike. A policy
-// names few issuers, so each issuer's facts are read once a call rather
-// than once a grant.
-func (r *reading) place(declared []ring.Declaration, recognised ...ring.Declaration) []placed {
-	mine := ownership{declared: declared, recognised: recognised}
-	everyOwner := mine.all()
+// grant's principal and who a grant with no issuer admits, the account
+// read, which a service's conditions are read against (sourcesRead), the
+// Organization the memberships recognised hold it in (ring.HeldIn), which
+// a service acting for that Organization is placed with
+// (ring.Facts.ActsForTheOrganisation), and the owners declared and
+// recognised, which the one classifier places alike. A policy names few
+// issuers, so each issuer's facts are read once a call rather than once a
+// grant.
+func (r *reading) place(declared ring.Declarations, account string, recognised ...ring.Declaration) []placed {
+	mine := owning(declared, recognised)
+	everyOwner := mine.given()
+	r.account = account
+	organisation := ring.HeldIn(account, recognised)
 	var lookedUp []placed
 	out := make([]placed, len(r.grants))
+	bounding, unread := map[trust.IssuerRef]bool{}, unreadDenies(r.grants)
+	denied := r.denials()
 	for i, g := range r.grants {
 		issuer := g.Issuer
 		at := slices.IndexFunc(lookedUp, func(p placed) bool { return p.issuer == issuer })
@@ -680,7 +960,42 @@ func (r *reading) place(declared []ring.Declaration, recognised ...ring.Declarat
 		p.facts.Issuerless = s.IssuerlessPopulation()
 		p.facts.PrincipalModelled = s.ModelsPrincipalOf(g)
 		p.facts.Paths = &r.paths[r.statements[i]]
-		p.number, p.placement, p.grant = i+1, ring.Classify(g, p.facts, everyOwner), &r.grants[i]
+		p.facts.Sources, p.facts.Account, p.facts.Bound = nil, "", false
+		p.facts.ServiceLinked, p.facts.Organisation, p.facts.InNoOrganisation = r.serviceLinked, organisation, r.inNoOrganisation
+		if read, told := sourcesRead(g.Issuer, p.facts), toldBound(g, r.account); read || told {
+			sources := aws.SourceAccounts(s.Raw)
+			if read {
+				p.facts.Sources, p.facts.Account = &sources, r.account
+			}
+			if told {
+				refused, seen := bounding[g.Issuer]
+				if !seen {
+					refused = slices.ContainsFunc(r.doc.Statements, func(d aws.Statement) bool { return d.RefusesBeyond(g.Issuer, r.account) })
+					bounding[g.Issuer] = refused
+				}
+				p.facts.Bound = refused || sources.HoldsTo(r.account)
+			}
+		}
+		p.number, p.grant = i+1, &r.grants[i]
+		p.spares = denied.sparing(p.number)
+		placedAs := func(g trust.Grant) placed {
+			p := p
+			p.conditioned = underCondition(g, unread)
+			denied.facts(&p.facts, g)
+			placement, followed := r.callers.follow(g, ring.Classify(g, p.facts, everyOwner), r.account, r.read.OfAUser(i))
+			p.placement, p.refusers = refusing(r.grants, g, placement)
+			p.followed = followed
+			return p
+		}
+		p = placedAs(g)
+		// a caller the names there are now keep out is read by every other, and
+		// so is a user a Deny holds to an owner, whom it may spare by another
+		nobody, user, pops := p.placement.Outcome == ring.Nobody, r.read.OfAUser(i), p.placement.Populations
+		if g, ok := r.read.ByAnyName(i, nobody || user && slices.ContainsFunc(pops, func(pop ring.Population) bool { return pop.DeniesNarrow })); ok {
+			if named := placedAs(g); named.placement.Outcome == ring.Placed && (nobody || !user || len(named.placement.Populations[0].Owners) != len(pops[0].Owners)) {
+				p, r.grants[i] = named, g
+			}
+		}
 		p.principal = principalOf(r.lay.statements[r.statements[i]].principalLeaves(r.written[i]))
 		out[i] = p
 	}
@@ -698,26 +1013,60 @@ type placed struct {
 	placement ring.Placement
 	mine      ownership
 	principal string // as the statement writes it, which names a listed account's partition
+	// conditioned is whether a statement of the policy that may let in or
+	// refuse the grant's issuer writes a condition, as far as the grants
+	// show (underCondition), which the words of a service resting on passing
+	// alone deny.
+	conditioned bool
 	// grant is the grant placed, which the classifier places again beside
 	// other owners to say what declaring them would settle; nil for a
 	// placement no grant of a document was classified for.
 	grant *trust.Grant
+	// refusers are the Denies of the policy that refuse a
+	// population of the grant whole, which the rings leave out (refusing),
+	// none where they refuse none.
+	refusers refusers
+	// spares is whether the grant is a Deny read as sparing AWS principals
+	// by their account, ARN or Organization alone, whose alternatives the
+	// grants of AWS principals beside it are pinned by (ring.Facts.Spared),
+	// as its caption says.
+	spares bool
+	// followed is why each population of the grant placed as the reader's
+	// was moved to anyone, not known, as not followed (callers.follow).
+	followed []notFollowed
 }
 
 // ownership is the owners a grant is placed with as the reader's: those
 // they declared, and those recognised as theirs without a declaration,
 // which only a scan's findings recognise. The classifier is given both and
-// places them alike; the answer says which each owner was.
+// places them alike; the answer says which each owner was. Beside them are
+// the reader's Nos, the owners they said are not theirs, which the
+// classifier is given too and no reader of what is theirs reads.
 type ownership struct {
-	declared, recognised []ring.Declaration
+	declared, recognised, notYours []ring.Declaration
 }
 
-// all is every owner the classifier is given.
+// owning is the ownership of the owners declared and recognised, and the
+// reader's Nos, as read.
+func owning(declared ring.Declarations, recognised []ring.Declaration) ownership {
+	return ownership{declared: declared.Owners, recognised: recognised, notYours: declared.NotYours}
+}
+
+// all is every owner placed as the reader's.
 func (m ownership) all() []ring.Declaration {
 	if len(m.recognised) == 0 {
 		return m.declared
 	}
 	return slices.Concat(m.declared, m.recognised)
+}
+
+// given is everything the classifier is given: every owner placed as the
+// reader's, and their Nos.
+func (m ownership) given() []ring.Declaration {
+	if len(m.notYours) == 0 {
+		return m.all()
+	}
+	return slices.Concat(m.all(), m.notYours)
 }
 
 // marks says of an owner the classifier placed as the reader's whether
@@ -748,7 +1097,7 @@ func holdsIn(d ring.Declaration, o ring.Owner) bool {
 // each owner marked as declared, recognised, both or neither, and as listed
 // by the vendor that publishes it. It names no rule a population meets: the
 // rules are of a trust policy's ways in (stated), and none is of a door's.
-func (p placed) landed() ([]string, string, []Population) {
+func (p *placed) landed() ([]string, string, []Population) {
 	places, state, populations := placementOf(p.placement)
 	for i, pop := range p.placement.Populations {
 		for j, o := range pop.Owners {
@@ -762,11 +1111,11 @@ func (p placed) landed() ([]string, string, []Population) {
 // stated is where grant g, placed as p, lands in the answer's vocabulary,
 // each owner marked as declared, recognised, both or neither, and each
 // population with the rule it meets, read with its owners so marked and
-// beside refusals, the Deny grants of its policy read exactly.
-func (p placed) stated(g trust.Grant, refusals []trust.Grant) ([]string, string, []Population) {
+// beside refusals, the Deny grants of its policy.
+func (p *placed) stated(g trust.Grant, refusals []trust.Grant) ([]string, string, []Population) {
 	places, state, populations := p.landed()
 	for i, pop := range p.placement.Populations {
-		populations[i].Finding = findingOf(wayIn{grant: g, pop: pop, owners: populations[i].Owners, refusals: refusals})
+		populations[i].Finding = findingOf(&wayIn{grant: g, pop: pop, owners: populations[i].Owners, refusals: refusals, spared: p.facts.Spared})
 	}
 	return places, state, populations
 }
@@ -784,9 +1133,12 @@ func placementOf(p ring.Placement) ([]string, string, []Population) {
 	for i, pop := range p.Populations {
 		owners := make([]Owner, len(pop.Owners))
 		for j, o := range pop.Owners {
-			owners[j] = Owner{Label: withoutControls(ownerLabel(o)), Declaration: o.Declaration(), Scope: o.Scope.String(), Kind: o.Kind.String(), Value: o.Value, Name: o.Name, Declared: o.Declared, Recyclable: o.Recyclable}
+			owners[j] = Owner{Label: withoutControls(ownerLabel(o)), Declaration: o.Declaration(), Scope: o.Scope.String(), Kind: o.Kind.String(), Value: o.Value, Name: o.Name, Declared: o.Declared, Recyclable: o.Recyclable, NotYours: o.NotYours}
 		}
 		populations[i] = Population{Term: pop.Term, Place: pop.Place.String(), State: pop.State.String(), Basis: pop.Basis.String(), Owners: owners}
+		if pop.Ground != ring.GroundNotRead {
+			populations[i].Ground = pop.Ground.String()
+		}
 	}
 	return places, p.State.String(), populations
 }
@@ -804,32 +1156,63 @@ type reading struct {
 	// grant did not read: reading them again would spend the document's
 	// budget again.
 	read aws.Reading
+	// given is the text the policy was read in place inside, and at where
+	// the policy stands in it (given.go); nil where the policy read is the
+	// text given. An edit's digest is of the text given with the edit made.
+	given []byte
+	at    [2]int
 	// paths is, for each statement, what its conditions on
 	// aws:PrincipalOrgPaths say, read from its bytes once for every grant
 	// of it: a statement naming many principals is as many grants, and
 	// read again for each it would cost their number times its length.
 	paths []aws.PathReading
+	// account is the account read, as place was given it: the AWS account
+	// whose role the policy is, where a scan's bundle says so, and ""
+	// before place or where nobody said.
+	account string
+	// partition is the partition the policy was read in (readPolicyIn),
+	// which a policy written from it is read in too.
+	partition string
+	// serviceLinked is whether the policy is the trust of a role AWS made
+	// for the one service it admits, as a scan's bundle shows (managedBy),
+	// which the classifier is told of every grant (ring.Facts.ServiceLinked);
+	// false for a policy read alone, and for one written from it, which is
+	// not the trust AWS wrote.
+	serviceLinked bool
+	// inNoOrganisation is whether AWS answered the scan that read the
+	// policy's account that the account is in no AWS Organization, which
+	// the classifier is told of every grant
+	// (ring.Facts.InNoOrganisation); false for a policy read alone, and
+	// for one written from it.
+	inNoOrganisation bool
+	// callers is the roles of the scan's bundle a grant placed as the
+	// reader's is followed through (callers.follow), and nil for a policy
+	// read alone; a policy written from it is placed with the same.
+	callers *callers
 }
 
-func readPolicy(policy []byte) (reading, error) { return readPolicyAfter(policy, nil) }
+func readPolicy(policy []byte) (*reading, error) { return readPolicyIn(policy, "", nil) }
 
-// readPolicyAfter is readPolicy, for a policy written from the one prior
+// readPolicyIn is readPolicy, for the trust policy of a role in partition,
+// the one a scan's bundle names, or "" where nobody said, which reads it
+// in aws (aws.Document.In); and for a policy written from the one prior
 // read, where prior is not nil: its value lists written as prior's are
 // read once, in prior (aws.Document.ReadAfter).
-func readPolicyAfter(policy []byte, prior *aws.Reading) (reading, error) {
+func readPolicyIn(policy []byte, partition string, prior *aws.Reading) (*reading, error) {
 	if len(policy) > MaxDocumentBytes {
-		return reading{}, bounded{fmt.Errorf("the document is longer than %d bytes, the most the engine reads, and AWS accepts a role trust policy of at most 8192 characters", MaxDocumentBytes)}
+		return nil, bounded{fmt.Errorf("the document is longer than %d bytes, the most the engine reads, and AWS accepts a role trust policy of at most 8192 characters", MaxDocumentBytes)}
 	}
 	if err := nesting(policy, MaxDocumentNesting, "document"); err != nil {
-		return reading{}, bounded{err}
+		return nil, bounded{err}
 	}
 	d, err := aws.ParseTrustPolicy(policy)
 	if err != nil {
-		return reading{}, err
+		return nil, err
 	}
+	d = d.In(partition)
 	lay, err := layoutOf(policy, d)
 	if err != nil {
-		return reading{}, err
+		return nil, err
 	}
 	var read aws.Reading
 	if prior != nil {
@@ -837,11 +1220,11 @@ func readPolicyAfter(policy []byte, prior *aws.Reading) (reading, error) {
 	} else {
 		read = d.Read(target, vocabulary)
 	}
-	r := reading{raw: policy, doc: d, lay: lay, grants: read.Grants, written: read.Written, read: read}
+	r := &reading{raw: policy, doc: d, lay: lay, grants: read.Grants, written: read.Written, read: read, partition: partition}
 	for i, g := range r.grants {
 		s, ok := statementOf(g, d)
 		if !ok {
-			return reading{}, fmt.Errorf("grant %d: its source is not one of the document's statements", i+1)
+			return nil, fmt.Errorf("grant %d: its source is not one of the document's statements", i+1)
 		}
 		r.statements = append(r.statements, s)
 	}
@@ -929,8 +1312,9 @@ func digest(b []byte) string {
 }
 
 // grant is the answer's grant i, which its placement tells whether a token
-// the issuer mints satisfies it.
-func (r *reading) grant(i int, placement ring.Placement) (Grant, error) {
+// the issuer mints satisfies it, and which Denies refuse it whole.
+func (r *reading) grant(i int, p *placed) (Grant, error) {
+	placement := p.placement
 	g := r.grants[i]
 	s := r.statements[i]
 	at := r.lay.statements[s]
@@ -938,56 +1322,304 @@ func (r *reading) grant(i int, placement ring.Placement) (Grant, error) {
 		Number:    i + 1,
 		Statement: s,
 		Sid:       r.doc.Statements[s].Sid,
-		Issuer:    string(g.Issuer),
-		Effect:    string(g.Effect),
-		Exact:     g.Exact(),
-		Empty:     g.Admits.IsEmpty(),
-		Top:       g.Admits.IsTop(),
-		Admits:    g.Admits.String(),
-		Terms:     [][]Claim{},
 		Notes:     notesOf(g, s, at),
-		mintsNone: placement.MintsNone,
-		paths:     &r.paths[s],
+		OrgPaths:  orgPathsOf(g.Issuer, r.paths[s]),
 	}
-	out.placedExact = placement.Outcome == ring.Placed && placement.State == ring.StateExact
+	out.placedExact = placement.Outcome == ring.Placed && placement.State == ring.StateExact && !pinnedByDenies(placement)
 	if unread, request, found := r.read.Unread(s, r.written[i], g.Issuer); found {
 		out.Unread, out.request = unreadOf(unread), request
 	}
-	out.Beyond = g.Effect == trust.Allow && out.Exact && !out.Empty && g.WithoutAudience().IsTop()
 	if at.principalLine != 0 {
 		w := at.issuerWritten(g.Issuer)
 		out.IssuerWritten = &w
 	}
-	for _, term := range g.Admits.Terms() {
-		rows, err := rowsOf(term, at, out.Notes, g.Issuer)
-		if err != nil {
-			return Grant{}, err
+	if err := out.settle(g, p, func(claim string) []Written { return at.keysFor(claim, g.Issuer) }); err != nil {
+		return Grant{}, err
+	}
+	if sourcesRead(g.Issuer, p.facts) {
+		out.sources, out.account = aws.SourceConditions(r.doc.Statements[s].Raw), r.account
+	}
+	out.alone = p.facts.ActsForTheAccountAlone(g.Issuer)
+	sourceNotes(out.Notes, out.sources, sourceEnding(g.Issuer, out.alone, out.sources, r.account, placement))
+	out.Spans = stripped(sentenceOf(g, &out))
+	out.Sentence = plain(out.Spans)
+	return out, nil
+}
+
+// orgPathsOf is what a grant of issuer keeps of the conditions on
+// aws:PrincipalOrgPaths of its statement, read as the ring read them: the
+// reading, for a grant of AWS principals, the one issuer the ring reads it
+// for (ring.Facts.Paths), where the statement writes a condition on the
+// key, every one of which the reading says something of; nil for every
+// other grant, and where the reading says nothing, which places a grant as
+// no reading does.
+func orgPathsOf(issuer trust.IssuerRef, r aws.PathReading) *OrgPaths {
+	if issuer != aws.AWSPrincipalIssuer || len(r.Pins) == 0 && r.Starts == nil && r.Names == nil && !r.Unsettled {
+		return nil
+	}
+	out := &OrgPaths{Pins: [][]string{}, Starts: append([]string{}, r.Starts...), Names: append([]string{}, r.Names...), Unsettled: r.Unsettled}
+	for _, pin := range r.Pins {
+		ids := make([]string, 0, len(pin))
+		for _, t := range pin {
+			ids = append(ids, t.ID)
 		}
-		if out.Beyond && !slices.ContainsFunc(rows, func(c Claim) bool { return c.Claim == "sub" }) {
+		out.Pins = append(out.Pins, ids)
+	}
+	return out
+}
+
+// settle says what a grant's own facts settle of it: its issuer and
+// effect, its set and what is true of the set, the rows of its terms, its
+// caption, and the witness with the words over it. It says them from g,
+// from where p places it, which tells whether a token the issuer mints
+// satisfies g, whether a service assumes the role through it and which
+// Denies refuse it whole, whether its service acts for the Organization
+// the account read is in, and what the conditions on aws:PrincipalOrgPaths
+// of its statement say, as p was placed by them; from the notes out
+// carries, and from written, where the document writes each claim; from
+// nothing else, so a re-mark, which has no policy to read, says them again
+// from what an answer keeps (settledAgain).
+func (out *Grant) settle(g trust.Grant, p *placed, written func(claim string) []Written) error {
+	placement := p.placement
+	out.deniedBy, out.paths = refusers{}, p.facts.Paths
+	if placement.Denied {
+		out.deniedBy = p.refusers
+	}
+	out.Issuer, out.Effect = string(g.Issuer), string(g.Effect)
+	out.Exact, out.Empty, out.Top, out.Admits = g.Exact(), g.Admits.IsEmpty(), g.Admits.IsTop(), g.Admits.String()
+	out.Beyond = g.Effect == trust.Allow && out.Exact && !out.Empty && g.WithoutAudience().IsTop()
+	out.mintsNone, out.byService = placement.MintsNone, assumedByService(g, placement)
+	out.organisation = p.facts.ActsForTheOrganisation(g.Issuer)
+	out.spares, out.held = p.spares, heldWords(p)
+	// A service that assumes the role holds no token, so the table names no
+	// subject for it and no token is offered as one the grant admits: a
+	// payload of {} under "whoever holds a token like this is admitted" says
+	// that anyone with an empty token gets in.
+	out.Terms = [][]Claim{}
+	for _, term := range g.Admits.Terms() {
+		rows, err := rowsOf(term, written, out.Notes, g.Issuer)
+		if err != nil {
+			return err
+		}
+		if out.Beyond && !out.byService && !slices.ContainsFunc(rows, func(c Claim) bool { return c.Claim == "sub" }) {
 			rows = append(rows, unconstrainedSubject())
 		}
 		out.Terms = append(out.Terms, rows)
 	}
-	out.Spans = stripped(sentenceOf(g, out))
-	out.Sentence = plain(out.Spans)
 	out.Caption = captionOf(g, out)
-	if out.mintsNone {
+	out.Witness, out.WitnessHeading, out.WitnessCaption = "", "", ""
+	if out.mintsNone || out.byService || aws.IsSAMLIssuer(g.Issuer) || out.held != "" || placement.Denied && len(p.facts.Spared) > 0 {
 		// No token the issuer mints is one the grant admits, so none is
-		// offered as one: the text AWS would compare is no token's.
-		return out, nil
+		// offered as one: the text AWS would compare is no token's. A
+		// service mints none, and a SAML provider signs assertions. And one
+		// the grant's set holds may be one a Deny of the policy refuses.
+		return nil
 	}
 	witness, unset := witnessOf(g, out.Terms)
 	if out.Witness = witness; out.Witness != "" {
 		out.WitnessHeading = witnessHeading(g.Effect)
 		out.WitnessCaption = witnessCaption(g, out, unset)
 	}
-	return out, nil
+	return nil
 }
 
-// rowsOf renders a term in claim order. A claim no condition key writes
-// came from the Principal element, the only other place a constraint is
-// read from.
-func rowsOf(term eval.Term, at statementLayout, notes []Note, issuer trust.IssuerRef) ([]Claim, error) {
+// noteEnding is the engine's reading a note on aws:SourceAccount or
+// aws:SourceArn ends with, where the grant's placement turns on it
+// (sourceEnding), so that no note contradicts the placement. A reading of
+// the note's key, as holding the service, takes the place of the parser's
+// own consequence, from its first ", so ", and only on a key whose every
+// condition pins (pinsKey): a note may name the key alone, so on a key
+// beside a condition that pins nothing it may be that condition's, which
+// holds nothing. A reading of the whole statement (ofStatement), as
+// admitting no request, follows the parser's words whole, on every note
+// on either key, whatever any one condition on it says. The zero value
+// ends no note.
+type noteEnding struct {
+	text        string
+	ofStatement bool
+}
+
+// sourceNotes ends each note sourceNoteEnds says ends so with ending.
+// Every other note keeps the parser's words alone.
+func sourceNotes(notes []Note, conditions []aws.SourceCondition, ending noteEnding) {
+	for i := range notes {
+		if !sourceNoteEnds(conditions, notes[i].Claim, ending) {
+			continue
+		}
+		said := notes[i].Message
+		if at := strings.Index(said, ", so "); at >= 0 && !ending.ofStatement {
+			said = said[:at]
+		}
+		said += ending.text
+		notes[i].Message, notes[i].written = said, said
+	}
+}
+
+// sourceNoteEnds reports whether a note claiming key ends with ending: on
+// either key where it is a reading of the statement, on a key whose every
+// condition pins where it is one of the key, and on none where it is the
+// zero value.
+func sourceNoteEnds(conditions []aws.SourceCondition, key string, ending noteEnding) bool {
+	switch {
+	case ending.text == "":
+		return false
+	case ending.ofStatement:
+		return key == "aws:sourceaccount" || key == "aws:sourcearn"
+	}
+	return pinsKey(conditions, key)
+}
+
+// pinsKey reports whether the conditions name key, lower-cased, at least
+// once, and each condition on it pins accounts.
+func pinsKey(conditions []aws.SourceCondition, key string) bool {
+	found := false
+	for _, c := range conditions {
+		if c.Key != key {
+			continue
+		}
+		if c.Pin == nil {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// sourceEnding is how a note on aws:SourceAccount or aws:SourceArn of a
+// grant of issuer ends where its placement turns on what the statement's
+// conditions on those keys say together (aws.SourceReadingOf): heldNote
+// where they hold a held service to the account read and it acts for the
+// account's own resources, admitsNoneNote where they admit no request and
+// it admits nobody for that (sourcesAdmitNone), shutOutEnding where they
+// admit none a service acting for the account's own resources alone
+// (alone) makes and it admits nobody for that (shutOut); the zero value
+// where its placement does not turn on them.
+func sourceEnding(issuer trust.IssuerRef, alone bool, conditions []aws.SourceCondition, account string, placement ring.Placement) noteEnding {
+	switch {
+	case sourcesAdmitNone(conditions, placement.MintsNone):
+		return admitsNoneNote(aws.SourceReadingOf(conditions))
+	case shutOut(alone, conditions, account, placement.MintsNone):
+		return shutOutEnding(strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix), aws.SourceReadingOf(conditions), account)
+	case heldService(issuer) && aws.SourceReadingOf(conditions).HoldsTo(account) && slices.ContainsFunc(placement.Populations, func(p ring.Population) bool { return p.Basis == ring.ServiceAccountWorkload }):
+		return heldNote(strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix))
+	}
+	return noteEnding{}
+}
+
+// sourcesAdmitNone reports whether a grant placed with nobody though its
+// set admits someone (mintsNone) is so because its statement's conditions
+// on aws:SourceAccount and aws:SourceArn admit no request
+// (aws.SourceReading.AdmitsNone): the classifier leaves out every
+// alternative of such a grant.
+func sourcesAdmitNone(conditions []aws.SourceCondition, mintsNone bool) bool {
+	return mintsNone && aws.SourceReadingOf(conditions).AdmitsNone()
+}
+
+// shutOut reports whether a grant placed with nobody though its set admits
+// someone (mintsNone) is so because its service acts for the account's own
+// resources alone (alone, ring.Facts.ActsForTheAccountAlone) and its
+// statement's conditions on aws:SourceAccount and aws:SourceArn, which
+// admit some request, admit none from a resource of the account read
+// (aws.SourceReading.ShutsOut): the classifier leaves out every
+// alternative of such a grant. Conditions that admit no request at all
+// are said so first (sourcesAdmitNone).
+func shutOut(alone bool, conditions []aws.SourceCondition, account string, mintsNone bool) bool {
+	reading := aws.SourceReadingOf(conditions)
+	return mintsNone && alone && !reading.AdmitsNone() && reading.ShutsOut(account)
+}
+
+// actingAlone is why a service acting for the account's own resources
+// alone (ring.Facts.ActsForTheAccountAlone) makes no request but from one
+// of them: IAM lets only this account pass the role to one a row records
+// the role as passed to (aws.Passed), and AWS made a linked service's own
+// role for it to act for this account alone. A sentence says it around
+// the account, before and after it; a note says it whole.
+func actingAlone(service string) (before, after, note string) {
+	if aws.Passed(service) {
+		return ", and only this account, ", ", can pass the role to the service", "only this account can pass the role to the service"
+	}
+	return ", and AWS made this role for the service to act for this account, ", ", alone", "AWS made this role for the service to act for this account alone"
+}
+
+// heldNote is how a note ends on a key holding service to the account's
+// own resources: the set shown does not evaluate the condition, and the
+// engine reads it apart.
+func heldNote(service string) noteEnding {
+	return noteEnding{text: ", so the set shown does not evaluate it; the engine reads it apart, as holding " + service + " to this account's own resources"}
+}
+
+// admitsNoneNote is how a note on either key of conditions that admit no
+// request ends, saying why: absentAndPresentNote where they need a key
+// both absent and present, noAccountInCommonNote where they share no
+// account. Either is true of every such note, whether its condition pins
+// or needs anything or not, since it says what the conditions do
+// together.
+func admitsNoneNote(r aws.SourceReading) noteEnding {
+	if len(r.AbsentAndPresent) > 0 {
+		return absentAndPresentNote
+	}
+	return noAccountInCommonNote
+}
+
+// shutOutEnding is how a note on either key of conditions that shut
+// service, acting for the account's own resources alone, out of the
+// account read (shutOut) ends, saying why: refusedNote where they need
+// aws:SourceAccount present and refuse that account in it
+// (aws.SourceReading.Refused), shutOutNote where their pins name only
+// other accounts. Either is true of every such note, as admitsNoneNote's
+// are.
+func shutOutEnding(service string, r aws.SourceReading, account string) noteEnding {
+	if slices.Contains(r.Refused, account) {
+		return refusedNote(service)
+	}
+	return shutOutNote(service)
+}
+
+// shutOutNote and refusedNote are the two endings shutOutEnding gives,
+// each saying why service acts for the account alone (actingAlone).
+func shutOutNote(service string) noteEnding {
+	_, _, why := actingAlone(service)
+	return noteEnding{text: "; even so, the statement's conditions on aws:SourceAccount and aws:SourceArn name only accounts other than this one, and " + why + ", so no request satisfies the statement", ofStatement: true}
+}
+
+func refusedNote(service string) noteEnding {
+	_, _, why := actingAlone(service)
+	return noteEnding{text: "; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and " + why + ", so no request satisfies the statement", ofStatement: true}
+}
+
+// noAccountInCommonNote and absentAndPresentNote are the two endings
+// admitsNoneNote gives.
+var (
+	noAccountInCommonNote = noteEnding{text: "; even so, the statement's conditions on aws:SourceAccount and aws:SourceArn name no account in common, so no request satisfies the statement", ofStatement: true}
+	absentAndPresentNote  = noteEnding{text: "; even so, one of the statement's conditions on aws:SourceAccount and aws:SourceArn needs its key absent from the request and another needs it present, so no request satisfies the statement", ofStatement: true}
+)
+
+// assumedByService reports whether an AWS service assumes the role through
+// the grant: one service the policy names, or the face of "*" on
+// sts:AssumeRole, which names no issuer and is placed on the line of cloud
+// services and nowhere else, or, in a Deny, the face of "*" read exactly,
+// which the parser reads so only where it refuses every AWS service and
+// nobody else (aws.AWSServices); a Deny's face not read exactly is not
+// applied, and refuses nobody. That face is every AWS service; the AWS
+// principals who call the action are the other face of "*", a grant of its
+// own. A face of "*" placed with anyone, or with a SAML provider's sign-ins
+// as well, is not one. It is said from the grant and its placement alone,
+// so that a re-mark says it again from what an answer keeps.
+func assumedByService(g trust.Grant, placement ring.Placement) bool {
+	if strings.HasPrefix(string(g.Issuer), aws.ServiceIssuerPrefix) {
+		return true
+	}
+	if g.Issuer != "" {
+		return false
+	}
+	return placement.Outcome == ring.Placed && slices.Equal(placement.Places, []ring.Place{ring.Service}) ||
+		g.Effect == trust.Deny && g.Exact()
+}
+
+// rowsOf renders a term in claim order, each claim at the places written
+// gives for it. A claim no condition key writes came from the Principal
+// element, the only other place a constraint is read from.
+func rowsOf(term eval.Term, written func(claim string) []Written, notes []Note, issuer trust.IssuerRef) ([]Claim, error) {
 	rows := []Claim{}
 	for _, k := range eval.Sorted(maps.Keys(term)) {
 		c, err := constraintOf(term[k])
@@ -1000,7 +1632,7 @@ func rowsOf(term eval.Term, at statementLayout, notes []Note, issuer trust.Issue
 			Rendered:   term[k].String(),
 			Words:      c.words(string(k)),
 			Mark:       markOf(c),
-			Written:    at.keysFor(string(k), issuer),
+			Written:    written(string(k)),
 		}
 		if c.Kind == kindUnknown {
 			row.Note = noteOn(notes, string(k))

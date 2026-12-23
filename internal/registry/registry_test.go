@@ -325,9 +325,10 @@ func TestTheFactsTheCorpusRestsOn(t *testing.T) {
 		want   ring.Facts
 	}{
 		// HCP Terraform's tokens name the organization performing the run,
-		// and both subject forms HashiCorp documents lead with it
+		// both subject forms HashiCorp documents lead with it, and it is
+		// declared by name under terraform
 		{"https://app.terraform.io", "HCP Terraform (Terraform Cloud)", ring.Facts{
-			IssuerKind: ring.Shared, AnonymousTokens: ring.No,
+			IssuerKind: ring.Shared, Namespace: ring.NamespaceTerraform, AnonymousTokens: ring.No,
 			Tenancy: &ring.Tenancy{
 				Claims: []ring.TenancyClaim{
 					{Claim: "terraform_organization_name", Scope: ring.ScopeOwner, Kind: ring.KindName, Recyclable: ring.Yes},
@@ -544,6 +545,9 @@ func TestTheNamespaceIsTheCensus(t *testing.T) {
 		{"GitHub's issuer, declared in github", shared(string(github), "github"), ring.NamespaceGitHub},
 		{"another issuer the census declares in github", shared("https://ghe.example.com/_services/token", "github"), ring.NamespaceGitHub},
 		{"GitHub's issuer with no namespace recorded", shared(string(github), ""), ""},
+		{"HCP Terraform's issuer, declared in terraform", shared("https://app.terraform.io", "terraform"), ring.NamespaceTerraform},
+		{"another issuer the census declares in terraform", shared("https://tfe.example.com/", "terraform"), ring.NamespaceTerraform},
+		{"HCP Terraform's issuer with no namespace recorded", shared("https://app.terraform.io", ""), ""},
 		{"a namespace the engine reads no grammar for", shared("https://ci.example.com", "gitlab"), ""},
 		{"the namespace of AWS accounts", shared("https://ci.example.com", "aws"), ""},
 		{"the namespace of SAML providers", shared("https://ci.example.com", "saml"), ""},
@@ -1059,5 +1063,41 @@ func TestAValueTheClassifierDoesNotKnowNamesNobody(t *testing.T) {
 		if got := characters(c.set); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("characters %q: %+v, want %+v", c.set, got, c.want)
 		}
+	}
+}
+
+// TestADeclaredNameHoldsTheCharactersTheCensusGives holds the declaration
+// grammar to the census: in each namespace a census entry declares its
+// owners in by name, a name is read with every printable ASCII character
+// the entry says an owner's name there holds, and refused with any other,
+// so that a name no owner there can have is refused when declared rather
+// than echoed as matching nobody. Every such namespace's entry gives its
+// characters, and the grammar reads them as written here: an entry that
+// stopped giving them, or gave others, fails here rather than leaving the
+// grammar holding names to characters the census no longer says.
+func TestADeclaredNameHoldsTheCharactersTheCensusGives(t *testing.T) {
+	held := 0
+	for _, e := range tenancy.All() {
+		n := ring.Namespace(e.DeclarationNamespace)
+		if !n.ByName() {
+			continue
+		}
+		set := characters(e.OwnerNameCharacters)
+		if len(set) == 0 {
+			t.Errorf("%s declares its owners under %q and gives no characters their names hold", e.Name, n)
+			continue
+		}
+		held++
+		for c := rune('!'); c <= '~'; c++ {
+			line := string(n) + ":a" + string(c) + "b"
+			d := ring.ReadDeclarations(line)
+			holds := slices.ContainsFunc(set, func(r ring.CharRange) bool { return r.First <= c && c <= r.Last })
+			if declared := len(d.Owners) == 1 && len(d.Refused) == 0; declared != holds {
+				t.Errorf("%s: %q declared %t; the census says an owner's name there holds %q: %t", e.Name, line, declared, string(c), holds)
+			}
+		}
+	}
+	if held < 2 {
+		t.Fatalf("%d namespaces held to the census's characters; github and terraform are", held)
 	}
 }

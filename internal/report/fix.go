@@ -115,7 +115,9 @@ type Edit struct {
 	Leaf Leaf `json:"leaf"`
 	// GrantNumbers are the grants of the answer the edit takes out.
 	GrantNumbers []int `json:"grantNumbers"`
-	// SHA256 is the digest of the policy with the edit made.
+	// SHA256 is the digest of the policy with the edit made: of the text
+	// given with the edit made, where the policy was read in place inside
+	// the output of aws iam get-role or list-roles, as the document's is.
 	SHA256 string `json:"sha256"`
 	// Adds is what a narrowing writes, where Removes is empty.
 	Adds *Adds `json:"adds,omitempty"`
@@ -210,10 +212,11 @@ const (
 // way in has one, proven, unproven with the check that refused it, or in
 // words. A grant's edit is proven once, for every population of it that
 // needs one. A population placed as the reader's has the fix it would have
-// as an outsider's, and the reader's people the fix of a SAML provider
-// nobody declared, so that an answer re-marked with other owners declared
-// says what reading the policy again would.
-func (a *Answer) fixes(r reading, p *placing) {
+// as an outsider's, and the reader's people, like a SAML provider answered
+// not theirs, the fix of a SAML provider nobody declared, so that an answer
+// re-marked with other owners declared or answered says what reading the
+// policy again would.
+func (a *Answer) fixes(r *reading, p *placing) {
 	candidates := 0
 	for i := range a.Grants {
 		w := r.written[i]
@@ -225,12 +228,16 @@ func (a *Answer) fixes(r reading, p *placing) {
 		for j := range a.Grants[i].Populations {
 			pop := p.placed[i].placement.Populations[j]
 			var fix *Fix
-			switch pop.Place {
-			case ring.Platform:
-				fix = platformFix(p.placed[i], pop)
-			case ring.Service:
-				fix = serviceFix(r, i, p.placed[i], pop)
-			case ring.Outsider, ring.Yours:
+			switch {
+			case pop.Place == ring.Platform:
+				fix = platformFix(&p.placed[i], pop)
+			case pop.Place == ring.Service, pop.Basis == ring.ServiceOrganisationWorkload:
+				// a service's way in, whatever owner it is pinned to
+				fix = serviceFix(r, i, &p.placed[i], pop)
+			case pop.Place == ring.Outsider, pop.Place == ring.Yours, pop.Basis == ring.CallersNotFollowed:
+				// a population pinned to named owners, placed with them
+				// or moved to anyone because who can act as them was not
+				// followed (callers.follow), which keeps them
 				fix = r.pinnedFix(i, pop, candidate, candidates, p, &proof)
 			default:
 				// anyone, a SAML provider's sign-ins and the reader's people
@@ -253,9 +260,10 @@ func (r *reading) pinnedFix(i int, pop ring.Population, candidate bool, candidat
 		}
 	}
 	switch {
-	// A per-tenant issuer's owner is the tenant its URL names: the
-	// provider the statement's Principal writes names it, not a condition.
-	case pop.Basis == ring.ControlledTenant:
+	// A per-tenant issuer's owner is the tenant its URL names, and a SAML
+	// provider answered not the reader's is the provider: the statement's
+	// Principal writes it, not a condition.
+	case pop.Basis == ring.ControlledTenant || pop.Basis == ring.SAMLProvider:
 		return unproven(checkPrincipal, principalWords(r.written[i]))
 	case !candidate || len(targets) == 0:
 		return unproven(checkLeaf, leafWords(pop.Owners))
@@ -320,14 +328,15 @@ func (r *reading) edit(i int) ([]byte, aws.Removed, error) {
 // the edit only when every check holds.
 func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, removed aws.Removed) *Fix {
 	w := r.written[i]
-	again, err := readPolicy(edited)
+	again, err := readPolicyIn(edited, r.partition, nil)
 	if err != nil {
 		return unproven(checkParse, notReadWords(err.Error()))
 	}
-	if fault, ok := newAnomaly(*r, again, true); ok {
+	if fault, ok := newAnomaly(r, again, true); ok {
 		return unproven(checkParse, faultWords(fault))
 	}
-	placedAgain := again.place(p.declared.Owners, p.recognised...)
+	again.callers = r.callers
+	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	gone := r.goneWith(i)
 	var still []ring.Owner
 	for _, t := range targets {
@@ -338,7 +347,7 @@ func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, 
 	if len(still) > 0 {
 		return unproven(checkOwner, stillLetInWords(still, p.placed, gone))
 	}
-	twins, missing, extra := twinsOf(*r, gone, again)
+	twins, missing, extra := twinsOf(r, gone, again)
 	switch {
 	case extra:
 		return unproven(checkGrants, extraGrantWords())
@@ -346,7 +355,7 @@ func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, 
 		return unproven(checkGrants, missingGrantWords(missing))
 	}
 	for k, twin := range twins {
-		if !sameCaveats(again.grants[k], r.grants[twin]) || !placedAlike(placedAgain[k], p.placed[twin]) {
+		if !sameCaveats(again.grants[k], r.grants[twin]) || !placedAlike(&placedAgain[k], &p.placed[twin]) {
 			return unproven(checkPlacements, movedWords(twin+1))
 		}
 	}
@@ -375,14 +384,15 @@ func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, 
 // and none moves; and every grant of the original goes with the principal.
 func (r *reading) checkReplaced(i int, targets []ring.Owner, p *placing, replacement []byte) *Fix {
 	w := r.written[i]
-	again, err := readPolicy(replacement)
+	again, err := readPolicyIn(replacement, r.partition, nil)
 	if err != nil {
 		return unproven(checkParse, replacedNotReadWords(err.Error()))
 	}
-	if fault, ok := newAnomaly(*r, again, false); ok {
+	if fault, ok := newAnomaly(r, again, false); ok {
 		return unproven(checkParse, replacedFaultWords(fault))
 	}
-	placedAgain := again.place(p.declared.Owners, p.recognised...)
+	again.callers = r.callers
+	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	if slices.ContainsFunc(placedAgain, func(g placed) bool { return len(g.placement.Populations) > 0 }) {
 		return unproven(checkOwner, replacedLetsInWords())
 	}
@@ -425,8 +435,26 @@ func (r *reading) made(i int, removed aws.Removed, edited []byte, gone []int) *E
 		LastLine:     r.lay.line(at.end - 1),
 		Leaf:         Leaf{Text: w.Text, Member: "Principal." + w.Member, Line: r.lay.line(w.Start), Start: w.Start, End: w.End},
 		GrantNumbers: gone,
-		SHA256:       digest(edited),
+		SHA256:       digest(r.asGiven(edited, removed == removedPolicy)),
 	}
+}
+
+// asGiven is edited, the policy as an edit leaves it, in the text the
+// policy was given in: the policy itself, unless it was read in place
+// inside the output of aws iam get-role or list-roles, where it is that
+// output with the policy edited where it stands. An edit made to r.raw
+// keeps every byte around the policy; the policy that replaces a whole
+// one, replaced, is written where the policy stood.
+func (r *reading) asGiven(edited []byte, replaced bool) []byte {
+	if r.given == nil {
+		return edited
+	}
+	start, end := r.at[0], r.at[1]
+	policy := edited
+	if !replaced {
+		policy = edited[start : len(edited)-(len(r.raw)-end)]
+	}
+	return slices.Concat(r.given[:start], policy, r.given[end:])
 }
 
 // goneWith is the numbers of the grants read from the principal grant i
@@ -446,9 +474,9 @@ func (r *reading) goneWith(i int) []int {
 // and not where, since removing a statement renumbers the ones after it.
 // Where denies is false, the faults of the Deny grants of the policy read
 // again are not counted.
-func newAnomaly(original, again reading, denies bool) (trust.Anomaly, bool) {
+func newAnomaly(original, again *reading, denies bool) (trust.Anomaly, bool) {
 	count := map[trust.Anomaly]int{}
-	every := func(r reading, denies bool) []trust.Anomaly {
+	every := func(r *reading, denies bool) []trust.Anomaly {
 		out := slices.Clone(r.doc.Anomalies)
 		for _, g := range r.grants {
 			if denies || g.Effect != trust.Deny {
@@ -503,7 +531,7 @@ func sameOwner(a, b ring.Owner) bool {
 // number of the first original grant not in gone that no grant read again
 // pairs with, 0 when there is none; extra is whether a grant read again
 // pairs with none.
-func twinsOf(original reading, gone []int, again reading) (twins []int, missing int, extra bool) {
+func twinsOf(original *reading, gone []int, again *reading) (twins []int, missing int, extra bool) {
 	used := make([]bool, len(original.grants))
 	for _, n := range gone {
 		used[n-1] = true
@@ -553,7 +581,7 @@ func sameCaveats(a, b trust.Grant) bool {
 // facts its twin was, those the parser reads from the statement, and so
 // lands where its twin does whoever the owners are, and whether each of its
 // populations lands at its twin's place or a nearer ring.
-func placedAlike(again, original placed) bool {
+func placedAlike(again, original *placed) bool {
 	if again.facts.Issuerless != original.facts.Issuerless || again.facts.PrincipalModelled != original.facts.PrincipalModelled {
 		return false
 	}
@@ -602,7 +630,7 @@ func inWords(words []Span) *Fix {
 // statement's conditions all hold at once and a pin confines the
 // population whatever else is not read; otherwise why no condition the
 // engine can name would.
-func platformFix(g placed, pop ring.Population) *Fix {
+func platformFix(g *placed, pop ring.Population) *Fix {
 	if pop.Basis != ring.Unpinned && pop.Basis != ring.UnreadConstraint {
 		return unproven(checkCondition, spans(Span{Text: unconfined(pop.Basis, pop.Bounded, g.issuer) + ", so no condition the engine can name would pin it."}))
 	}
@@ -613,16 +641,11 @@ func platformFix(g placed, pop ring.Population) *Fix {
 	if len(claims) == 0 {
 		return inWords(spans(Span{Text: "A condition naming an owner of yours, on a claim of these tokens that names one, would let in only that owner's tokens; the engine does not prove that change yet."}))
 	}
-	s := spans(Span{Text: "A condition naming an owner of yours, on "})
-	for k, c := range claims {
-		switch {
-		case k > 0 && k == len(claims)-1:
-			s = append(s, Span{Text: " or "})
-		case k > 0:
-			s = append(s, Span{Text: ", "})
-		}
-		s = append(s, Span{Text: c, Mark: "code"})
+	var named [][]Span
+	for _, c := range claims {
+		named = append(named, spans(Span{Text: c, Mark: "code"}))
 	}
+	s := append(spans(Span{Text: "A condition naming an owner of yours, on "}), joined(named, " or ")...)
 	return inWords(append(s, Span{Text: ", would let in only that owner's tokens; the engine does not prove that change yet."}))
 }
 
@@ -632,7 +655,7 @@ func platformFix(g placed, pop ring.Population) *Fix {
 // records as naming an owner, in its order. A claim naming a repository or
 // an enterprise is not one: a condition on it lets in less, or more, than
 // an owner's tokens.
-func tenantClaims(g placed) []string {
+func tenantClaims(g *placed) []string {
 	t := g.facts.Tenancy
 	if t == nil {
 		return nil
@@ -656,19 +679,107 @@ func tenantClaims(g placed) []string {
 
 // serviceFix is the fix of a cloud service's population, named and not
 // proven: the one service in place of "*", or the source account the
-// service acts for, which the engine does not read where the statement
-// names it.
-func serviceFix(r reading, i int, g placed, pop ring.Population) *Fix {
+// service acts for. The engine reads a condition on aws:SourceAccount or
+// aws:SourceArn only for a service whose place turns on it (sourcesRead),
+// and only against the account read; for any other service it does not
+// read one. A service a row records the role as passed to, placed as
+// acting for the account's own resources, already acts for this account,
+// so a source account would confine nothing more: what narrows it is who
+// may pass the role, which is not read; that is the fix of a service the
+// table of workloads lists, and of a held one given its role by passing
+// it, ECS tasks, wherever its statement does not hold it. A held service
+// the statement holds to the account read is said to be held so. Read
+// with no account under such a condition, either is not proven to act for
+// the account's own resources. A linked service whose role is the
+// service-linked role AWS made for it acts for them through that role,
+// whose trust only the service can change, so no change is the account's
+// to make; and so does a service acting through its own role for the
+// Organization the account read is in, whose way in is pinned to that
+// Organization.
+func serviceFix(r *reading, i int, g *placed, pop ring.Population) *Fix {
 	if pop.Basis == ring.AnyService {
 		return inWords(spans(Span{Text: "Naming the one AWS service this role is for, in place of "}, Span{Text: `"*"`, Mark: "code"}, Span{Text: ", would shut every other service out; the engine does not prove that change yet."}))
 	}
 	service := Span{Text: strings.TrimPrefix(string(g.issuer), aws.ServiceIssuerPrefix), Mark: "code"}
+	if w, ok := aws.WorkloadOf(service.Text); ok && pop.Basis == ring.ServiceAccountWorkload {
+		return workloadFix(service, w)
+	}
+	w, held := aws.HeldWorkloadOf(service.Text)
+	if held && pop.Basis == ring.ServiceAccountWorkload {
+		if g.heldByStatement() {
+			return heldFix(service, w)
+		}
+		// placed so by passing (aws.Passed), as a workload is
+		return workloadFix(service, w)
+	}
+	if pop.Basis == ring.ServiceOrganisationWorkload {
+		return inWords(spans(service, Span{Text: " acts through this role, which AWS made for it, for the AWS Organization this account is in; only the service can change its trust policy, and the engine proves no change to it."}))
+	}
+	if w, ok := aws.ServiceLinkedWorkloadOf(service.Text); ok && pop.Ground == ring.ServiceLinked {
+		return inWords(spans(service, Span{Text: " acts for " + accountsOwn(w) + " through this role, which AWS made for it; only the service can change its trust policy, and the engine proves no change to it."}))
+	}
+	read := sourcesRead(g.issuer, g.facts)
 	for _, k := range r.lay.statements[r.statements[i]].keys {
-		if fold(k.key) == "aws:sourceaccount" {
-			return inWords(spans(Span{Text: "The statement names "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", which the engine does not read yet, so whether it keeps "}, service, Span{Text: " acting for this account's own resources is not proven."}))
+		switch key := fold(k.key); {
+		case read && (key == "aws:sourceaccount" || key == "aws:sourcearn") && g.facts.Account == "":
+			return inWords(spans(Span{Text: "No account was read with this policy, so whether the statement's condition on "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " or "}, Span{Text: "aws:SourceArn", Mark: "code"}, Span{Text: " holds "}, service, Span{Text: " to this account's own resources is not proven."}))
+		case read && (key == "aws:sourceaccount" || key == "aws:sourcearn"):
+			return inWords(spans(Span{Text: "No condition of the statement on "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " or "}, Span{Text: "aws:SourceArn", Mark: "code"}, Span{Text: " that the engine reads holds "}, service, Span{Text: " to the account read alone, so whether it acts for this account's own resources is not proven."}))
+		case !read && key == "aws:sourceaccount":
+			return inWords(spans(Span{Text: "The statement names "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", which the engine reads only for the services it lists as acting for the account named there, so whether it keeps "}, service, Span{Text: " acting for this account's own resources is not proven."}))
 		}
 	}
 	return inWords(spans(Span{Text: "Where "}, service, Span{Text: " sends "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet."}))
+}
+
+// workloadFix is the fix of a service the table of workloads lists, or of
+// a held one given its role by passing it, in the words of its row: it
+// acts for the account's resources its row names, given the role by
+// whoever may pass it, who is not read; and, as otherUses says, for the
+// other uses its row records, which are not read either.
+func workloadFix(service Span, w aws.Workload) *Fix {
+	acts := spans(service, Span{Text: " acts for " + accountsOwn(w) + " given this role, which whoever may pass it ("}, Span{Text: "iam:PassRole", Mark: "code"})
+	if w.HasOtherUses() {
+		return inWords(append(acts, Span{Text: ") chooses" + otherUses(w) + "; the engine reads neither and proves no change to this policy that narrows it."}))
+	}
+	return inWords(append(acts, Span{Text: ") chooses; the engine does not read who that is and proves no change to this policy that narrows it."}))
+}
+
+// heldFix is the fix of a held workload service the statement holds to the
+// account read: the condition already confines it, by this statement, to
+// the account's own resources; another statement may let it in otherwise,
+// and has its own fix. Which ones, and who can make them act, is not read;
+// nor, as otherUses says, the other uses its row records. Its row cites no
+// sentence on passing the role, so none is said.
+func heldFix(service Span, w aws.Workload) *Fix {
+	acts := spans(service, Span{Text: " acts for " + accountsOwn(w) + " by this statement, as its condition on "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " or "}, Span{Text: "aws:SourceArn", Mark: "code"})
+	if w.HasOtherUses() {
+		return inWords(append(acts, Span{Text: " holds it" + otherUses(w) + "; the engine reads neither which ones nor who can make them act, and proves no change to this policy that narrows it."}))
+	}
+	return inWords(append(acts, Span{Text: " holds it; which ones, and who can make them act, the engine does not read, and it proves no change to this policy that narrows it."}))
+}
+
+// accountsOwn is what a workload row says its service acts for, as the
+// account's own: "functions in this account" is "this account's functions".
+func accountsOwn(w aws.Workload) string {
+	if r, ok := strings.CutSuffix(w.ActsFor, " in this account"); ok {
+		return "this account's " + r
+	}
+	return w.ActsFor
+}
+
+// otherUses is the one clause both fixes say for a row that records other
+// uses AWS documents for its service: that it acts for those too, and,
+// where the row says one of them is a role AWS made (Lambda's
+// service-linked role), that it is among them. ECS's other use, the task
+// execution role, is a role the account makes, so it is not said to be
+// AWS's.
+func otherUses(w aws.Workload) string {
+	clause := ", and for the other uses AWS documents"
+	if w.AWSMadeAmongOtherUses {
+		clause += ", a role AWS made among them"
+	}
+	return clause
 }
 
 // statementWords is where the statement an edit is made in is: its number,
@@ -801,11 +912,20 @@ func ownersSpans(owners []ring.Owner) []Span {
 }
 
 // leafWords is why no edit is made for a population no principal names:
-// the owners are let in by a condition.
+// the owners are let in by a condition. One not proven to get in
+// (ring.Owner.Unproven) is not said to be, and where none is, that they
+// could be.
 func leafWords(owners []ring.Owner) []Span {
+	sure := slices.DeleteFunc(slices.Clone(owners), func(o ring.Owner) bool { return o.Unproven })
 	verb := " is"
-	if len(owners) > 1 {
+	switch {
+	case len(sure) == 0:
+		verb = " could be"
+	case len(sure) > 1:
 		verb = " are"
+	}
+	if len(sure) > 0 {
+		owners = sure
 	}
 	return append(ownersSpans(owners), Span{Text: verb + " let in by a condition, not by a principal the statement names."})
 }

@@ -17,9 +17,18 @@ Its admitted set is exact or an upper bound. Its ring is exact or unknown, and a
 exact over an upper-bound set when no condition left unread could move it nearer: a grant on
 one EKS cluster's issuer is placed with that cluster whatever its unread `aud` condition
 says (`testdata/rings/25-eks-cluster`). A condition the engine could not read is designed
-never to narrow the answer: on an Allow, the claim it names is read as unconstrained, and a
-Deny that cannot be evaluated is not applied, with a note saying so. The property tests in
-`internal/parse/aws` and `internal/ring` check it on generated policies.
+never to narrow the admitted set: on an Allow, the claim it names is read as unconstrained, and
+a Deny that cannot be evaluated is not subtracted, with a note saying so. Such a Deny may still
+move the ring of an Allow of any AWS principal: to the accounts or organizations it spares, or,
+where it may refuse nearly every caller and whom it spares is not read, to unknown. It makes no
+answer more certain than the Allow alone does: where the Allow holds its callers to accounts or
+organizations, or has a condition the engine did not read, whom only the Deny spares is never said
+to get in for certain. A Principal that names one role or user by its ARN is read as that one, and a
+condition on `aws:PrincipalArn` as a name: whoever would get in under a new name, or by being made
+again under the same one, is never said to be kept out
+(`testdata/policies/33-kept-out-by-a-name.json`). A role cannot be renamed, so a Deny of its name
+under `StringEquals` or `StringLike` closes an Allow whose Principal is that role. The property tests
+in `internal/parse/aws`, `internal/ring` and `internal/report` check it on generated policies.
 
 ## Install
 
@@ -138,9 +147,10 @@ documentation its expected answer rests on.
 
 ```text
 cloudarq admits <file|-> [flags]
-cloudarq admits --dialect azure <file|-> [--owner <o>]... [--json] [--explain]
-cloudarq admits --dialect gcp <file|-> [--owner <o>]... [--json] [--explain]
-cloudarq admits --bundle <file|-> [--owner <o>]... [--json]
+cloudarq admits --dialect azure <file|-> [--owner <o>]... [--owners <f>]... [--json] [--explain]
+cloudarq admits --dialect gcp <file|-> [--owner <o>]... [--owners <f>]... [--json] [--explain]
+cloudarq admits --bundle <file|-> [--owner <o>]... [--owners <f>]... [--json]
+cloudarq admits <any form above> [--fail-on <ring>] [--fail-on-unknown]
 cloudarq version
 ```
 
@@ -150,10 +160,23 @@ prints them:
 ```text
   --json         print the answer as the versioned JSON schema instead
   --owner <o>    declare an owner as yours, as github:acme, github:@123456,
-                 aws:111122223333, saml:<provider ARN> or issuer:<issuer
-                 URL>; repeat it for each. An owner nobody declared is a
-                 named outsider, and one the engine does not read is
-                 refused with exit code 2
+                 aws:111122223333, saml:<provider ARN>, issuer:<issuer
+                 URL>, or terraform:acme for an organization at
+                 app.terraform.io; repeat it for each. An owner nobody
+                 declared is a named outsider, and one the engine does not
+                 read is refused with exit code 2. Written after not:, as
+                 not:aws:111122223333, it answers that the owner is not
+                 yours, whatever else would make it yours: a named
+                 outsider, a SAML provider's sign-ins too, not known. not: of
+                 the account a bundle was read from, or of a provider its
+                 IAM Identity Center roles trust, is refused with exit
+                 code 2 too
+  --owners <f>   declare as yours the owners in the file f, one a line,
+                 each taken or refused as --owner takes or refuses it; a
+                 blank line declares nothing. Beside --owner, or given
+                 again, every owner of each is declared. A path such as
+                 /dev/fd/3 reads a descriptor the command inherited, so
+                 the owners need not be on the command line
   --token <t>    read a token, decoded payload or whole, and print for each
                  grant whether it is admitted and why
   --narrow <n>   narrow a way in of your own to the runs you name, as
@@ -196,6 +219,39 @@ prints them:
                  is explained against an AWS trust policy only, and
                  --bundle takes no --dialect, since a bundle names its own
                  provider
+  --fail-on <ring>
+                 exit 3 when a grant is admitted at this ring or beyond
+                 it: anyone, platform, outsider, yours or people, given
+                 once. A grant on the line of SAML sign-ins counts as
+                 anyone, and so does a SAML provider answered as not
+                 yours, since the answer says whose it is and not whom it
+                 signs in; so do a ring of anyone the answer leaves not
+                 ruled out, and a bundle whose list of roles or doors
+                 was refused or capped: a Google Cloud project without
+                 Cloud Asset read fails every --fail-on until that read
+                 is granted. An Entra list of subscriptions capped or
+                 refused after its first page stays partial and is not
+                 counted. A condition the engine did not evaluate is
+                 already placed at the widest ring it could reach. A
+                 grant to a cloud service meets no ring, since who may
+                 make the service act is not in the document: a service
+                 whose callers are wide open passes --fail-on, and only
+                 --fail-on-unknown fails on it. IAM Roles Anywhere,
+                 which hands the session to whoever holds a certificate,
+                 and "*" for every service count as anyone. Your own
+                 people, an IAM Identity Center role's or a SAML
+                 provider declared as yours, meet the ring of people and
+                 none beyond it. The answer written is the same. It
+                 takes no --token beside it
+  --fail-on-unknown
+                 exit 3 when an admitted grant's place is not exact,
+                 whatever its ring, a grant to a cloud service or to SAML
+                 sign-ins included; when the answer places nobody and
+                 says who gets in is not known, as of a document with no
+                 statement; and, with --bundle, when the collector was
+                 refused or capped, or noted what it does not read, as
+                 every Entra and Google Cloud bundle notes, so it fails
+                 on every such bundle. It takes no --token beside it
   --bundle <f>   read a bundle cloudarq-collect wrote and answer every door
                  in it: each role of an AWS account as admits answers its
                  trust policy, with the account the bundle was read from,
@@ -217,13 +273,48 @@ prints them:
                  --json, print them as findings, cloudarq.findings/v1
 ```
 
-The exit code says whether the question was answered, never what the answer was:
+These are the exit codes of `cloudarq admits`; `cloudarq-collect` has its own, below, where 3 means
+a bundle written in part. With no gate set, the exit code says whether the question was answered,
+never what the answer was. `--fail-on` and `--fail-on-unknown` set a gate: the ring is your
+threshold, not the command's ranking, and the answer written is the same answer.
 
 | Code | Meaning |
 |---|---|
-| 0 | The question was answered, whatever the answer. A policy that admits anyone exits 0. |
+| 0 | The question was answered, whatever the answer. With no gate set, a policy that admits anyone exits 0. |
 | 1 | An input was not read: the file could not be opened, the document or the token was not what it claimed to be, or the owners declared were past what the engine reads. The reason goes to standard error, and the answer to standard output whenever the engine was given bytes at all. |
-| 2 | The command line was not understood, including an `--owner` the engine does not read and a `--narrow` that names no population of the answer. No answer is written. |
+| 2 | The command line was not understood, including an `--owner` the engine does not read, alone or beside the other owners or what a bundle recognises, an `--owners` file the command cannot read or that holds such an owner, and a `--narrow` that names no population of the answer. No answer is written. |
+| 3 | The question was answered, and the answer met the gate: a grant admitted at the `--fail-on` ring or beyond it, or, with `--fail-on-unknown`, one whose place is not exact. Never without one of the two flags. Exit 1 and 2 come before it. |
+
+In CI, fail the job when a role of the account lets in anyone but your own accounts (the account
+the bundle was read from is yours; declare the others with `--owner`):
+
+```sh
+cloudarq-collect aws > account.json || [ $? -eq 3 ]
+cloudarq admits --bundle account.json --fail-on outsider \
+  --owner aws:111122223333
+```
+
+A partial read, `cloudarq-collect`'s exit 3, still writes the bundle, and the gate then runs on what
+was read; `--fail-on-unknown` fails on what the collector was refused or capped, and on the note
+every Entra and Google Cloud bundle carries of what it does not read, so it fails on every such
+bundle. A bundle whose list of roles, applications, service principals, managed identities or
+service accounts, or whose Cloud Asset search of a project's resources, was refused or capped may
+lack any role or door at all, so it fails every `--fail-on`: a Google Cloud project without Cloud
+Asset read fails the gate until that read is granted. An Entra list of subscriptions capped or
+refused after its first page stays partial and is not counted.
+
+A grant on the line of SAML sign-ins holds no one the document names, so the gate counts it as
+`anyone`. A grant to a cloud service is read in full, and who may make the service act is not in the
+document, so it counts as not exact and meets no ring: a service whose callers are wide open passes
+`--fail-on`, and only `--fail-on-unknown` fails on it. IAM Roles Anywhere hands the session to
+whoever holds a certificate its trust anchor accepts, and `"*"` admits every service, so both count
+as `anyone`. Your own people, let in through an IAM Identity Center role or a SAML provider declared
+as yours, meet the ring of people and none beyond it, and are not exact. A ring of anyone the answer
+marks as not ruled out for another reason, such as a door not read whole, counts as `anyone`. A
+condition the engine did not evaluate is already placed at the widest ring it could reach, and as
+not exact, so it is never a pass. A document that places nobody and says who gets in is not known,
+such as one with no statement, meets no ring and fails `--fail-on-unknown`. `--fail-on` is given
+once; a second one is refused with exit 2.
 
 `--json` prints the same answer as JSON whose first member is `"v": 1`. `v` changes only when a
 field is removed or renamed, or a field's meaning changes. New fields, and new values of an
@@ -400,6 +491,23 @@ no rule, and neither does one a `Deny` of the same policy refuses whole, so a po
 | `web-identity/owner-left-open` | As `web-identity/no-owner`, but the subject writes the start of an owner's name and leaves the rest to a wildcard, as `repo:acme*` or `repo:acm?/x` do, or several such starts, one in each pattern of a list: whoever registers a name that begins with one, `acme-evil` or `acmz`, can present a token the grant admits. |
 | `aws-account/no-external-id` | A named AWS account, or a role or user in it, that nobody declared as theirs and no scan recognised as the account it read, can assume the role without sending any particular external ID: the grant asks for none, or accepts any value, as `StringLike` `"*"` does, or passes when the caller sends none, as `StringEqualsIfExists`, `StringNotEquals` and `Null` `"true"` do. |
 | `aws-account/any-account` | Anyone with an AWS account can assume the role: the principal is `"*"` or `{"AWS": "*"}`, and nothing the grant constrains names an account or an organisation. |
+| `github/any-repository` | Whoever runs a workflow in any repository of a GitHub owner the grant names, in the form of the subject the grant writes, can assume the role, one the policy never names included: the subject names the owner and leaves the repository to a wildcard, as `repo:acme/*` or `repo:acme/*:ref:refs/heads/main` do. GitHub's OIDC reference says repositories created after July 15, 2026 use the immutable form, `repo:OWNER@OWNER-ID/REPO@REPO-ID:…`, which `repo:acme/*` does not admit. |
+| `github/any-branch` | Whoever runs a workflow on any branch of a GitHub repository the grant names, one pushed after the policy was written included, can assume the role: the subject names the repository and admits every branch of it, by one pattern or several together, as `repo:acme/app:*`, `repo:acme/app:ref:refs/heads/*`, or `repo:acme/app:ref:refs/heads/?` beside `repo:acme/app:ref:refs/heads/??*` do. |
+| `github/branch-pattern` | Whoever runs a workflow on a branch of a GitHub repository the grant names, one the subject's pattern admits and the policy does not write, can assume the role, as one on `hotfix/x` can by `repo:acme/app:ref:refs/heads/hotfix/*`. |
+
+The three `github/` rules read a way in through GitHub Actions' issuer pinned to an owner, outsider
+or yours, whose term constrains `sub` and no claim but it and `aud`, and that the engine read whole.
+They read the subject in the forms GitHub's
+[OIDC reference](https://docs.github.com/en/actions/reference/security/oidc) gives by default,
+`repo:OWNER/REPOSITORY:` followed by `environment:NAME`, `pull_request`, `ref:refs/heads/BRANCH` or
+`ref:refs/tags/TAG`, and in its immutable form, with each name's id after an `@`, as
+`repo:acme@123456/app@456789:ref:refs/heads/main`. A subject written for a form an owner
+customised, as `repository_owner:acme`, meets none of them, and neither does a term that also
+constrains another claim, as `repository_owner_id` or `actor`, which may narrow it, a policy with a
+Deny of GitHub's tokens, which may refuse some of the runs, or a subject that begins a repository's
+name and leaves the rest to a wildcard, as `repo:acme/app*`, which names no repository: no finding
+is not a finding that the way in is narrow. A way in that meets more than one carries the widest:
+`github/any-repository`, then `github/any-branch`, then `github/branch-pattern`.
 
 A rule's id is never renamed and never given to another rule. A `finding` holds:
 
@@ -417,17 +525,45 @@ A rule's id is never renamed and never given to another rule. A `finding` holds:
   with either must escape those five first. The pairing key is the same hash without the
   condition, which pairs a finding with what it was before its condition changed. The same rule
   met by the same way into the same role keeps its id with the statements in another order, laid
-  out with other whitespace or given other Sids.
+  out with other whitespace or given other Sids. A Deny is part of the id only where Denies of the
+  policy change whom the way in names: what each leaves of its callers is then in the finding's
+  `condition`, so a Deny edited to leave others of them gives another id and the same pairing key.
+  Where the Allow itself holds the way in to one account, a Deny edited to spare another beside
+  it, written as its id or as an ARN with no wildcard before the end of the account, keeps the id.
+  A way in that names whom its own statement names keeps the id it has without the Denies beside it.
 - `callers`, who the way in lets in that the rule is about, never empty, each a `kind` and a
   `value`: `platform`, everyone with an account on the platform the grant's issuer is on, whose
-  value is null; or `aws-account`, one AWS account the way in names that is neither declared nor
-  recognised, whose value is its ID.
+  value is null; `aws-account`, one AWS account the way in names that is neither declared nor
+  recognised, whose value is its ID; `github-owner`, whoever runs a workflow in any repository of
+  one GitHub owner, whose value is the owner as the subject writes it, `acme` or, with its id,
+  `acme@123456`; or `github-repository`, whoever runs one in one repository, whose value is it as
+  the subject writes it, `acme/app` or `acme@123456/app@456789`. A `github/` rule's callers are
+  each owner or repository once, in the order of the subject's members.
 - `through`, what the way in comes through, as the statement writes it: the identity provider's
   ARN for a web-identity or SAML principal, or the service for a service principal. Null for an
   AWS principal, which comes through none.
 - `condition`, each claim the way in's term holds, in the claims' byte order, written
-  `claim=rendering` as `admits` renders the constraint: `?` for one not read, followed by what the
-  parser could not read, in parentheses. Empty where the term holds no claim.
+  `claim=rendering`: the constraint reduced first, each run of `*` and `?` that holds a `*`
+  written as its `?`s then one `*`, and a member of a list left out where another member's
+  pattern holds it symbol by symbol, in a list few and short enough to compare within a fixed
+  count; a longer list keeps every member. Then it is rendered as `admits` renders it: `?` for
+  one not read, followed by what the parser could not read, in parentheses. So
+  `repo:acme/app:*`, `repo:acme/app:**` and a list adding `repo:acme/app:ref:*` are one
+  condition. Some spellings that admit the same strings stay two conditions, as
+  `repo:acme/app:?*` and a list adding `repo:acme/app:*:ref:refs/heads/main`. Where
+  Denies of the policy change whom the way in names, as one on `"*"` that spares one account
+  does, what each Deny leaves follows the claims, one string a Deny, in byte order and each
+  once: `deny unless ` and the claims it spares a caller by, written alike, with ` or ` between
+  two, as `deny unless aws:principalaccount="444455556666"`. Of the values a Deny lists, those
+  that name another account than the way in's, or that its callers hold none of, are left out. Two
+  kinds of list are written as a SHA-256, in lowercase hex, and the Deny's own grant lists them. A
+  claim with several values is written `deny unless aws:principalorgid=sha256:…`, the hash of its
+  rendering, where the way in is held to an account and the values are Organizations, or the other
+  way round: which is the caller's is then not known. A claim whose every value was left out is not
+  written. And where
+  the strings take more than 512 bytes together, one stands for them all,
+  `deny unless sha256:…`, the hash of the JSON array of them, written as the id's is. Empty where
+  there is neither.
 - `unread`, the conditions the statement writes that the grant does not read, each written
   `operator key values`, the operator and the key in ASCII lowercase and the values as a JSON
   array, in byte order and each once. The grant writes the same list as its own `unread`. Null
@@ -440,8 +576,12 @@ A rule's id is never renamed and never given to another rule. A `finding` holds:
   and empty where it writes none; `externalId`, `required` (a value of the policy's own),
   `absent` (none, or any the caller chooses), `not-applicable` (a principal that sends none) or
   `not-known` (a constraint the engine did not read); `management`, `yes` or `no` for a role in
-  an AWS Organization, as a bundle says, and `not-known` otherwise; `refs`, `reach` and `used`,
-  `not-read`; and `registrableName` and `danglingIssuer`, `not-checked`.
+  an AWS Organization, as a bundle says, and `not-known` otherwise; `refs`, which git refs a token
+  may come from, read for a finding of a `github/` rule: `any-branch` where a run on every branch
+  of a repository it names is let in, as `repo:acme/app:*` or `repo:acme/*` lets one in,
+  `branch-pattern` where one on a branch the policy does not write is, and `not-known` where
+  neither is shown, which never says the refs are narrow, and `not-read` for every other rule;
+  `reach` and `used`, `not-read`; and `registrableName` and `danglingIssuer`, `not-checked`.
 
 ## A whole AWS account
 
@@ -455,11 +595,27 @@ cloudarq admits --bundle estate.json
 
 Each release attaches `cloudarq-collect`, and from v0.3.0 the `cloudarq` command as well, built
 for macOS and Linux, on Intel and ARM, as `cloudarq-collect_<os>_<arch>` and
-`cloudarq_<os>_<arch>`, with `SHA256SUMS` beside the files; the release notes give the Go
-version and the command that built them, so the files can be rebuilt from the tag and compared.
-From v0.3.0, GitHub Actions builds each file from the tagged source and attests where it was
-built. The first command below checks that the repository's release workflow built that exact
-file from the tag; the second, that it is the file attached to that release:
+`cloudarq_<os>_<arch>`, and from the release after v0.8.0 for Windows too, as
+`cloudarq-collect_windows_<arch>.exe` and `cloudarq_windows_<arch>.exe`, with `SHA256SUMS`
+beside the files. `SHA256SUMS` shows a download is whole, not who built it; the attestation
+does that. From v0.3.0, GitHub Actions builds each file from the tagged source and attests where
+it was built, and this checks that the repository's release workflow built the `cloudarq` the
+one line below installs, from a release tag and not in a rehearsal from a branch, on Linux and
+macOS and then on Windows:
+
+```sh
+gh attestation verify ~/.local/bin/cloudarq -R CloudArq-net/cloudarq \
+  --cert-identity-regex '^https://github\.com/CloudArq-net/cloudarq/\.github/workflows/release\.yml@refs/tags/v'
+```
+
+```powershell
+gh attestation verify "$env:LOCALAPPDATA\Programs\cloudarq\cloudarq.exe" -R CloudArq-net/cloudarq `
+  --cert-identity-regex '^https://github\.com/CloudArq-net/cloudarq/\.github/workflows/release\.yml@refs/tags/v'
+```
+
+For a file downloaded from the release by hand, the first command below checks that the release
+workflow built that exact file from the tag; the second, that it is the file attached to that
+release:
 
 ```sh
 gh attestation verify cloudarq_linux_amd64 -R CloudArq-net/cloudarq \
@@ -467,6 +623,50 @@ gh attestation verify cloudarq_linux_amd64 -R CloudArq-net/cloudarq \
   --source-ref refs/tags/v0.5.0
 gh release verify-asset v0.5.0 cloudarq_linux_amd64 -R CloudArq-net/cloudarq
 ```
+
+From the release after v0.8.0, one line installs the command for the release it comes from,
+checking the binary's SHA-256 against `SHA256SUMS` and installing nothing when they differ;
+neither needs administrator rights:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/CloudArq-net/cloudarq/releases/latest/download/install.sh | sh
+```
+
+```powershell
+powershell -c "irm https://github.com/CloudArq-net/cloudarq/releases/latest/download/install.ps1 | iex"
+```
+
+The first, on Linux and macOS, puts `cloudarq` in `~/.local/bin` (or `CLOUDARQ_INSTALL_DIR`).
+When that folder is not on `PATH`, it adds one line that puts it there to your login shell's
+startup file, between the lines `# >>> cloudarq >>>` and `# <<< cloudarq <<<`, and names the
+file: `~/.zshrc` for zsh; for bash, `~/.bashrc` on Linux and, on macOS, the first of
+`~/.bash_profile`, `~/.bash_login` and `~/.profile` that is there, the one a login bash reads, or
+a new `~/.bash_profile` when none is; `~/.config/fish/conf.d/cloudarq.fish` for fish. That block
+is the only change to a file of yours, and a second run does not write it again; a block already
+there for another folder is left as it is, and the line is printed. For another shell, or with
+`CLOUDARQ_NO_MODIFY_PATH=1`, it changes no file and prints the line instead. When the install
+makes the folder, it writes `.cloudarq-folders-made` in it, so that the uninstall can remove what
+it made. The second, on Windows, puts `cloudarq.exe` in `%LOCALAPPDATA%\Programs\cloudarq` and
+adds that folder to your own `PATH`, recording what it did in `.cloudarq-install` beside
+`cloudarq.exe`. Run either line again to upgrade in place. To uninstall, the same script takes
+off the binary and what it added to `PATH`, and nothing else:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/CloudArq-net/cloudarq/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+powershell -c "& ([scriptblock]::Create((irm https://github.com/CloudArq-net/cloudarq/releases/latest/download/install.ps1))) -Uninstall"
+```
+
+On Linux and macOS it takes the block off every startup file it may have written, and removes the
+folders the install made once they are empty; if a startup file it must change cannot be written,
+it changes nothing, the binary included, and names the file. On Windows the folder leaves `PATH`
+only when the install put it there, and goes only when the install made it, each only when
+`cloudarq.exe` was the last file in it.
+With `CLOUDARQ_INSTALL_DIR`, put that folder in the verify line above. The release notes
+give the Go version and the command that built them, so the files can be rebuilt from the tag and
+compared.
 
 `cloudarq-collect aws` only reads, with your own credentials from AWS's standard chain: `sts:GetCallerIdentity`, `iam:ListAccountAliases`,
 `organizations:DescribeOrganization` and `iam:ListRoles`, which is all the permission it needs.
@@ -488,7 +688,11 @@ are on; the bundle reads nothing of the provider itself, so the answer says only
 trust it, not who signs in through it. The answer says why each is yours, and keeps them apart
 from what you declared. The management account and the Organization are not: a reseller or a
 managed service provider may run the one, and the other may hold other companies' accounts. The
-findings ask you about each instead, and say what a yes would change; `--owner` answers yes.
+findings ask you about each instead, and say what a yes would change; `--owner` answers yes,
+and `--owner not:` answers no, which leaves the owner yours by nothing else, even inside an
+Organization you declared: a way in pinned to it alone is with a named outsider, exactly. A no
+about the account the bundle was read from, or about a provider its Identity Center roles trust,
+is refused: the scan read those as yours, and a no answers for another owner.
 
 ## A whole Entra tenant
 
@@ -942,8 +1146,9 @@ cd cloudarq
 make check
 ```
 
-`make check` builds, vets and tests every package, then runs four stricter checks, and prints
-`all checks green` only if all of them pass:
+`make check` builds, vets and tests every package, then runs five stricter checks, and prints
+`all checks green` only if all of them pass. The last, `make size`, needs TinyGo 0.42.0, Binaryen's
+`wasm-opt` and `brotli`; without them, `make check-go` runs every other check:
 
 - `make purity`: no pure package imports `net`, `os`, `os/exec`, `syscall`, `bufio`,
   `database/sql`, a source of randomness (`math/rand`, `math/rand/v2`, `crypto/rand`,
@@ -960,8 +1165,10 @@ make check
   or `internal/ring` is not run by their tests. It says only that the code ran; what the code
   must do is held by the corpus under `testdata/`, the property tests, and the conformance
   suite that reads each case in every cloud's syntax.
+- `make size`: the WebAssembly engine, built as it ships, takes no more than 410,000 bytes
+  compressed with brotli.
 
-CI runs the same targets. [docs/OVERVIEW.md](docs/OVERVIEW.md) describes how the engine is
+CI runs every one of them but `make size`. [docs/OVERVIEW.md](docs/OVERVIEW.md) describes how the engine is
 layered and where each part lives.
 
 ## Reporting a vulnerability

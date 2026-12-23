@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -249,17 +250,21 @@ func TestTheLineSayingWhatAWSRefusedSaysTheTokenWhereAWSNamedTheCaller(t *testin
 	}
 }
 
+// homeVariable is the variable that names the home on this system, as Go
+// and AWS's SDK read it: USERPROFILE on Windows, HOME elsewhere.
+var homeVariable = map[bool]string{true: "USERPROFILE", false: "HOME"}[runtime.GOOS == "windows"]
+
 // TestTheHomeDirectoryIsTheOneTheSDKReadsFilesUnder: the home the
 // collector takes out of what it writes is found as AWS's SDK finds the
-// files it reads under it: $HOME, and when that is empty, the home of the
-// account the collector runs as.
+// files it reads under it: $HOME, %USERPROFILE% on Windows, and when that
+// is empty, the home of the account the collector runs as.
 func TestTheHomeDirectoryIsTheOneTheSDKReadsFilesUnder(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	t.Setenv(homeVariable, home)
 	if got := homeDir(); got != home {
-		t.Errorf("with $HOME %+q the home is %+q", home, got)
+		t.Errorf("with %s %+q the home is %+q", homeVariable, home, got)
 	}
-	t.Setenv("HOME", "")
+	t.Setenv(homeVariable, "")
 	account, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +273,7 @@ func TestTheHomeDirectoryIsTheOneTheSDKReadsFilesUnder(t *testing.T) {
 		t.Fatalf("the account %s names no home, so a home read from it cannot be told from none", account.Username)
 	}
 	if got := homeDir(); got != account.HomeDir {
-		t.Errorf("with $HOME empty the home is %+q, and the account's is %+q", got, account.HomeDir)
+		t.Errorf("with %s empty the home is %+q, and the account's is %+q", homeVariable, got, account.HomeDir)
 	}
 }
 
@@ -278,7 +283,9 @@ func TestTheHomeDirectoryIsTheOneTheSDKReadsFilesUnder(t *testing.T) {
 // those words name the home. The bundle and standard error say "~" in its
 // place.
 func TestAnUnansweredCallIsWrittenWithoutTheHomeDirectory(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "jane")
+	// With forward slashes, as a URL's path writes it: on Windows that is
+	// the home as given, which is taken out beside its clean form.
+	home := filepath.ToSlash(filepath.Join(t.TempDir(), "jane"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		action, contentType := r.PostForm.Get("Action"), "text/xml"
@@ -306,8 +313,9 @@ func TestAnUnansweredCallIsWrittenWithoutTheHomeDirectory(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	t.Cleanup(server.Close)
-	settings(t, server.URL+home)
-	t.Setenv("HOME", home)
+	endpoint := server.URL + "/" + strings.TrimPrefix(home, "/")
+	settings(t, endpoint)
+	t.Setenv(homeVariable, home)
 	code, out, said := ran(t, "aws")
 	if code != exitPartial {
 		t.Fatalf("exit %d; said:\n%s", code, said)
@@ -319,7 +327,7 @@ func TestAnUnansweredCallIsWrittenWithoutTheHomeDirectory(t *testing.T) {
 		t.Fatalf("the bundle's refusals are %+v (%v)", bundle.Refused, err)
 	}
 	for _, r := range bundle.Refused {
-		if r.Code != "Unanswered" || !strings.Contains(r.Message, server.URL+"~/") {
+		if r.Code != "Unanswered" || !strings.Contains(r.Message, strings.Replace(endpoint, home, "~", 1)+"/") {
 			t.Errorf("%s: %s %+q", r.Call, r.Code, r.Message)
 		}
 		if !strings.Contains(said, "cloudarq-collect: AWS refused "+r.Call+": Unanswered: "+r.Message+"\n") {
@@ -515,6 +523,30 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// asCommand puts this test binary in dir as the command name, which runs
+// it as a fake of that command: a link to it, or on Windows, which runs a
+// file only by a name PATHEXT lists, a copy named name.exe.
+func asCommand(t *testing.T, dir, name string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(binary, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	raw, err := os.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".exe"), raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func fakeAz(mode string, args []string) int {
 	want := []string{"account", "get-access-token", "--resource-type", "", "--output", "json"}
 	if len(args) >= 4 {
@@ -558,7 +590,7 @@ func fakeAz(mode string, args []string) int {
 		// (src/azure-cli-core/azure/cli/core/auth/msal_credentials.py), and
 		// an error of the operating system's naming a file in the home.
 		fmt.Fprintln(os.Stderr, "ERROR: User '"+plantedUPN+"' does not exist in MSAL token cache. Run `az login`.")
-		fmt.Fprintln(os.Stderr, "ERROR: [Errno 13] Permission denied: '"+os.Getenv("HOME")+"/.azure/msal_token_cache.json'")
+		fmt.Fprintln(os.Stderr, "ERROR: [Errno 13] Permission denied: '"+os.Getenv(homeVariable)+"/.azure/msal_token_cache.json'")
 		return 1
 	}
 	return 3
@@ -598,14 +630,8 @@ func azureEnvironment(t *testing.T, mode string, script map[string]func(base str
 	azureEndpoints.graph, azureEndpoints.arm = server.URL, server.URL
 	t.Cleanup(func() { azureEndpoints = saved })
 
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := t.TempDir()
-	if err := os.Symlink(binary, filepath.Join(bin, "az")); err != nil {
-		t.Fatal(err)
-	}
+	asCommand(t, bin, "az")
 	t.Setenv("PATH", bin)
 	t.Setenv(fakeAzMode, mode)
 	t.Setenv(fakeAzTenant, "")
@@ -846,7 +872,7 @@ func TestAnAzureCLIThatFailsWritesNoBundleAndExits1(t *testing.T) {
 func TestAnAzureCLIThatFailsNamesNoOne(t *testing.T) {
 	stand := azureEnvironment(t, "msal", azureTenant())
 	home := filepath.Join(t.TempDir(), "janequill")
-	t.Setenv("HOME", home)
+	t.Setenv(homeVariable, home)
 	code, out, said := ran(t, "azure")
 	if code != exitFailed || out != "" {
 		t.Fatalf("exit %d, stdout %+q", code, out)

@@ -5,10 +5,10 @@ cloudarq admits, before it answers:
   writes the answer to standard output and nothing to any file
 cloudarq admits, who and how:
   grant 1
-    who  ec2.amazonaws.com can assume this role; who can make it act is not read.
+    who  ec2.amazonaws.com can assume this role for instances in this account; which ones, and who can make them act, is not read.
          written ec2.amazonaws.com at line 13 Principal.Service
     how  Statement 2 ("Instances"), lines 10-15, names this service, with no condition.
-    fix  Where ec2.amazonaws.com sends aws:SourceAccount, a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet.
+    fix  ec2.amazonaws.com acts for this account's instances given this role, which whoever may pass it (iam:PassRole) chooses; the engine does not read who that is and proves no change to this policy that narrows it.
   grant 2
     who  aws:111122223333 can assume this role and is not declared as yours.
          written 111122223333 at line 7 Principal.AWS
@@ -21,3 +21,13 @@ cloudarq admits, who and how:
     how  Statement 1 ("Partner"), lines 4-9, names this account, with no condition.
     ask  aws:111122223333 · Is aws:111122223333 yours?
     fix  No fix the engine can prove yet: grant 2 also lets aws:111122223333 in by name, so removing this principal does not shut it out.
+cloudarq admits, after it answers:
+  Cloud services rests on the engine's reading of what AWS writes:
+    "In the role's trust policy, the administrator specifies that only Amazon EC2 instances can assume the role."
+      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
+    "The instance profile contains the role and can provide the role's temporary credentials to an application that runs on the instance."
+      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
+    "To restrict which roles a user can pass to an Amazon EC2 instance, you create a policy that allows the PassRole action."
+      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
+    "You can only use the PassRole permission to pass an IAM role to a service that shares the same AWS account."
+      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html

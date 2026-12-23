@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -181,6 +182,10 @@ func TestTheDefaultDocument(t *testing.T) {
 	}
 }
 
+// takesItWhole is what the sentence of an Allow says where a Deny of its policy
+// refuses all it admits.
+const takesItWhole = "refuses every request this grant admits"
+
 // TestEveryAnswerCarriesTheRings holds the shape of every answer the corpus
 // and the rings cases produce, with and without a declaration: the five
 // rings in order and no other, each exact or unknown; each grant in exactly
@@ -254,7 +259,10 @@ func TestEveryAnswerCarriesTheRings(t *testing.T) {
 				if !slices.Equal(in[g.Number], g.Placement) {
 					t.Errorf("%s: grant %d is placed %v and listed in %v", name, g.Number, g.Placement, in[g.Number])
 				}
-				if slices.Equal(g.Placement, []string{"nobody"}) && g.Witness != "" {
+				// an Allow a Deny of the policy takes whole admits what its terms say
+				// and lets nobody in, and its sentence names the Deny
+				taken := g.Effect == "Allow" && !g.Empty && strings.Contains(g.Sentence, takesItWhole)
+				if slices.Equal(g.Placement, []string{"nobody"}) && !taken && g.Witness != "" {
 					t.Errorf("%s: grant %d admits nobody, and offers a token it admits: %s", name, g.Number, g.Witness)
 				}
 				switch {
@@ -269,6 +277,10 @@ func TestEveryAnswerCarriesTheRings(t *testing.T) {
 					}
 					if !strings.HasSuffix(g.Sentence, " "+noRepositoryHasIt) {
 						t.Errorf("%s: grant %d admits nobody GitHub mints a token to, and its sentence %q does not say why", name, g.Number, g.Sentence)
+					}
+				case taken:
+					if !slices.Equal(g.Placement, []string{"nobody"}) || g.PlacementState != "" || g.Populations != nil {
+						t.Errorf("%s: grant %d is refused whole by a Deny, and is placed %v %q %v", name, g.Number, g.Placement, g.PlacementState, g.Populations)
 					}
 				case len(g.Placement) == 0 || slices.Contains(g.Placement, "refused") || slices.Contains(g.Placement, "nobody") || g.PlacementState == "" || len(g.Populations) == 0:
 					t.Errorf("%s: grant %d admits someone and is placed %v %q %v", name, g.Number, g.Placement, g.PlacementState, g.Populations)
@@ -472,15 +484,28 @@ func TestAServiceLineLeavesAnyoneUnknown(t *testing.T) {
 }
 
 // TestADocumentWithNoStatementIsNotClean: a document that holds no
-// statement, a truncated paste or one the parser calls malformed, is not a
-// policy IAM holds, so nothing in it can be placed in a ring. The headline
-// says who can assume the role is not known, rather than the sentence for
-// an empty set of rings, the worst output when it is wrong; and no ring is
-// printed, since five empty rings marked exact would draw as a role nobody
-// reaches, whatever the headline says, and a declaration has nothing to
-// move.
+// statement is not a policy IAM holds, so nothing in it can be placed in a
+// ring. One that writes a Statement list with nothing in it was read as a
+// policy: the headline says who can assume the role is not known, rather
+// than the sentence for an empty set of rings, the worst output when it is
+// wrong; and no ring is printed, since five empty rings marked exact would
+// draw as a role nobody reaches, whatever the headline says, and a
+// declaration has nothing to move. One that writes no Statement member at
+// all, a truncated paste or no member at all, is not read as a policy
+// (given.go): it gets no headline either, only the refusal.
 func TestADocumentWithNoStatementIsNotClean(t *testing.T) {
-	for _, doc := range []string{`{}`, `{"Version":"2012-10-17","Id":"TruncatedPaste"}`, `{"Statement":[]}`, `{"Version":"2012-10-17","Statement":[]}`} {
+	for _, doc := range []string{`{}`, `{"Version":"2012-10-17","Id":"TruncatedPaste"}`} {
+		for _, owners := range []string{"", "github:acme\ngithub:\n"} {
+			a := ringsOf(t, AdmitsFor([]byte(doc), []byte(owners)))
+			if !strings.Contains(a.Error, "no Statement member, so it is not an IAM trust policy") {
+				t.Errorf("%s: error %q", doc, a.Error)
+			}
+			if a.Headline != nil || a.Rings != nil || a.Beside != nil || a.Refused != nil || a.Nobody != nil || a.Declarations != nil || a.Bounds != nil {
+				t.Errorf("%s, declaring %q: headline %+v, rings %+v, lines %+v, refused %+v, nobody %+v, owners %+v, bounds %+v", doc, owners, a.Headline, a.Rings, a.Beside, a.Refused, a.Nobody, a.Declarations, a.Bounds)
+			}
+		}
+	}
+	for _, doc := range []string{`{"Statement":[]}`, `{"Version":"2012-10-17","Statement":[]}`} {
 		for _, owners := range []string{"", "github:acme\ngithub:\n"} {
 			a := ringsOf(t, AdmitsFor([]byte(doc), []byte(owners)))
 			if a.Error != "" || a.Headline == nil {
@@ -505,12 +530,29 @@ func TestADocumentWithNoStatementIsNotClean(t *testing.T) {
 }
 
 // TestTheTokenOfADocumentWithNoStatementIsNotAnswered: the explanation of a
-// document with no statement says what the answer says, that it is not
-// known, as its result and its heading, and carries no grant, no bounds
-// and no declaration, as the answer carries none. The token is still read.
+// document whose Statement list holds no statement says what the answer
+// says, that it is not known, as its result and its heading, and carries
+// no grant, no bounds and no declaration, as the answer carries none. The
+// token is still read. The explanation of a document that writes no
+// Statement member says what the answer says, that it is not a trust
+// policy, and carries no result.
 func TestTheTokenOfADocumentWithNoStatementIsNotAnswered(t *testing.T) {
 	token := []byte(`{"iss":"https://token.actions.githubusercontent.com","aud":"sts.amazonaws.com","sub":"repo:acme/infra:ref:refs/heads/main"}`)
-	for _, doc := range []string{`{}`, `{"Version":"2012-10-17","Id":"TruncatedPaste"}`, `{"Statement":[]}`, `{"Version":"2012-10-17","Statement":[]}`} {
+	for _, doc := range []string{`{}`, `{"Version":"2012-10-17","Id":"TruncatedPaste"}`} {
+		for _, owners := range []string{"", "github:acme\ngithub:\n"} {
+			var e Explanation
+			if err := json.Unmarshal(ExplainFor([]byte(doc), token, []byte(owners)), &e); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(e.Error, "no Statement member, so it is not an IAM trust policy") {
+				t.Errorf("%s: error %q", doc, e.Error)
+			}
+			if e.Result != "" || len(e.Heading) != 0 || len(e.Spans) != 0 || len(e.Grants) != 0 || e.Declarations != nil || e.Bounds != nil {
+				t.Errorf("%s, declaring %q: result %q, heading %+v, sentence %+v, %d grants, owners %+v, bounds %+v", doc, owners, e.Result, e.Heading, e.Spans, len(e.Grants), e.Declarations, e.Bounds)
+			}
+		}
+	}
+	for _, doc := range []string{`{"Statement":[]}`, `{"Version":"2012-10-17","Statement":[]}`} {
 		for _, owners := range []string{"", "github:acme\ngithub:\n"} {
 			var e Explanation
 			if err := json.Unmarshal(ExplainFor([]byte(doc), token, []byte(owners)), &e); err != nil {
@@ -550,7 +592,7 @@ func TestWhatEachRingSays(t *testing.T) {
 		}},
 		{"08-anyone-on-saml-alone", "People any SAML provider in this account signs in can assume this role.", []row{
 			{"saml", "SAML sign-ins", "unknown", "People any SAML provider in this account signs in can assume this role."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"10-anyone-on-assume-role", "Anyone on AWS can assume this role; so can cloud services.", []row{
 			{"platform", "Anyone on AWS", "exact", "Anyone on AWS can assume this role; no condition confines callers to one account or organisation."},
@@ -570,11 +612,11 @@ func TestWhatEachRingSays(t *testing.T) {
 		}},
 		{"20-saml-provider-of-a-vendor", "People VendorSSO signs in can assume this role.", []row{
 			{"saml", "SAML sign-ins", "unknown", "People VendorSSO signs in can assume this role; who they are is set in VendorSSO."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"21-service-without-source-account", "sns.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "sns.amazonaws.com can assume this role; who can make it act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"25-eks-cluster", "A named outsider can assume this role.", []row{
 			{"outsider", "A named outsider", "exact", "issuer:https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE can assume this role and is not declared as yours."},
@@ -592,7 +634,7 @@ func TestWhatEachRingSays(t *testing.T) {
 		}},
 		{"35-saml-provider-declared", "Your people can assume this role; who they are is set in VendorSSO.", []row{
 			{"people", "Your people", "unknown", "People VendorSSO signs in can assume this role; who they are is set in VendorSSO."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"36-entra-tenants", "Anyone on login.microsoftonline.com can assume this role.", []row{
 			{"platform", "Anyone on login.microsoftonline.com", "exact", "Anyone on login.microsoftonline.com can assume this role."},
@@ -639,7 +681,7 @@ func TestWhatEachRingSays(t *testing.T) {
 			{"outsider", "A named outsider", "exact", "issuer:https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE can assume this role and is not declared as yours."},
 			{"anyone", "Anyone", "exact", "No grant is placed with people who have no account anywhere."},
 		}},
-		{"49-assume-actions-beyond-ascii", "Not ruled out: anyone; SAML and cloud services can assume it.", []row{
+		{"49-assume-actions-beyond-ascii", "A named outsider can assume this role; SAML and cloud services can; others could.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: some credentials it trusts may need no account."},
 		}},
 		// a service the table lists is a door: whom it acts for is named,
@@ -647,46 +689,52 @@ func TestWhatEachRingSays(t *testing.T) {
 		// beside it, whatever its conditions name
 		{"66-roles-anywhere-documented-policy", "rolesanywhere.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "rolesanywhere.amazonaws.com can assume this role for workloads holding a certificate; who they are is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"67-iot-credentials-provider", "credentials.iot.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "credentials.iot.amazonaws.com can assume this role for devices holding a certificate; who they are is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"68-ssm-hybrid-activation-role", "ssm.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "ssm.amazonaws.com can assume this role; who can make it act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"69-any-service-face-with-source-account", "Not ruled out: anyone on AWS; cloud services can assume it.", []row{
 			{"platform", "Anyone on AWS", "unknown", "Anyone on AWS could assume this role; one of its conditions was not read."},
 			{"service", "Cloud services", "unknown", "Any cloud service can assume this role; which ones, and for whom, is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"70-eks-pod-identity-documented-policy", "pods.eks.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "pods.eks.amazonaws.com can assume this role for pods of EKS clusters; who they are is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"71-transfer-family-user-role", "transfer.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "transfer.amazonaws.com can assume this role; who can make it act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"72-ec2-and-ssm-in-one-statement", "2 cloud services can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "2 cloud services can assume this role; who can make them act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"73-five-services-acting-for-identities-outside-iam", "5 cloud services can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "5 cloud services can assume this role; who can make them act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		// a service whose row records other uses names none of them on the
 		// line, which says who can make it act is not read
 		{"74-ssm-maintenance-window-service-role", "ssm.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "ssm.amazonaws.com can assume this role; who can make it act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 		{"75-ssm-automation-service-role", "ssm.amazonaws.com can assume this role.", []row{
 			{"service", "Cloud services", "unknown", "ssm.amazonaws.com can assume this role; who can make it act is not read."},
-			{"anyone", "Anyone", "unknown", "No grant is placed with people who have no account anywhere."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
+		}},
+		// a held service read with no account is a service like any other,
+		// its source conditions holding it to no account read
+		{"87-ecs-task-role-documented-policy", "ecs-tasks.amazonaws.com can assume this role.", []row{
+			{"service", "Cloud services", "unknown", "ecs-tasks.amazonaws.com can assume this role; who can make it act is not read."},
+			{"anyone", "Anyone", "unknown", anyoneUnreadWords},
 		}},
 	}
 	for _, c := range cases {
@@ -721,7 +769,7 @@ func TestWhatEachRingSays(t *testing.T) {
 		t.Errorf("an effect not read: %q, %+v", unread.Headline.Sentence, unread.Rings[2])
 	}
 	doc, _ := ringsCase(t, "27-deny-for-anyone")
-	if a := ringsOf(t, Admits(doc)); a.Refused == nil || a.Refused.Sentence != "Grants 1 and 2 refuse, so they are in no ring; the rings do not subtract them." {
+	if a := ringsOf(t, Admits(doc)); a.Refused == nil || a.Refused.Sentence != "Grants 1 and 2 refuse, so they are in no ring; the rings may be wider than what they leave, never narrower." {
 		t.Errorf("27: refused %+v", a.Refused)
 	}
 	doc, _ = ringsCase(t, "28-no-assume-action")
@@ -1055,11 +1103,8 @@ func TestTheReadingOfAWSIsCited(t *testing.T) {
 	sentencesOf := func(services ...string) []string {
 		var out []string
 		for _, service := range services {
-			row, ok := aws.IntermediaryOf(service)
-			if !ok {
-				t.Fatalf("%s is not in the table", service)
-			}
-			for _, c := range row.Citations() {
+			cites := workloadOrIntermediary(t, service)
+			for _, c := range cites {
 				out = append(out, c.Quote+" · "+c.Source)
 			}
 		}
@@ -1074,7 +1119,7 @@ func TestTheReadingOfAWSIsCited(t *testing.T) {
 		"07-anyone-on-web-identity":           faceOfAnyone,
 		"09-anyone-on-every-sts-action":       faceOfAnyone,
 		"66-roles-anywhere-documented-policy": sentencesOf("rolesanywhere.amazonaws.com"),
-		"72-ec2-and-ssm-in-one-statement":     sentencesOf("ssm.amazonaws.com"),
+		"72-ec2-and-ssm-in-one-statement":     sentencesOf("ssm.amazonaws.com", "ec2.amazonaws.com"),
 		// in the order of the line's grants, which is the engine's
 		"73-five-services-acting-for-identities-outside-iam": sentencesOf("credentials.iot.amazonaws.com", "pods.eks.amazonaws.com", "rolesanywhere.amazonaws.com", "ssm.amazonaws.com", "transfer.amazonaws.com"),
 	} {
@@ -1154,11 +1199,7 @@ func TestTheLineOfCloudServicesSaysForWhom(t *testing.T) {
 	sentencesOf := func(names ...string) []Citation {
 		var out []Citation
 		for _, name := range names {
-			row, ok := aws.IntermediaryOf(name)
-			if !ok {
-				t.Fatalf("%s is not in the table", name)
-			}
-			for _, c := range row.Citations() {
+			for _, c := range workloadOrIntermediary(t, name) {
 				out = append(out, Citation{Quote: c.Quote, Source: c.Source})
 			}
 		}
@@ -1178,12 +1219,24 @@ func TestTheLineOfCloudServicesSaysForWhom(t *testing.T) {
 		{"Transfer Family", policyOf(service("A", `"transfer.amazonaws.com"`)), "transfer.amazonaws.com can assume this role; who can make it act is not read.", sentencesOf("transfer.amazonaws.com")},
 		{"written in another case", policyOf(service("A", `"RolesAnywhere.amazonaws.com"`)), "rolesanywhere.amazonaws.com can assume this role for workloads holding a certificate; who they are is not read.", sentencesOf("rolesanywhere.amazonaws.com")},
 		{"one service twice", policyOf(service("A", `"pods.eks.amazonaws.com"`), service("B", `"Pods.EKS.amazonaws.com"`)), "pods.eks.amazonaws.com can assume this role for pods of EKS clusters; who they are is not read.", sentencesOf("pods.eks.amazonaws.com")},
-		{"another service beside one", policyOf(service("A", `["ec2.amazonaws.com", "ssm.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("ssm.amazonaws.com")},
+		{"another service beside one", policyOf(service("A", `["ec2.amazonaws.com", "ssm.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("ssm.amazonaws.com", "ec2.amazonaws.com")},
 		// the engine orders grants by what they mean, and the line cites
 		// its services in the order of its grants
 		{"two beside each other", policyOf(service("A", `"transfer.amazonaws.com"`), service("B", `"rolesanywhere.amazonaws.com"`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("rolesanywhere.amazonaws.com", "transfer.amazonaws.com")},
 		{"the face of * beside one", policyOf(`{"Sid":"A","Effect":"Allow","Principal":"*","Action":"sts:AssumeRole"}`, service("B", `"pods.eks.amazonaws.com"`)), "Any cloud service can assume this role; which ones, and for whom, is not read.", sentencesOf("pods.eks.amazonaws.com")},
 		{"a service the table does not list", policyOf(service("A", `"sns.amazonaws.com"`)), "sns.amazonaws.com can assume this role; who can make it act is not read.", nil},
+		// ECS tasks, a held service, let in by a statement writing no
+		// condition rest on IAM's rule on passing alone, which the line says
+		// and cites, read with no account as in a scan; beside any other
+		// service the line keeps the words true of every service and cites
+		// ECS's reading with the others'; in another partition's suffix, or
+		// as ECS's own principal, it is a service like any other
+		{"ECS tasks with no condition", policyOf(service("A", `"ecs-tasks.amazonaws.com"`)), ecsPassedSentence, ecsPassed},
+		{"ECS tasks beside a service the table does not list", policyOf(service("A", `["ecs-tasks.amazonaws.com", "sns.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", ecsPassed},
+		{"ECS tasks beside Lambda", policyOf(service("A", `["ecs-tasks.amazonaws.com", "lambda.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", append(sentencesOf("lambda.amazonaws.com"), ecsPassed...)},
+		{"ECS tasks beside the face of *", policyOf(`{"Sid":"A","Effect":"Allow","Principal":"*","Action":"sts:AssumeRole"}`, service("B", `"ecs-tasks.amazonaws.com"`)), "Any cloud service can assume this role; which ones, and for whom, is not read.", ecsPassed},
+		{"ECS tasks in another partition's suffix", policyOf(service("A", `"ecs-tasks.amazonaws.com.cn"`)), "ecs-tasks.amazonaws.com.cn can assume this role; who can make it act is not read.", nil},
+		{"ECS's own principal", policyOf(service("A", `"ecs.amazonaws.com"`)), "ecs.amazonaws.com can assume this role; who can make it act is not read.", nil},
 	}
 	for _, c := range cases {
 		a := ringsOf(t, Admits(c.doc))
@@ -1387,6 +1440,87 @@ func TestAnAccountBesideAnOrganizationDeclaredIsNotKnown(t *testing.T) {
 	}
 }
 
+// TestAPatternThatSettlesNoAccountIsNotKnown: a condition on "*" whose
+// value or pattern on aws:PrincipalArn, aws:PrincipalAccount or
+// aws:PrincipalOrgID settles no account or organisation leaves anyone on
+// AWS not known, with the user's own account declared or not, and is never
+// said to let anyone on AWS in. AWS gives an account its twelve digits and
+// an organisation its id, so a pattern cut before an ARN's account closes,
+// one with a wildcard inside the account or before it, one in a case AWS
+// does not write an ARN in, and one on the account or the organisation
+// itself, each holds callers to accounts it does not name, which may be
+// the user's own, or to none. A pattern that runs through the account's
+// closing colon stays a named outsider; declared, it is the user's own
+// account, whose principals it lets in and whose callers are not read, so
+// anyone is not known.
+func TestAPatternThatSettlesNoAccountIsNotKnown(t *testing.T) {
+	const notKnown = "Not ruled out: anyone on AWS; cloud services can assume it."
+	onStar := func(operator, key, value string) []byte {
+		return policyOf(`{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Condition":{"` + operator + `":{"` + key + `":"` + value + `"}}}`)
+	}
+	unsettled := []struct{ operator, key, value string }{
+		{"StringLike", "aws:PrincipalArn", "arn:aws:iam::111122223333*"},
+		{"StringLike", "aws:PrincipalArn", "arn:aws:iam::11112222333?:*"},
+		{"StringLike", "aws:PrincipalArn", "arn:*:iam::111122223333:*"},
+		{"StringLike", "aws:PrincipalArn", "ARN:AWS:IAM::111122223333:*"},
+		{"StringLike", "aws:PrincipalArn", "arn:aws:iam::111122223333*:role/deploy"},
+		{"StringEquals", "aws:PrincipalArn", "ARN:AWS:IAM::111122223333:role/deploy"},
+		{"StringLike", "aws:PrincipalAccount", "1111*"},
+		{"StringLike", "aws:PrincipalAccount", "11112222333?"},
+		{"StringEquals", "aws:PrincipalAccount", "1111*"},
+		{"StringLike", "aws:PrincipalOrgID", "o-exampleorgi?"},
+		{"StringEquals", "aws:PrincipalOrgID", "o-a1b2*"},
+	}
+	for _, c := range unsettled {
+		for _, owner := range []string{"", "aws:111122223333", "aws:o-a1b2c3d4e5"} {
+			a := AnswerFor(onStar(c.operator, c.key, c.value), []byte(owner))
+			if got, want := placesStated(a), [][]string{{"service unknown"}, {"platform unknown"}}; !slices.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("%s %s %q, owners %q: placed %v, want %v", c.operator, c.key, c.value, owner, got, want)
+			}
+			if a.Headline == nil || a.Headline.Sentence != notKnown {
+				t.Errorf("%s %s %q, owners %q: the headline is %+v, want %q", c.operator, c.key, c.value, owner, a.Headline, notKnown)
+			}
+		}
+	}
+	for _, c := range []struct {
+		owner, place string
+	}{
+		{"", "outsider exact"},
+		{"aws:111122223333", "anyone unknown"},
+	} {
+		a := AnswerFor(onStar("StringLike", "aws:PrincipalArn", "arn:aws:iam::111122223333:*"), []byte(c.owner))
+		if got, want := placesStated(a), [][]string{{"service unknown"}, {c.place}}; !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("an ARN pattern through the account's colon, owners %q: placed %v, want %v", c.owner, got, want)
+		}
+	}
+}
+
+// TestASourceKeyPatternIsNeverExact: a pattern on aws:SourceAccount or
+// aws:SourceOrgID, the other two of the four keys AWS calls sensitive, is
+// never read as placing anyone exactly: on "*", the request's keys are not
+// read and leave anyone on AWS not known; on a service, the line of cloud
+// services is never exact.
+func TestASourceKeyPatternIsNeverExact(t *testing.T) {
+	for _, principal := range []string{`{"AWS":"*"}`, `{"Service":"lambda.amazonaws.com"}`} {
+		for _, c := range []struct{ key, value string }{
+			{"aws:SourceAccount", "1111*"},
+			{"aws:SourceAccount", "11112222333?"},
+			{"aws:SourceOrgID", "o-a1b2*"},
+		} {
+			doc := policyOf(`{"Effect":"Allow","Principal":` + principal + `,"Action":"sts:AssumeRole","Condition":{"StringLike":{"` + c.key + `":"` + c.value + `"}}}`)
+			for _, owner := range []string{"", "aws:111122223333"} {
+				for _, places := range placesStated(AnswerFor(doc, []byte(owner))) {
+					for _, place := range places {
+						if strings.HasSuffix(place, " exact") {
+							t.Errorf("%s with %s %q, owners %q: placed %s", principal, c.key, c.value, owner, place)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestAnEchoSaysBothDoubtsAnOwnerRaises holds the echo of an owner
 // declared in one form alone, beside a grant that pins an owner in the
 // other and leaves a claim unread that may name it, to saying both: which
@@ -1445,8 +1579,8 @@ func TestTheOwnersAreEchoed(t *testing.T) {
 	}{
 		{"01-branch-pin-and-owner-prefix", "GITHUB:acme\n\ngitlab:acme\naws:111122223333\ngithub:acme\nacme",
 			`{"normalised":["aws:111122223333","github:acme"],"refusedLines":[` +
-				`{"line":3,"text":"gitlab:acme","reason":"claims-not-read","sentence":"owners on GitLab, HCP Terraform and Buildkite cannot be declared: their claims are not read"},` +
-				`{"line":6,"text":"acme","reason":"no-namespace","sentence":"no namespace: declare an owner as github:acme, aws:111122223333, saml:\u003cprovider ARN\u003e or issuer:\u003cissuer URL\u003e"}],` +
+				`{"line":3,"text":"gitlab:acme","reason":"claims-not-read","sentence":"owners on GitLab and Buildkite cannot be declared: their claims are not read"},` +
+				`{"line":6,"text":"acme","reason":"no-namespace","sentence":"no namespace: declare an owner as github:acme, aws:111122223333, saml:\u003cprovider ARN\u003e, issuer:\u003cissuer URL\u003e, or terraform:acme for an organization at app.terraform.io"}],` +
 				`"unmatched":[{"declaration":"aws:111122223333","sentence":"` + nothing + `"}]}`},
 		{"33-declared-in-another-case", "github:Acme",
 			`{"normalised":["github:Acme"],"refusedLines":[],"unmatched":[{"declaration":"github:Acme","sentence":"no grant that admits is pinned to it; one is pinned to github:acme, and whether names that differ only in letter case name one owner is not known"}]}`},
@@ -1611,7 +1745,9 @@ func TestTheTextPrintsTheRingsInOrder(t *testing.T) {
 		}
 		at += i + len(s)
 	}
-	if a.Headline.Sentence != "A named outsider can assume this role; so can SAML and cloud services." {
+	// the Deny refuses the pinned repository's grant whole, so the rings
+	// leave it out
+	if a.Headline.Sentence != "SAML sign-ins and a cloud service can assume this role." {
 		t.Errorf("headline %q", a.Headline.Sentence)
 	}
 	// every row is one line, its sentence starting where every other row's
@@ -1661,7 +1797,7 @@ func TestOneGrantOnBothLines(t *testing.T) {
 	if len(a.Beside) != 2 || a.Beside[0].Sentence != "People any SAML provider in this account signs in can assume this role." || a.Beside[1].Sentence != "Any cloud service can assume this role; which ones, and for whom, is not read." || !slices.Equal(a.Beside[0].GrantNumbers, a.Beside[1].GrantNumbers) {
 		t.Errorf("lines %+v", a.Beside)
 	}
-	if a.Headline.Sentence != "Not ruled out: anyone; SAML and cloud services can assume it." {
+	if a.Headline.Sentence != "Anyone on 2 platforms can assume this role; SAML and cloud services can; others could." {
 		t.Errorf("headline %q", a.Headline.Sentence)
 	}
 	platform := a.Rings[1]
@@ -1843,7 +1979,7 @@ func TestARecyclableOwnerIsRemarkedOn(t *testing.T) {
 		acme       = "github:acme: its name may pass to another owner."
 		enterprise = "Enterprise 123: nothing read says its id stays with one owner."
 		repository = "Repository acme/infra: its name may pass to another owner."
-		workspace  = "Owner acme: its name may pass to another owner."
+		workspace  = "terraform:acme: its name may pass to another owner."
 	)
 	for _, c := range []struct {
 		name   string
@@ -1875,7 +2011,7 @@ func TestARecyclableOwnerIsRemarkedOn(t *testing.T) {
 		// an answer kept, with no owners or with these and their remarks,
 		// re-marked with these owners is this answer
 		for _, kept := range [][]byte{Admits(c.doc), answer} {
-			if got := Remark(kept, []byte(c.owners), thisBuild, thisBuild); !bytes.Equal(got, answer) {
+			if got := Remark(kept, []byte(c.owners), thisBuild, thisBuild); !bytes.Equal(got, asPlacedAgain(answer)) {
 				t.Errorf("%s: re-marked, the answer kept is\n%s\nwant\n%s", c.name, got, answer)
 			}
 		}
@@ -2070,7 +2206,7 @@ func TestEachBoundIsPrintedWhereItCanApply(t *testing.T) {
 	} {
 		answer := Admits(c.doc)
 		if c.account != "" {
-			answer = admitsWith(nil, c.doc, nil, Bundle{Account: c.account}.recognised())
+			answer = admitsWith(nil, c.doc, nil, c.account, Bundle{Account: c.account}.recognised())
 		}
 		a := ringsOf(t, answer)
 		if a.Bounds == nil {
@@ -2103,7 +2239,7 @@ func TestACallerIsHeldToItsOwnPolicies(t *testing.T) {
 		{"the bundle's own account, by its root", "arn:aws:iam::111122223333:root"},
 	} {
 		doc := policyOf(`{"Effect":"Allow","Principal":{"AWS":"` + c.principal + `"},"Action":"sts:AssumeRole"}`)
-		a := ringsOf(t, admitsWith(nil, doc, nil, Bundle{Account: "111122223333"}.recognised()))
+		a := ringsOf(t, admitsWith(nil, doc, nil, "111122223333", Bundle{Account: "111122223333"}.recognised()))
 		if a.Bounds == nil {
 			t.Errorf("%s: no bounds", c.name)
 			continue
@@ -2115,6 +2251,895 @@ func TestACallerIsHeldToItsOwnPolicies(t *testing.T) {
 		}
 		if got := a.Bounds.Items[i].Sentence; got != want {
 			t.Errorf("%s: caller-permissions says\n %q\nwant\n %q", c.name, got, want)
+		}
+	}
+}
+
+// workloadOrIntermediary is the sentences the row of a listed service rests
+// on, from the table of intermediaries or of workloads, whichever lists it.
+func workloadOrIntermediary(t *testing.T, service string) []aws.Citation {
+	t.Helper()
+	if row, ok := aws.IntermediaryOf(service); ok {
+		return row.Citations()
+	}
+	if row, ok := aws.WorkloadOf(service); ok {
+		return row.Citations()
+	}
+	t.Fatalf("%s is in neither table", service)
+	return nil
+}
+
+// TestAHeldServiceActsForTheAccountReadOnlyWhereTheTrustHoldsIt: a scan
+// reads the account its roles are in, and Config, Bedrock or ECS tasks
+// trusted on a condition holding every request to that account is placed
+// as acting for its own resources, said so and cited on its own service's
+// sentences and IAM's on the key. Held to another account, or read with no
+// account, as a policy pasted on its own is, either reads as every service
+// does, and cites nothing. ECS tasks, given their role by passing it, are
+// placed as acting for the account's own tasks wherever their condition
+// may hold a request to it, and read with no account under a condition
+// naming one they read as every service does; held to another account
+// they admit nobody
+// (TestAServicePassedItsRoleAndHeldToAnotherAccountAdmitsNobody).
+func TestAHeldServiceActsForTheAccountReadOnlyWhereTheTrustHoldsIt(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	trustOf := func(service, condition string) []byte {
+		return policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"` + service + `"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}`)
+	}
+	account := func(a string) string { return `"StringEquals":{"aws:SourceAccount":"` + a + `"}` }
+	recorder := func(a string) string { return `"ArnLike":{"aws:SourceArn":"arn:aws:config:*:` + a + `:*"}` }
+	cited := func(service string) []Citation {
+		row, ok := aws.HeldWorkloadOf(service)
+		if !ok {
+			t.Fatalf("%s is not a held workload row", service)
+		}
+		var out []Citation
+		for _, c := range row.Citations() {
+			out = append(out, Citation{Quote: c.Quote, Source: c.Source})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name     string
+		doc      []byte
+		read     string
+		basis    string
+		sentence string
+		cited    []Citation
+		fix      string
+	}{
+		{"Config held to the account read", trustOf("config.amazonaws.com", account(own)), own, "service-account-workload", "config.amazonaws.com can assume this role for configuration recorders in this account; which ones, and who can make them act, is not read.", cited("config.amazonaws.com"), " by this statement, as its condition on aws:SourceAccount or aws:SourceArn holds it;"},
+		{"Config held by its recorder's ARN", trustOf("config.amazonaws.com", recorder(own)), own, "service-account-workload", "config.amazonaws.com can assume this role for configuration recorders in this account; which ones, and who can make them act, is not read.", cited("config.amazonaws.com"), " by this statement, as its condition on aws:SourceAccount or aws:SourceArn holds it;"},
+		{"Bedrock held to the account read", trustOf("bedrock.amazonaws.com", account(own)), own, "service-account-workload", "bedrock.amazonaws.com can assume this role for resources in this account; which ones, and who can make them act, is not read.", cited("bedrock.amazonaws.com"), " by this statement, as its condition on aws:SourceAccount or aws:SourceArn holds it;"},
+		{"Config held to another account", trustOf("config.amazonaws.com", account(other)), own, "service-principal", "config.amazonaws.com can assume this role; who can make it act is not read.", nil, " to the account read alone, so whether it acts for this account's own resources is not proven."},
+		{"Config read with no account", trustOf("config.amazonaws.com", account(own)), "", "service-principal", "config.amazonaws.com can assume this role; who can make it act is not read.", nil, "No account was read with this policy, so whether the statement's condition on aws:SourceAccount or aws:SourceArn holds config.amazonaws.com to this account's own resources is not proven."},
+		{"Config held by IfExists", trustOf("config.amazonaws.com", `"StringEqualsIfExists":{"aws:SourceAccount":"`+own+`"}`), own, "service-principal", "config.amazonaws.com can assume this role; who can make it act is not read.", nil, " to the account read alone, so whether it acts for this account's own resources is not proven."},
+		// ECS tasks held to the account read by their statement say so as
+		// Bedrock does: ECS's page recommends the source keys against the
+		// confused deputy. ECS tasks are given their role by passing it,
+		// which IAM confines to the role's own account, so where their
+		// statement may hold a request to it they act for this account's
+		// tasks, and a bare trust's fix is the one Lambda's is and its line
+		// says it rests on passing alone, and cites it. Read with no
+		// account, a condition naming one may name none but others, so
+		// they read as every service does.
+		{"ECS tasks held to the account read", trustOf("ecs-tasks.amazonaws.com", account(own)), own, "service-account-workload", "ecs-tasks.amazonaws.com can assume this role for tasks in this account, among other uses; who can make it act is not read.", cited("ecs-tasks.amazonaws.com"), "ecs-tasks.amazonaws.com acts for this account's tasks by this statement, as its condition on aws:SourceAccount or aws:SourceArn holds it, and for the other uses AWS documents; the engine reads neither which ones nor who can make them act, and proves no change to this policy that narrows it."},
+		{"ECS tasks read with no account", trustOf("ecs-tasks.amazonaws.com", account(own)), "", "service-principal", "ecs-tasks.amazonaws.com can assume this role; who can make it act is not read.", nil, "No account was read with this policy, so whether the statement's condition on aws:SourceAccount or aws:SourceArn holds ecs-tasks.amazonaws.com to this account's own resources is not proven."},
+		{"ECS tasks bare", policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}`), own, "service-account-workload", ecsPassedSentence, ecsPassed, "ecs-tasks.amazonaws.com acts for this account's tasks given this role, which whoever may pass it (iam:PassRole) chooses, and for the other uses AWS documents; the engine reads neither and proves no change to this policy that narrows it."},
+		{"EventBridge held to the account read", trustOf("events.amazonaws.com", account(own)), own, "service-principal", "events.amazonaws.com can assume this role; who can make it act is not read.", nil, "which the engine reads only for the services it lists as acting for the account named there"},
+	} {
+		var recognised []ring.Declaration
+		if c.read != "" {
+			recognised = Bundle{Account: c.read}.recognised()
+		}
+		answer, _ := answerPlaced(c.doc, nil, c.read, "", recognised, "")
+		if len(answer.Grants) != 1 || len(answer.Grants[0].Populations) != 1 || answer.Grants[0].Populations[0].Basis != c.basis {
+			t.Errorf("%s: grants %+v, want one population on %s", c.name, answer.Grants, c.basis)
+		} else if fix := answer.Grants[0].Populations[0].Way.Fix; fix == nil || !strings.Contains(fix.Sentence, c.fix) {
+			t.Errorf("%s: the fix is %+v, want one saying %q", c.name, fix, c.fix)
+		}
+		// one answer says one thing: where the condition is read as holding
+		// the service, its how line, its grant's sentence and its notes say
+		// the condition is read, and none says it is not constrained; where
+		// it acts for the account's own by passing, its how line says no
+		// condition holds it
+		held := strings.Contains(c.fix, " by this statement, as its condition on ")
+		if c.basis == "service-account-workload" && !held && len(answer.Grants) == 1 && len(answer.Grants[0].Populations) == 1 {
+			if how := answer.Grants[0].Populations[0].Way.How.Sentence; strings.Contains(how, "is read as holding it") {
+				t.Errorf("%s: the how line says %q", c.name, how)
+			}
+		}
+		if c.basis == "service-account-workload" && held && len(answer.Grants) == 1 && len(answer.Grants[0].Populations) == 1 {
+			g := answer.Grants[0]
+			if how := g.Populations[0].Way.How.Sentence; !strings.Contains(how, "its condition on aws:SourceAccount or aws:SourceArn is read as holding it to this account's own resources") || strings.Contains(how, "no condition it writes is read as narrowing it") {
+				t.Errorf("%s: the how line says %q", c.name, how)
+			}
+			if strings.Contains(g.Sentence, "not constrained") {
+				t.Errorf("%s: the grant says %q", c.name, g.Sentence)
+			}
+			for _, n := range g.Notes {
+				if (n.Claim == "aws:sourceaccount" || n.Claim == "aws:sourcearn") && (strings.Contains(n.Message, "not constrained") || !strings.Contains(n.Message, "this account's own resources")) {
+					t.Errorf("%s: note %d says %q", c.name, n.Number, n.Message)
+				}
+			}
+		}
+		a := ringsOf(t, admitsWith(nil, c.doc, nil, c.read, recognised))
+		i := slices.IndexFunc(a.Beside, func(r Row) bool { return r.Place == "service" })
+		if i < 0 {
+			t.Errorf("%s: no line of cloud services", c.name)
+			continue
+		}
+		if line := a.Beside[i]; line.Sentence != c.sentence || !slices.Equal(line.Citations, c.cited) {
+			t.Errorf("%s: the line says %q citing %q\nwant %q citing %q", c.name, line.Sentence, line.Citations, c.sentence, c.cited)
+		}
+	}
+}
+
+// TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead: Glue,
+// SageMaker and VPC Flow Logs read as acting for the account's own
+// resources only where a condition the engine reads holds every request to
+// the account read, as Config's and Bedrock's do: a pin on aws:SourceAccount
+// or on aws:SourceArn with the account written whole. A bare trust, a pin
+// under ForAllValues or IfExists alone, a pin naming another account beside
+// it, an ARN naming no account, and a second statement letting the service
+// in with no condition each read as every service does. CloudTrail is not
+// in the table, so even a trust pinned to the account read reads as every
+// service does, and so do Redshift and QuickSight with no condition.
+func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	const glue, sagemaker, flowLogs = "glue.amazonaws.com", "sagemaker.amazonaws.com", "vpc-flow-logs.amazonaws.com"
+	statement := func(sid, service, condition string) string {
+		if condition == "" {
+			return `{"Sid":"` + sid + `","Effect":"Allow","Principal":{"Service":"` + service + `"},"Action":"sts:AssumeRole"}`
+		}
+		return `{"Sid":"` + sid + `","Effect":"Allow","Principal":{"Service":"` + service + `"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}`
+	}
+	trustOf := func(service, condition string) []byte { return policyOf(statement("A", service, condition)) }
+	account := func(a string) string { return `"StringEquals":{"aws:SourceAccount":"` + a + `"}` }
+	bare := func(service string) string {
+		return service + " can assume this role; who can make it act is not read."
+	}
+	held := func(service, actsFor string) string {
+		return service + " can assume this role for " + actsFor + "; which ones, and who can make them act, is not read."
+	}
+	cited := func(service string) []Citation {
+		row, ok := aws.HeldWorkloadOf(service)
+		if !ok {
+			return []Citation{{Quote: service + " is not a held workload row"}}
+		}
+		var out []Citation
+		for _, c := range row.Citations() {
+			out = append(out, Citation{Quote: c.Quote, Source: c.Source})
+		}
+		return out
+	}
+	recognised := Bundle{Account: own}.recognised()
+	for _, c := range []struct {
+		name     string
+		doc      []byte
+		basis    string
+		sentence string
+		cited    []Citation
+	}{
+		{"Glue held to the account read", trustOf(glue, account(own)), "service-account-workload", held(glue, "resources in this account"), cited(glue)},
+		{"Glue held by its table's ARN", trustOf(glue, `"ArnEquals":{"aws:SourceArn":"arn:aws:glue:us-east-1:`+own+`:table/sales/orders"}`), "service-account-workload", held(glue, "resources in this account"), cited(glue)},
+		{"Glue bare", trustOf(glue, ""), "service-principal", bare(glue), nil},
+		{"Glue held by ForAllValues", trustOf(glue, `"ForAllValues:StringEquals":{"aws:SourceAccount":"`+own+`"}`), "service-principal", bare(glue), nil},
+		{"Glue held by IfExists", trustOf(glue, `"StringEqualsIfExists":{"aws:SourceAccount":"`+own+`"}`), "service-principal", bare(glue), nil},
+		{"Glue held to the account or another", trustOf(glue, `"StringEquals":{"aws:SourceAccount":["`+own+`","`+other+`"]}`), "service-principal", bare(glue), nil},
+		{"Glue held to another account", trustOf(glue, account(other)), "service-principal", bare(glue), nil},
+		{"Glue held by an ARN naming no account", trustOf(glue, `"ArnLike":{"aws:SourceArn":"arn:aws:glue:us-east-1::table/*"}`), "service-principal", bare(glue), nil},
+		{"SageMaker held to the account read", trustOf(sagemaker, account(own)), "service-account-workload", held(sagemaker, "resources in this account"), cited(sagemaker)},
+		{"SageMaker held by its training jobs' ARN", trustOf(sagemaker, `"ArnLike":{"aws:SourceArn":"arn:aws:sagemaker:us-west-2:`+own+`:training-job/*"}`), "service-account-workload", held(sagemaker, "resources in this account"), cited(sagemaker)},
+		{"SageMaker bare", trustOf(sagemaker, ""), "service-principal", bare(sagemaker), nil},
+		{"VPC Flow Logs held to the account read", trustOf(flowLogs, account(own)), "service-account-workload", held(flowLogs, "flow logs in this account"), cited(flowLogs)},
+		{"VPC Flow Logs held by its flow log's ARN", trustOf(flowLogs, account(own)+`,"ArnLike":{"aws:SourceArn":"arn:aws:ec2:us-east-1:`+own+`:vpc-flow-log/*"}`), "service-account-workload", held(flowLogs, "flow logs in this account"), cited(flowLogs)},
+		{"VPC Flow Logs bare", trustOf(flowLogs, ""), "service-principal", bare(flowLogs), nil},
+		{"CloudTrail held to the account read", trustOf("cloudtrail.amazonaws.com", account(own)), "service-principal", bare("cloudtrail.amazonaws.com"), nil},
+		{"Redshift bare", trustOf("redshift.amazonaws.com", ""), "service-principal", bare("redshift.amazonaws.com"), nil},
+		{"QuickSight bare", trustOf("quicksight.amazonaws.com", ""), "service-principal", bare("quicksight.amazonaws.com"), nil},
+	} {
+		answer, _ := answerPlaced(c.doc, nil, own, "", recognised, "")
+		if len(answer.Grants) != 1 || len(answer.Grants[0].Populations) != 1 || answer.Grants[0].Populations[0].Basis != c.basis {
+			t.Errorf("%s: grants %+v, want one population on %s", c.name, answer.Grants, c.basis)
+		}
+		a := ringsOf(t, admitsWith(nil, c.doc, nil, own, recognised))
+		i := slices.IndexFunc(a.Beside, func(r Row) bool { return r.Place == "service" })
+		if i < 0 {
+			t.Errorf("%s: no line of cloud services", c.name)
+			continue
+		}
+		if line := a.Beside[i]; line.Sentence != c.sentence || !slices.Equal(line.Citations, c.cited) {
+			t.Errorf("%s: the line says %q citing %q\nwant %q citing %q", c.name, line.Sentence, line.Citations, c.sentence, c.cited)
+		}
+	}
+	// a second statement letting Glue in with no condition is a way in
+	// that no pin holds, so the line says what is true of every service
+	two := policyOf(statement("A", glue, account(own)), statement("B", glue, ""))
+	answer, _ := answerPlaced(two, nil, own, "", recognised, "")
+	var bases []string
+	for _, g := range answer.Grants {
+		for _, p := range g.Populations {
+			bases = append(bases, p.Basis)
+		}
+	}
+	if !slices.Contains(bases, "service-principal") {
+		t.Errorf("a pinned and a bare statement for Glue are placed on %v, want one on service-principal", bases)
+	}
+	a := ringsOf(t, admitsWith(nil, two, nil, own, recognised))
+	if i := slices.IndexFunc(a.Beside, func(r Row) bool { return r.Place == "service" }); i < 0 || a.Beside[i].Sentence != bare(glue) {
+		t.Errorf("a pinned and a bare statement for Glue: the lines are %+v, want one saying %q", a.Beside, bare(glue))
+	}
+}
+
+// admittingNoneEnding is how a note on either key of conditions that name
+// no account in common ends, after the parser's words.
+const admittingNoneEnding = "; even so, the statement's conditions on aws:SourceAccount and aws:SourceArn name no account in common, so no request satisfies the statement"
+
+// TestAHeldServiceHeldToNoAccountIsAdmittedByNobody: a statement's
+// conditions hold together, and a request comes from one resource, in one
+// account, so conditions on aws:SourceAccount and aws:SourceArn that name
+// no account in common admit no request, and the grant is placed with
+// nobody, which its sentence says, naming the accounts each condition
+// names. Every note on either key ends saying so, read in a bundle or
+// alone: no request satisfies the statement, whatever any one condition on
+// a key says. A note keeps the parser's words before it, as the engine
+// reads no condition apart from the others here, and a condition that pins
+// nothing, as a negated operator, is not read at all; an IfExists beside a
+// condition needing its key present pins, and is named. Conditions that
+// share the account read alone hold the service to it, whichever others
+// each names.
+func TestAHeldServiceHeldToNoAccountIsAdmittedByNobody(t *testing.T) {
+	const other, third = "444455556666", "777788889999"
+	trustOf := func(condition string) string {
+		return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}]}`
+	}
+	recorder := func(account string) string { return `"arn:aws:config:*:` + account + `:*"` }
+	for _, c := range []struct {
+		name, document string
+		placement      []string
+		basis          string
+		sentence       string
+	}{
+		{"the account read, and another's recorder", trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"ArnLike":{"aws:SourceArn":` + recorder(other) + `}`), []string{"nobody"}, "",
+			"This statement admits nobody through config.amazonaws.com: aws:SourceAccount names 123456789012 and aws:SourceArn names 444455556666, no account in common, and a request comes from one account's resource."},
+		{"the account read or another, and a third's recorder", trustOf(`"StringEquals":{"aws:SourceAccount":["` + bundleAccount + `","` + other + `"]},"ArnLike":{"aws:SourceArn":` + recorder(third) + `}`), []string{"nobody"}, "",
+			"This statement admits nobody through config.amazonaws.com: aws:SourceAccount names 123456789012 or 444455556666 and aws:SourceArn names 777788889999, no account in common, and a request comes from one account's resource."},
+		{"the account read, another by IfExists, and another's recorder", trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"StringEqualsIfExists":{"aws:SourceAccount":"` + other + `"},"ArnLike":{"aws:SourceArn":` + recorder(other) + `}`), []string{"nobody"}, "",
+			"This statement admits nobody through config.amazonaws.com: aws:SourceAccount names 123456789012, aws:SourceAccount names 444455556666 and aws:SourceArn names 444455556666, no account in common, and a request comes from one account's resource."},
+		{"the account read, and another's recorder beside a recorder refused", trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"ArnLike":{"aws:SourceArn":` + recorder(other) + `},"StringNotEquals":{"aws:SourceArn":"arn:aws:config:us-east-1:` + other + `:x"}`), []string{"nobody"}, "",
+			"This statement admits nobody through config.amazonaws.com: aws:SourceAccount names 123456789012 and aws:SourceArn names 444455556666, no account in common, and a request comes from one account's resource."},
+		{"the account read or another, and its recorder or a third's", trustOf(`"StringEquals":{"aws:SourceAccount":["` + bundleAccount + `","` + other + `"]},"ArnLike":{"aws:SourceArn":[` + recorder(bundleAccount) + `,` + recorder(third) + `]}`), []string{"service"}, "service-account-workload", ""},
+		{"the account read, and its recorder", trustOf(`"StringEquals":{"aws:SourceAccount":"` + bundleAccount + `"},"ArnLike":{"aws:SourceArn":` + recorder(bundleAccount) + `}`), []string{"service"}, "service-account-workload", ""},
+	} {
+		a := roleAnswer(t, findingsOf(t, bundleOf(t, nil, testRole{"recorder", c.document}), ""), 0)
+		if len(a.Grants) != 1 {
+			t.Fatalf("%s: grants %+v, want one", c.name, a.Grants)
+		}
+		g := a.Grants[0]
+		var bases []string
+		for _, p := range g.Populations {
+			bases = append(bases, p.Basis)
+		}
+		if !slices.Equal(g.Placement, c.placement) || c.basis != "" && !slices.Equal(bases, []string{c.basis}) || c.basis == "" && len(bases) != 0 {
+			t.Errorf("%s: placed %v on %v, want %v on %q", c.name, g.Placement, bases, c.placement, c.basis)
+		}
+		if c.sentence != "" && (g.Sentence != c.sentence || plain(g.Spans) != g.Sentence) {
+			t.Errorf("%s: the grant says\n %q\nwant\n %q", c.name, g.Sentence, c.sentence)
+		}
+		// read alone, with no account, the conditions admit as they do in a
+		// bundle where they share none, and a re-mark reads them alike
+		alone := AdmitsFor([]byte(c.document), nil)
+		if c.basis == "" && !slices.Equal(answerOf(t, alone).Grants[0].Placement, c.placement) {
+			t.Errorf("%s: read alone, placed %v", c.name, answerOf(t, alone).Grants[0].Placement)
+		}
+		for _, read := range []Grant{g, answerOf(t, alone).Grants[0]} {
+			if c.basis != "" {
+				break
+			}
+			said := 0
+			for _, n := range read.Notes {
+				if n.Claim != "aws:sourceaccount" && n.Claim != "aws:sourcearn" {
+					continue
+				}
+				said++
+				if !strings.HasSuffix(n.Message, admittingNoneEnding) || strings.Contains(n.Message, "the engine reads it apart") {
+					t.Errorf("%s: note %d, on conditions naming no account in common, says %q", c.name, n.Number, n.Message)
+				}
+			}
+			if said < 2 {
+				t.Errorf("%s: %d notes on aws:SourceAccount and aws:SourceArn, want one on each at least: %+v", c.name, said, read.Notes)
+			}
+		}
+		if again := Remark(alone, nil, thisBuild, thisBuild); !bytes.Equal(again, asPlacedAgain(alone)) {
+			t.Errorf("%s: read alone, re-marked as\n%s\nwant\n%s", c.name, again, alone)
+		}
+	}
+}
+
+// absentAndPresentEnding is how a note on either key of conditions that
+// need one of them both absent and present ends, after the parser's words.
+const absentAndPresentEnding = "; even so, one of the statement's conditions on aws:SourceAccount and aws:SourceArn needs its key absent from the request and another needs it present, so no request satisfies the statement"
+
+// TestAHeldServiceWhoseConditionsContradictEachOtherIsAdmittedByNobody: a
+// comparison on aws:SourceAccount or aws:SourceArn needs the key present,
+// Null "true" on the same key needs it absent, and an IfExists naming
+// another account pins it where another condition needs its key present,
+// so Config, Bedrock or ECS tasks trusted on such conditions are admitted
+// by nobody, which the grant's sentence says, and every note on either key
+// ends saying why, read in a bundle or alone; a re-mark reads it alike,
+// and declines notes that do not say so. Conditions that need nothing of
+// both, a key held absent beside the other held to the account, or an
+// IfExists on aws:SourceAccount beside a pin on aws:SourceArn alone, which
+// a request without aws:SourceAccount meets, stay held to the account
+// read.
+func TestAHeldServiceWhoseConditionsContradictEachOtherIsAdmittedByNobody(t *testing.T) {
+	const other = "444455556666"
+	trustOf := func(service, condition string) string {
+		return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"` + service + `"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}]}`
+	}
+	config, bedrock, ecs := "config.amazonaws.com", "bedrock.amazonaws.com", "ecs-tasks.amazonaws.com"
+	recorder := `"aws:SourceArn":"arn:aws:config:*:` + bundleAccount + `:*"`
+	tasks := `"aws:SourceArn":"arn:aws:ecs:us-east-1:` + bundleAccount + `:*"`
+	job := `"aws:SourceArn":"arn:aws:bedrock:us-east-1:` + bundleAccount + `:model-customization-job/*"`
+	for _, c := range []struct {
+		name, document string
+		basis          string
+		sentence       string
+		ending         string
+	}{
+		{"Config held to the account, and its key absent", trustOf(config, `"StringEquals":{"aws:SourceAccount":"`+bundleAccount+`"},"Null":{"aws:SourceAccount":"true"}`), "",
+			"This statement admits nobody through config.amazonaws.com: its conditions need aws:SourceAccount absent from the request and also present in it.", absentAndPresentEnding},
+		{"Config held to the account, and its key absent by a boolean", trustOf(config, `"StringEquals":{"aws:SourceAccount":"`+bundleAccount+`"},"Null":{"aws:SourceAccount":true}`), "",
+			"This statement admits nobody through config.amazonaws.com: its conditions need aws:SourceAccount absent from the request and also present in it.", absentAndPresentEnding},
+		{"Bedrock held to the account's jobs, and their key absent", trustOf(bedrock, `"ArnLike":{`+job+`},"Null":{"aws:SourceArn":"true"}`), "",
+			"This statement admits nobody through bedrock.amazonaws.com: its conditions need aws:SourceArn absent from the request and also present in it.", absentAndPresentEnding},
+		{"Config held to the account, and to another where present", trustOf(config, `"StringEquals":{"aws:SourceAccount":"`+bundleAccount+`"},"StringEqualsIfExists":{"aws:SourceAccount":"`+other+`"}`), "",
+			"This statement admits nobody through config.amazonaws.com: aws:SourceAccount names 123456789012 and aws:SourceAccount names 444455556666, no account in common, and a request comes from one account's resource.", admittingNoneEnding},
+		{"Bedrock with its key present, held to the account where present", trustOf(bedrock, `"Null":{"aws:SourceAccount":"false"},"StringEqualsIfExists":{"aws:SourceAccount":"`+bundleAccount+`"}`), "service-account-workload", "", ""},
+		{"Bedrock held to the account, and its jobs' key absent", trustOf(bedrock, `"StringEquals":{"aws:SourceAccount":"`+bundleAccount+`"},"Null":{"aws:SourceArn":"true"}`), "service-account-workload", "", ""},
+		{"Config held to the account's recorder, and to another where present", trustOf(config, `"ArnLike":{`+recorder+`},"StringEqualsIfExists":{"aws:SourceAccount":"`+other+`"}`), "service-account-workload", "", ""},
+		{"ECS tasks held to the account, and its key absent", trustOf(ecs, `"StringEquals":{"aws:SourceAccount":"`+bundleAccount+`"},"Null":{"aws:SourceAccount":"true"}`), "",
+			"This statement admits nobody through ecs-tasks.amazonaws.com: its conditions need aws:SourceAccount absent from the request and also present in it.", absentAndPresentEnding},
+		{"ECS tasks held to the account's tasks, and to another where present", trustOf(ecs, `"ArnLike":{`+tasks+`},"StringEqualsIfExists":{"aws:SourceAccount":"`+other+`"}`), "service-account-workload", "", ""},
+	} {
+		f := findingsOf(t, bundleOf(t, nil, testRole{"held", c.document}), "")
+		a := roleAnswer(t, f, 0)
+		if len(a.Grants) != 1 {
+			t.Fatalf("%s: grants %+v, want one", c.name, a.Grants)
+		}
+		g := a.Grants[0]
+		var bases []string
+		for _, p := range g.Populations {
+			bases = append(bases, p.Basis)
+		}
+		if c.basis != "" {
+			if !slices.Equal(g.Placement, []string{"service"}) || !slices.Equal(bases, []string{c.basis}) {
+				t.Errorf("%s: placed %v on %v, want service on %q", c.name, g.Placement, bases, c.basis)
+			}
+			continue
+		}
+		if !slices.Equal(g.Placement, []string{"nobody"}) || len(bases) != 0 {
+			t.Errorf("%s: placed %v on %v, want nobody", c.name, g.Placement, bases)
+		}
+		if g.Sentence != c.sentence || plain(g.Spans) != g.Sentence {
+			t.Errorf("%s: the grant says\n %q\nwant\n %q", c.name, g.Sentence, c.sentence)
+		}
+		alone := AdmitsFor([]byte(c.document), nil)
+		for _, r := range []struct {
+			how  string
+			read Grant
+		}{{"in a bundle", g}, {"alone", answerOf(t, alone).Grants[0]}} {
+			how, read := r.how, r.read
+			if !slices.Equal(read.Placement, []string{"nobody"}) {
+				t.Errorf("%s, read %s: placed %v", c.name, how, read.Placement)
+			}
+			said := 0
+			for _, n := range read.Notes {
+				if n.Claim != "aws:sourceaccount" && n.Claim != "aws:sourcearn" {
+					continue
+				}
+				said++
+				if !strings.HasSuffix(n.Message, c.ending) || strings.Contains(n.Message, "the engine reads it apart") {
+					t.Errorf("%s, read %s: note %d says %q, want it to end %q", c.name, how, n.Number, n.Message, c.ending)
+				}
+			}
+			if said < 2 {
+				t.Errorf("%s, read %s: %d notes on aws:SourceAccount and aws:SourceArn, want two at least: %+v", c.name, how, said, read.Notes)
+			}
+		}
+		if again := Remark(alone, nil, thisBuild, thisBuild); !bytes.Equal(again, asPlacedAgain(alone)) {
+			t.Errorf("%s: read alone, re-marked as\n%s\nwant\n%s", c.name, again, alone)
+		}
+		for _, now := range []string{"", "aws:" + bundleAccount} {
+			again := remarkNow(f.Roles[0].Answer, now)
+			if _, declined := declinedOf(again); declined || !slices.Equal(answerOf(t, again).Grants[0].Placement, []string{"nobody"}) {
+				t.Errorf("%s: kept by the scan, re-marked with %q as\n%s", c.name, now, again)
+			}
+		}
+		bare := grantsEdited(t, alone, func(g map[string]any) {
+			for _, n := range g["notes"].([]any) {
+				note := n.(map[string]any)
+				note["message"] = strings.TrimSuffix(note["message"].(string), c.ending)
+			}
+		})
+		if d, ok := declinedOf(Remark(bare, nil, thisBuild, thisBuild)); !ok || d.Declined != "answer" {
+			t.Errorf("%s: notes keeping the parser's words alone, re-marked: not declined as no answer this build writes", c.name)
+		}
+	}
+}
+
+// TestAHeldServiceNotesOnlyTheConditionsThatHoldIt: a note on a condition
+// key is said to hold the service to the account's own resources only
+// where every condition on that key pins accounts and the conditions
+// together hold it to the account read; another key beside it, pinning
+// none, keeps the parser's words, and conditions that each name another
+// account beside the account read, and share it alone, are each said to
+// hold it. And the fix of a held population speaks for its own statement:
+// another statement may let the same service in with no condition.
+func TestAHeldServiceNotesOnlyTheConditionsThatHoldIt(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	read := ring.ReadDeclarations("aws:" + own).Owners
+	doc := policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"` + own + `"},"StringEqualsIfExists":{"aws:SourceArn":"arn:aws:config:us-east-1:` + other + `:*"}}}`)
+	answer, _ := answerPlaced(doc, nil, own, "", read, "")
+	if len(answer.Grants) != 1 || answer.Grants[0].Populations[0].Basis != "service-account-workload" {
+		t.Fatalf("grants %+v, want one held to the account read", answer.Grants)
+	}
+	for _, n := range answer.Grants[0].Notes {
+		switch held := strings.Contains(n.Message, "this account's own resources"); {
+		case n.Claim == "aws:sourcearn" && held:
+			t.Errorf("note %d says a condition naming another account holds the service: %q", n.Number, n.Message)
+		case n.Claim == "aws:sourceaccount" && !held:
+			t.Errorf("note %d does not say the condition holding the service is read: %q", n.Number, n.Message)
+		}
+	}
+	together := policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":["` + own + `","` + other + `"]},"ArnLike":{"aws:SourceArn":["arn:aws:config:*:` + own + `:*","arn:aws:config:*:777788889999:*"]}}}`)
+	answer, _ = answerPlaced(together, nil, own, "", read, "")
+	if len(answer.Grants) != 1 || answer.Grants[0].Populations[0].Basis != "service-account-workload" {
+		t.Fatalf("grants %+v, want one held to the account read", answer.Grants)
+	}
+	said := 0
+	for _, n := range answer.Grants[0].Notes {
+		if n.Claim != "aws:sourceaccount" && n.Claim != "aws:sourcearn" {
+			continue
+		}
+		said++
+		if !strings.Contains(n.Message, "this account's own resources") || strings.Contains(n.Message, "not constrained") {
+			t.Errorf("note %d, of conditions holding the service together, says %q", n.Number, n.Message)
+		}
+	}
+	if said < 2 {
+		t.Errorf("%d notes on aws:SourceAccount and aws:SourceArn, want one on each at least: %+v", said, answer.Grants[0].Notes)
+	}
+	two := policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"`+own+`"}}}`, `{"Sid":"B","Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole"}`)
+	answer, _ = answerPlaced(two, nil, own, "", read, "")
+	for _, g := range answer.Grants {
+		for _, p := range g.Populations {
+			if p.Basis == "service-account-workload" && (p.Way.Fix == nil || strings.Contains(p.Way.Fix.Sentence, " alone") || !strings.Contains(p.Way.Fix.Sentence, "this statement")) {
+				t.Errorf("grant %d: the fix %+v does not speak for its own statement", g.Number, p.Way.Fix)
+			}
+		}
+	}
+}
+
+// TestADenyWithNoConditionTakesOutWhatItRefusesWhole: IAM's "An explicit
+// deny in either of these policies overrides the allow"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html),
+// for every kind of principal the parser models. A population an Allow
+// lets in, beside a Deny of the same policy the parser reads exactly that
+// refuses every request of it, is left out of the rings, and an Allow left
+// with none is placed with nobody, its sentence naming the Deny: an
+// account by its root ARN or its id, a role, a user, a role of an account
+// whose root a Deny names, an account beside a Deny on "*", "*" beside
+// "*", {"AWS": "*"} beside {"AWS": "*"}, a service, GitHub's tokens and a
+// SAML provider's sign-ins, each beside a Deny naming it. A Deny on "*"
+// itself through sts:AssumeRole reaches service principals, as AWS's
+// example of aws:PrincipalIsAWSService shows by sparing them with a
+// condition
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html),
+// so it takes out a service and the face of "*" for services, and of a face
+// for services and SAML sign-ins alike it takes out the services and keeps
+// the sign-ins.
+//
+// What a Deny is not shown to refuse whole stays placed, an upper bound: a
+// Deny naming one role of an account the Allow names whole; one whose
+// condition the parser does not evaluate, which says it is not applied, as
+// does one naming a service spelled otherwise than the Allow spells it,
+// since "Do not try to guess the service principal, because it is
+// case-sensitive and the format can vary across AWS services."
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html);
+// {"AWS": "*"}, which no page read shows reaching a service principal; one
+// on another action, or on "*" through a token's action, which no page read
+// shows reaching a token, or through sts:*; one on another service; and a
+// Deny of a principal the parser does not model, as a CanonicalUser. A
+// Deny on "*" through sts:AssumeRole does not touch tokens presented
+// through sts:AssumeRoleWithWebIdentity, so GitHub's tokens beside it stay.
+// Each answer is marked again alike, from the answer kept, with the owners
+// kept and with one declared since.
+func TestADenyWithNoConditionTakesOutWhatItRefusesWhole(t *testing.T) {
+	const own = "111122223333"
+	const (
+		assume = "sts:AssumeRole"
+		web    = "sts:AssumeRoleWithWebIdentity"
+		saml   = "sts:AssumeRoleWithSAML"
+	)
+	statement := func(effect string, principal, action any, condition map[string]any) map[string]any {
+		s := map[string]any{"Effect": effect, "Principal": principal, "Action": action}
+		if condition != nil {
+			s["Condition"] = condition
+		}
+		return s
+	}
+	allow := func(principal, action any) map[string]any { return statement("Allow", principal, action, nil) }
+	deny := func(principal, action any) map[string]any { return statement("Deny", principal, action, nil) }
+	const ecs, lambda = "ecs-tasks.amazonaws.com", "lambda.amazonaws.com"
+	const ecsUpper = "ECS-TASKS.AMAZONAWS.COM"
+	const (
+		root  = "arn:aws:iam::444455556666:root"
+		role  = "arn:aws:iam::444455556666:role/ci"
+		user  = "arn:aws:iam::444455556666:user/bob"
+		okta  = "arn:aws:iam::" + own + ":saml-provider/Okta"
+		gh    = "arn:aws:iam::" + own + ":oidc-provider/token.actions.githubusercontent.com"
+		ghIss = "https://token.actions.githubusercontent.com"
+	)
+	service := func(name string) map[string]any { return map[string]any{"Service": name} }
+	awsOf := func(arn string) map[string]any { return map[string]any{"AWS": arn} }
+	federated := func(arn string) map[string]any { return map[string]any{"Federated": arn} }
+	sourceAccount := map[string]any{"StringNotEquals": map[string]any{"aws:SourceAccount": own}}
+	samlAudience := map[string]any{"StringEquals": map[string]any{"SAML:aud": "https://signin.aws.amazon.com/saml"}}
+	acmeRepositories := map[string]any{"StringEquals": map[string]any{"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"}, "StringLike": map[string]any{"token.actions.githubusercontent.com:sub": "repo:acme/*"}}
+	const canonical = "79a59df900b949e55d96a1e698fbacedfd6e09d98eacf8f8d5218e7cd47ef2be"
+	svc := func(name string) trust.IssuerRef { return aws.ServiceIssuerPrefix + trust.IssuerRef(name) }
+	cases := []struct {
+		name       string
+		statements []any
+		// refused maps the issuer of each Allow refused whole to the
+		// issuer of the Deny that refuses it, "" for the face of "*" that
+		// names none; every other Allow stays placed
+		refused map[trust.IssuerRef]trust.IssuerRef
+		// line is whether a line of cloud services is left; notApplied
+		// whether the Deny says it is not applied
+		line, notApplied bool
+		headline         string
+	}{
+		{"a service beside a Deny naming it", []any{allow(service(ecs), assume), deny(service(ecs), assume)}, map[trust.IssuerRef]trust.IssuerRef{svc(ecs): svc(ecs)}, false, false, "Nothing outside your company can assume this role."},
+		{"a service beside a Deny on every principal", []any{allow(service(lambda), assume), deny("*", assume)}, map[trust.IssuerRef]trust.IssuerRef{svc(lambda): ""}, false, false, "Nothing outside your company can assume this role."},
+		{"a service beside a Deny on every principal, through sts:AssumeRole and sts:TagSession", []any{allow(service(lambda), assume), deny("*", []string{assume, "sts:TagSession"})}, map[trust.IssuerRef]trust.IssuerRef{svc(lambda): ""}, false, false, "Nothing outside your company can assume this role."},
+		{"a service spelled in capitals beside a Deny spelling it so", []any{allow(service(ecsUpper), assume), deny(service(ecsUpper), assume)}, map[trust.IssuerRef]trust.IssuerRef{svc(ecs): svc(ecs)}, false, false, "Nothing outside your company can assume this role."},
+		{"a service beside a Deny spelling it in capitals", []any{allow(service(ecs), assume), deny(service(ecsUpper), assume)}, nil, true, true, ecs + " can assume this role."},
+		{"a service spelled in capitals beside a Deny spelling it in lower case", []any{allow(service(ecsUpper), assume), deny(service(ecs), assume)}, nil, true, true, ecs + " can assume this role."},
+		{"a service beside a Deny naming it on a condition not evaluated", []any{allow(service(ecs), assume), statement("Deny", service(ecs), assume, sourceAccount)}, nil, true, true, ecs + " can assume this role."},
+		{"a service beside a Deny on every AWS principal", []any{allow(service(ecs), assume), deny(awsOf("*"), assume)}, nil, true, false, ecs + " can assume this role."},
+		{"a service beside a Deny naming it on another action", []any{allow(service(ecs), assume), deny(service(ecs), "sts:TagSession")}, nil, true, false, ecs + " can assume this role."},
+		{"a service beside a Deny on every principal, through web identities alone", []any{allow(service(ecs), assume), deny("*", web)}, nil, true, false, ecs + " can assume this role."},
+		{"a service beside a Deny on every principal, through every action of STS", []any{allow(service(ecs), assume), deny("*", "sts:*")}, nil, true, false, ecs + " can assume this role."},
+		{"a service beside a Deny naming another", []any{allow(service(ecs), assume), deny(service(lambda), assume)}, nil, true, false, ecs + " can assume this role."},
+		{"an account by its root beside a Deny naming it", []any{allow(awsOf(root), assume), deny(awsOf(root), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"an account by its id beside a Deny naming it", []any{allow(awsOf("444455556666"), assume), deny(awsOf("444455556666"), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"a role beside a Deny naming it", []any{allow(awsOf(role), assume), deny(awsOf(role), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"a user beside a Deny naming it", []any{allow(awsOf(user), assume), deny(awsOf(user), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"a role beside a Deny naming its account's root", []any{allow(awsOf(role), assume), deny(awsOf(root), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"an account beside a Deny naming one role of it", []any{allow(awsOf(root), assume), deny(awsOf(role), assume)}, nil, false, false, "A named outsider can assume this role."},
+		{"an account beside a Deny on every principal", []any{allow(awsOf(root), assume), deny("*", assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "Nothing outside your company can assume this role."},
+		{"every principal beside a Deny on every principal", []any{allow("*", assume), deny("*", assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer, "": ""}, false, false, "Nothing outside your company can assume this role."},
+		{"every AWS principal beside a Deny on every AWS principal", []any{allow(awsOf("*"), assume), deny(awsOf("*"), assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, true, false, "Any cloud service can assume this role."},
+		{"every principal, through sts:AssumeRole and SAML, beside a Deny on every principal", []any{allow("*", []string{assume, saml}), deny("*", assume)}, map[trust.IssuerRef]trust.IssuerRef{aws.AWSPrincipalIssuer: aws.AWSPrincipalIssuer}, false, false, "People any SAML provider in this account signs in can assume this role."},
+		{"GitHub's tokens beside a Deny naming the provider", []any{allow(federated(gh), web), deny(federated(gh), web)}, map[trust.IssuerRef]trust.IssuerRef{ghIss: ghIss}, false, false, "Nothing outside your company can assume this role."},
+		{"GitHub's tokens of one owner beside a Deny on every principal", []any{statement("Allow", federated(gh), web, acmeRepositories), deny("*", assume)}, nil, false, false, "Only tokens whose subject begins repo:acme/ can assume this role."},
+		{"GitHub's tokens beside a Deny on every principal through web identities", []any{allow(federated(gh), web), deny("*", web)}, nil, false, false, "Anyone on GitHub can assume this role."},
+		{"a SAML provider's sign-ins beside a Deny naming it", []any{allow(federated(okta), saml), deny(federated(okta), saml)}, map[trust.IssuerRef]trust.IssuerRef{okta: okta}, false, false, "Nothing outside your company can assume this role."},
+		{"a SAML provider's sign-ins beside a Deny naming it on a condition not evaluated", []any{allow(federated(okta), saml), statement("Deny", federated(okta), saml, samlAudience)}, nil, false, true, "People Okta signs in can assume this role."},
+		{"a canonical user beside a Deny naming it", []any{allow(map[string]any{"CanonicalUser": canonical}, assume), deny(map[string]any{"CanonicalUser": canonical}, assume)}, nil, false, false, "Not ruled out: anyone."},
+	}
+	for _, c := range cases {
+		doc, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": c.statements})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept := AdmitsFor(doc, nil)
+		a := answerOf(t, kept)
+		if a.Headline.Sentence != c.headline {
+			t.Errorf("%s: headline %q; want %q", c.name, a.Headline.Sentence, c.headline)
+		}
+		if line := slices.ContainsFunc(a.Beside, func(r Row) bool { return r.Place == "service" }); line != c.line {
+			t.Errorf("%s: a line of cloud services %t; want %t", c.name, line, c.line)
+		}
+		var denied []int
+		for _, g := range a.Grants {
+			if g.Effect != "Allow" {
+				continue
+			}
+			by, refused := c.refused[trust.IssuerRef(g.Issuer)]
+			if !refused {
+				if slices.Contains(g.Placement, "nobody") || len(g.Populations) == 0 {
+					t.Errorf("%s: grant %d, of %q, placed %v; want it placed", c.name, g.Number, g.Issuer, g.Placement)
+				}
+				continue
+			}
+			d := slices.IndexFunc(a.Grants, func(d Grant) bool { return d.Effect == "Deny" && d.Issuer == string(by) })
+			if d < 0 {
+				t.Fatalf("%s: no Deny of %q among %+v", c.name, by, a.Grants)
+			}
+			want := "Grant " + strconv.Itoa(a.Grants[d].Number) + " refuses every request this grant admits: an explicit Deny overrides an Allow, so nobody gets in through it."
+			if !slices.Equal(g.Placement, []string{"nobody"}) || g.Sentence != want {
+				t.Errorf("%s: grant %d, of %q, placed %v, saying %q; want it placed with nobody, saying %q", c.name, g.Number, g.Issuer, g.Placement, g.Sentence, want)
+			}
+			denied = append(denied, g.Number)
+		}
+		// the face of "*" for services and SAML sign-ins keeps the sign-ins
+		if strings.Contains(c.name, "through sts:AssumeRole and SAML") {
+			face := a.Grants[slices.IndexFunc(a.Grants, func(g Grant) bool { return g.Effect == "Allow" && g.Issuer == "" })]
+			if !slices.Equal(face.Placement, []string{"saml"}) {
+				t.Errorf("%s: the face of \"*\" with no issuer placed %v; want the SAML sign-ins alone", c.name, face.Placement)
+			}
+		}
+		if len(denied) > 0 {
+			listed := capitalised(grantsNamed(denied)) + " " + verbFor(len(denied), "is", "are each") + " refused whole by a Deny of this policy, so " + verbFor(len(denied), "it is", "they are") + " in no ring."
+			if a.Nobody == nil || !slices.Equal(a.Nobody.GrantNumbers, denied) || a.Nobody.Sentence != listed {
+				t.Errorf("%s: nobody %+v; want grants %v listed, saying %q", c.name, a.Nobody, denied, listed)
+			}
+		}
+		if a.Refused == nil {
+			t.Fatalf("%s: no Deny listed as refusing", c.name)
+		}
+		n := len(a.Refused.GrantNumbers)
+		listed := capitalised(grantsNamed(a.Refused.GrantNumbers)) + verbFor(n, " refuses, so it is", " refuse, so they are") + " in no ring; the rings may be wider than what " + verbFor(n, "it leaves", "they leave") + ", never narrower."
+		if a.Refused.Sentence != listed {
+			t.Errorf("%s: the Denies listed as %q; want %q", c.name, a.Refused.Sentence, listed)
+		}
+		if c.notApplied {
+			d := a.Grants[slices.IndexFunc(a.Grants, func(d Grant) bool { return d.Effect == "Deny" })]
+			if !slices.ContainsFunc(d.Notes, func(n Note) bool {
+				return strings.Contains(n.Message, "could not be fully evaluated, so it is not applied")
+			}) {
+				t.Errorf("%s: the Deny does not say it is not applied: %+v", c.name, d.Notes)
+			}
+		}
+		if got, want := remarkNow(kept, ""), asPlacedAgain(kept); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("%s: marked again with the owners kept\n...%s...\nkept\n...%s...", c.name, around(got, at), around(want, at))
+		}
+		declared := "aws:" + own
+		if got, want := remarkNow(kept, declared), asPlacedAgain(AdmitsFor(doc, []byte(declared))); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("%s: marked again with %s\n...%s...\nread with it\n...%s...", c.name, declared, around(got, at), around(want, at))
+		}
+	}
+}
+
+// TestADenyRefusesOnlyThePrincipalItNamesAsWritten: a Deny takes a
+// population of an Allow out of the rings only where it names the Allow's
+// principal as IAM compares it, the text written, or a form AWS documents
+// as naming that principal or holding it. On AWS's Principal element page
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html),
+// "The account ARN and the shortened account ID behave the same way.", the
+// ARN written "arn:aws:iam::123456789012:root", and "Using the account ARN
+// in the Principal element does not limit permissions to only the root user
+// of the account."; on its NotPrincipal page, naming a principal without its
+// account "might deny access to the entire account containing the
+// principal"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html).
+// So an account's id and its root ARN refuse each other, and either refuses
+// a role of the account in the partition the ARN names.
+//
+// Any other Deny the engine's reading files with the Allow, under one
+// issuer or one account, though it writes the principal otherwise, is not
+// applied, and says so, and the way in stays open as it is beside no Deny:
+// an OIDC provider's ARN in another account or partition, with a slash at
+// its end or its host in capitals, the bare host, the host with its scheme,
+// a built-in provider's name in another case, and an account's root in
+// another partition. Each is read both ways round, and each answer is
+// marked again alike. Before, every one of them read "Nothing outside your
+// company can assume this role.", where v0.8.0 said, of the first, "Anyone
+// on GitHub can assume this role."
+func TestADenyRefusesOnlyThePrincipalItNamesAsWritten(t *testing.T) {
+	const (
+		assume = "sts:AssumeRole"
+		web    = "sts:AssumeRoleWithWebIdentity"
+		gh     = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+		host   = "token.actions.githubusercontent.com"
+		other  = "444455556666"
+	)
+	type pair struct {
+		name, member, allow, deny, action string
+		// documented: the Deny names the Allow's principal, or holds it, as
+		// AWS documents, and refuses it whole
+		documented bool
+	}
+	pairs := []pair{
+		{"a provider's ARN in another account", "Federated", gh, "arn:aws:iam::999988887777:oidc-provider/" + host, web, false},
+		{"the provider's bare host", "Federated", gh, host, web, false},
+		{"the provider's host with its scheme", "Federated", gh, "https://" + host, web, false},
+		{"the provider's ARN in another partition", "Federated", gh, "arn:aws-cn:iam::111122223333:oidc-provider/" + host, web, false},
+		{"the provider's ARN with a slash at its end", "Federated", gh, gh + "/", web, false},
+		{"the provider's ARN with its host in capitals", "Federated", gh, "arn:aws:iam::111122223333:oidc-provider/TOKEN.ACTIONS.GITHUBUSERCONTENT.COM", web, false},
+		{"a built-in provider's name in another case", "Federated", "accounts.google.com", "Accounts.Google.com", web, false},
+		{"an account's root in another partition", "AWS", "arn:aws:iam::" + other + ":root", "arn:aws-cn:iam::" + other + ":root", assume, false},
+		{"an account's id beside its root in another partition", "AWS", other, "arn:aws-cn:iam::" + other + ":root", assume, false},
+		{"a role beside its account's root in another partition", "AWS", "arn:aws:iam::" + other + ":role/ci", "arn:aws-cn:iam::" + other + ":root", assume, false},
+		{"a role in another partition beside its account's id", "AWS", "arn:aws-cn:iam::" + other + ":role/ci", other, assume, false},
+		{"an account's id beside its root ARN", "AWS", other, "arn:aws:iam::" + other + ":root", assume, true},
+		{"a role beside its account's id", "AWS", "arn:aws:iam::" + other + ":role/ci", other, assume, true},
+	}
+	var cases []pair
+	for _, p := range pairs {
+		cases = append(cases, p)
+		if p.name == "a role beside its account's id" || strings.HasPrefix(p.name, "a role ") {
+			continue // a role does not hold an account
+		}
+		mirror := p
+		mirror.name, mirror.allow, mirror.deny = p.name+", the other way round", p.deny, p.allow
+		cases = append(cases, mirror)
+	}
+	policy := func(statements ...map[string]any) []byte {
+		doc, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": statements})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	statement := func(effect, member, principal, action string) map[string]any {
+		return map[string]any{"Effect": effect, "Principal": map[string]any{member: principal}, "Action": action}
+	}
+	for _, c := range cases {
+		doc := policy(statement("Allow", c.member, c.allow, c.action), statement("Deny", c.member, c.deny, c.action))
+		kept := AdmitsFor(doc, nil)
+		a := answerOf(t, kept)
+		alone := answerOf(t, AdmitsFor(policy(statement("Allow", c.member, c.allow, c.action)), nil))
+		allow := a.Grants[slices.IndexFunc(a.Grants, func(g Grant) bool { return g.Effect == "Allow" })]
+		deny := a.Grants[slices.IndexFunc(a.Grants, func(g Grant) bool { return g.Effect == "Deny" })]
+		notApplied := slices.ContainsFunc(deny.Notes, func(n Note) bool {
+			return strings.Contains(n.Message, "could not be fully evaluated, so it is not applied")
+		})
+		writtenOtherwise := slices.ContainsFunc(deny.Notes, func(n Note) bool {
+			return strings.Contains(n.Message, strconv.QuoteToASCII(c.deny)+" is written otherwise than "+strconv.QuoteToASCII(c.allow))
+		})
+		if c.documented {
+			want := "Grant " + strconv.Itoa(deny.Number) + " refuses every request this grant admits: an explicit Deny overrides an Allow, so nobody gets in through it."
+			if !slices.Equal(allow.Placement, []string{"nobody"}) || allow.Sentence != want || notApplied || writtenOtherwise {
+				t.Errorf("%s: Allow %q beside Deny %q placed %v, saying %q, the Deny not applied %t; want it refused whole, saying %q", c.name, c.allow, c.deny, allow.Placement, allow.Sentence, notApplied, want)
+			}
+		} else {
+			if slices.Contains(allow.Placement, "nobody") || len(allow.Populations) == 0 || a.Headline.Sentence != alone.Headline.Sentence {
+				t.Errorf("%s: Allow %q beside Deny %q placed %v, headline %q; want it placed as beside no Deny, headline %q", c.name, c.allow, c.deny, allow.Placement, a.Headline.Sentence, alone.Headline.Sentence)
+			}
+			if !notApplied || !writtenOtherwise || deny.Exact {
+				t.Errorf("%s: Deny %q beside Allow %q exact %t, notes %+v; want it not applied, written otherwise than the Allow", c.name, c.deny, c.allow, deny.Exact, deny.Notes)
+			}
+		}
+		if c.allow == gh && c.deny == "arn:aws:iam::999988887777:oidc-provider/"+host && a.Headline.Sentence != "Anyone on GitHub can assume this role." {
+			t.Errorf("%s: headline %q; want v0.8.0's, %q", c.name, a.Headline.Sentence, "Anyone on GitHub can assume this role.")
+		}
+		if got, want := remarkNow(kept, ""), asPlacedAgain(kept); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("%s: marked again with the owners kept\n...%s...\nkept\n...%s...", c.name, around(got, at), around(want, at))
+		}
+		declared := "aws:111122223333"
+		if got, want := remarkNow(kept, declared), asPlacedAgain(AdmitsFor(doc, []byte(declared))); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("%s: marked again with %s\n...%s...\nread with it\n...%s...", c.name, declared, around(got, at), around(want, at))
+		}
+	}
+}
+
+// TestASAMLDenyIsReadExactlyOnlyOfOneProvider: a Deny of a SAML provider
+// that writes no condition refuses every sign-in through it, and its words
+// say so, "every sign-in through" the provider's ARN; so it is read
+// exactly only of an ARN that names one provider of an account as IAM
+// writes it: a partition, no region, the account's 12-digit id, and a
+// provider's name, which CreateSAMLProvider takes as `[\w._-]+`
+// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateSAMLProvider.html).
+// A Deny on "saml-provider/*", on "saml-provider/" or on an ARN with a
+// region names no one provider, and read exactly it said it refused every
+// sign-in through such an ARN, as if through every provider; written in a
+// Federated member written twice, which a JSON decoder may keep either copy
+// of, it is not known to be deployed. Each is not applied, and says so, and
+// the provider's sign-ins stay placed as beside no Deny.
+func TestASAMLDenyIsReadExactlyOnlyOfOneProvider(t *testing.T) {
+	const okta = "arn:aws:iam::111122223333:saml-provider/Okta"
+	allow := `{"Effect": "Allow", "Principal": {"Federated": "` + okta + `"}, "Action": "sts:AssumeRoleWithSAML"}`
+	for _, deny := range []string{
+		`{"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam::111122223333:saml-provider/*"}, "Action": "sts:AssumeRoleWithSAML"}`,
+		`{"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam::111122223333:saml-provider/"}, "Action": "sts:AssumeRoleWithSAML"}`,
+		`{"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam:us-east-1:111122223333:saml-provider/Okta"}, "Action": "sts:AssumeRoleWithSAML"}`,
+		`{"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam::111122223333:saml-provider/Ok*"}, "Action": "sts:AssumeRoleWithSAML"}`,
+		`{"Effect": "Deny", "Principal": {"Federated": "` + okta + `", "Federated": "` + okta + `"}, "Action": "sts:AssumeRoleWithSAML"}`,
+	} {
+		doc := []byte(`{"Version": "2012-10-17", "Statement": [` + allow + `, ` + deny + `]}`)
+		a := answerOf(t, AdmitsFor(doc, nil))
+		alone := answerOf(t, AdmitsFor([]byte(`{"Version": "2012-10-17", "Statement": [`+allow+`]}`), nil))
+		for _, g := range a.Grants {
+			switch g.Effect {
+			case "Deny":
+				notApplied := slices.ContainsFunc(g.Notes, func(n Note) bool {
+					return strings.Contains(n.Message, "could not be fully evaluated, so it is not applied")
+				})
+				if g.Exact || !notApplied || strings.Contains(g.Sentence, "every sign-in through") {
+					t.Errorf("%s: the Deny exact %t, not applied %t, saying %q; want it not applied, and saying so", deny, g.Exact, notApplied, g.Sentence)
+				}
+			case "Allow":
+				if slices.Contains(g.Placement, "nobody") || a.Headline.Sentence != alone.Headline.Sentence {
+					t.Errorf("%s: the Allow placed %v, headline %q; want it placed as beside no Deny, %q", deny, g.Placement, a.Headline.Sentence, alone.Headline.Sentence)
+				}
+			}
+		}
+	}
+}
+
+// TestARemarkBesideADenyPlacesAsTheReadDid: a re-mark has no statement to
+// read, so what a Deny refuses whole is said again from the grants the
+// answer kept, and a grant is placed again only where the answer kept it
+// so. An answer whose Allow a Deny refuses whole, in part or not at all,
+// is marked again as the read with the same owners gave it, and with an
+// owner declared since as the read with that owner gives it. An answer
+// kept with an Allow refused whole whose Deny was cut out of it is
+// declined, never placed; one kept with an Allow placed whose populations
+// were cut out of it is declined, never placed with nobody.
+func TestARemarkBesideADenyPlacesAsTheReadDid(t *testing.T) {
+	const (
+		own  = "111122223333"
+		root = "arn:aws:iam::444455556666:root"
+		role = "arn:aws:iam::444455556666:role/ci"
+		okta = "arn:aws:iam::" + own + ":saml-provider/Okta"
+		gh   = "arn:aws:iam::" + own + ":oidc-provider/token.actions.githubusercontent.com"
+	)
+	policy := func(statements ...string) []byte {
+		return []byte(`{"Version": "2012-10-17", "Statement": [` + strings.Join(statements, ", ") + `]}`)
+	}
+	refusedWhole := policy(`{"Effect": "Allow", "Principal": {"AWS": "`+root+`"}, "Action": "sts:AssumeRole"}`, `{"Effect": "Deny", "Principal": {"AWS": "`+root+`"}, "Action": "sts:AssumeRole"}`)
+	refusedInPart := policy(`{"Effect": "Allow", "Principal": {"AWS": "`+root+`"}, "Action": "sts:AssumeRole"}`, `{"Effect": "Deny", "Principal": {"AWS": "`+role+`"}, "Action": "sts:AssumeRole"}`)
+	for _, doc := range [][]byte{
+		refusedWhole,
+		refusedInPart,
+		policy(`{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}`, `{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole"}`),
+		policy(`{"Effect": "Allow", "Principal": "*", "Action": ["sts:AssumeRole", "sts:AssumeRoleWithSAML"]}`, `{"Effect": "Deny", "Principal": "*", "Action": "sts:AssumeRole"}`),
+		policy(`{"Effect": "Allow", "Principal": {"Federated": "`+okta+`"}, "Action": "sts:AssumeRoleWithSAML"}`, `{"Effect": "Deny", "Principal": {"Federated": "`+okta+`"}, "Action": "sts:AssumeRoleWithSAML"}`),
+		policy(`{"Effect": "Allow", "Principal": {"Federated": "`+gh+`"}, "Action": "sts:AssumeRoleWithWebIdentity"}`, `{"Effect": "Deny", "Principal": {"Federated": "`+gh+`"}, "Action": "sts:AssumeRoleWithWebIdentity"}`),
+		policy(`{"Effect": "Allow", "Principal": {"Federated": "`+gh+`"}, "Action": "sts:AssumeRoleWithWebIdentity"}`, `{"Effect": "Deny", "Principal": {"Federated": "token.actions.githubusercontent.com"}, "Action": "sts:AssumeRoleWithWebIdentity"}`),
+	} {
+		kept := AdmitsFor(doc, nil)
+		if got, want := remarkNow(kept, ""), asPlacedAgain(kept); !bytes.Equal(got, want) {
+			at := firstDifference(got, want)
+			t.Errorf("%s: marked again with the owners kept\n...%s...\nkept\n...%s...", doc, around(got, at), around(want, at))
+		}
+		for _, declared := range []string{"aws:" + own, "aws:444455556666"} {
+			if got, want := remarkNow(kept, declared), asPlacedAgain(AdmitsFor(doc, []byte(declared))); !bytes.Equal(got, want) {
+				at := firstDifference(got, want)
+				t.Errorf("%s: marked again with %s\n...%s...\nread with it\n...%s...", doc, declared, around(got, at), around(want, at))
+			}
+		}
+	}
+	// cut is the answer kept for doc, with edit applied to its grants
+	cut := func(doc []byte, edit func(grants []any) []any) []byte {
+		var a map[string]any
+		if err := json.Unmarshal(AdmitsFor(doc, nil), &a); err != nil {
+			t.Fatal(err)
+		}
+		a["grants"] = edit(a["grants"].([]any))
+		b, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	of := func(grants []any, effect string) int {
+		return slices.IndexFunc(grants, func(g any) bool { return g.(map[string]any)["effect"] == effect })
+	}
+	for name, kept := range map[string][]byte{
+		"an Allow refused whole, its Deny cut out": cut(refusedWhole, func(grants []any) []any {
+			return slices.Delete(grants, of(grants, "Deny"), of(grants, "Deny")+1)
+		}),
+		"an Allow placed, its populations cut out": cut(refusedInPart, func(grants []any) []any {
+			g := grants[of(grants, "Allow")].(map[string]any)
+			delete(g, "populations")
+			g["placement"] = []any{"nobody"}
+			return grants
+		}),
+	} {
+		for _, declared := range []string{"", "aws:" + own} {
+			if d, ok := declinedOf(remarkNow(kept, declared)); !ok || d.Declined != "answer" {
+				t.Errorf("%s, marked again with %q: %s; want it declined as no answer this build writes", name, declared, remarkNow(kept, declared))
+			}
 		}
 	}
 }

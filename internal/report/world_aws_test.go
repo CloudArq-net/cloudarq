@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 )
 
 // The closed world the placing of an AWS trust policy is checked on, run
@@ -59,10 +61,18 @@ import (
 // The Principal: an account's root ARN, or its 12-digit id, is every
 // principal of that account; a role's ARN is that role; a service is that
 // service; a provider's ARN is the tokens or assertions that come through
-// it. What no page read decides is read both ways: "*" and {"AWS": "*"}
-// reach every IAM principal and may or may not reach a service, a token or
-// an assertion; {"Federated": "*"} may reach any token or assertion; a
-// NotPrincipal may reach anyone. Which keys a request by a service carries
+// it. Each ARN names its own partition, and a provider's its own account:
+// the world's callers are of the partition aws, and its tokens come through
+// the account's own providers, so another account's provider of GitHub's
+// tokens, or the account's root in another partition, reaches none of
+// them, nor does the provider's bare host, which names a provider of its
+// own and not the account's. "*" itself reaches a service: AWS's example of
+// aws:PrincipalIsAWSService, on the global condition keys page, spares
+// service principals from a Deny on "*" by a condition alone. What no page
+// read decides is read both ways: "*" and {"AWS": "*"} reach every IAM
+// principal, and {"AWS": "*"} may or may not reach a service; either may or
+// may not reach a token or an assertion; {"Federated": "*"} may reach any
+// token or assertion; a NotPrincipal may reach anyone. Which keys a request by a service carries
 // beyond aws:SourceAccount is not stated, so a service's run carries no
 // other; neither is how a single-valued operator reads a multivalued key,
 // so no statement of the world writes one.
@@ -78,7 +88,13 @@ import (
 // covers, yours holds only runs of an owner declared, a named outsider some
 // run of none declared (a ring is the outermost its members reach, so a
 // named outsider may hold a declared owner's runs beside another's), and
-// the ring of people none where no SAML provider is declared.
+// the ring of people none where no SAML provider is declared. Of yours, a
+// run a Deny of the policy surely refuses is none of these: it gets in
+// through no statement. A population the engine reads a Deny beside
+// is of the callers that Deny spares, as one pinned by a condition
+// of its own is of the callers it admits, so an account the statement lets
+// in outside the Organization a Deny leaves is not in it, whatever owners
+// it lists.
 
 var (
 	worldAWS    = flag.Bool("world.aws", false, "check every policy of the closed world of AWS callers, not the sample")
@@ -416,7 +432,10 @@ func (s awStatement) reach(r awRun) awReach {
 	}
 	var whole string
 	if json.Unmarshal(s.principal, &whole) == nil {
-		if whole == "*" {
+		switch {
+		case whole == "*" && r.kind == "service":
+			return awSure
+		case whole == "*":
 			return star()
 		}
 		return awNever
@@ -454,6 +473,20 @@ func (s awStatement) admits(r awRun) awReach {
 		return awNever
 	}
 	return s.reach(r)
+}
+
+// only is s as it applies to a grant read from w, one principal of it: s
+// with that principal alone, or s whole for a grant read from no principal
+// string.
+func (s awStatement) only(w aws.Written) awStatement {
+	switch {
+	case w.Text == "":
+	case w.Member == "":
+		s.principal = json.RawMessage(awQ(w.Text))
+	default:
+		s.principal = json.RawMessage(`{` + awQ(w.Member) + `: ` + awQ(w.Text) + `}`)
+	}
+	return s
 }
 
 // awMayGetIn reports whether a policy may let r in: an Allow that may
@@ -616,6 +649,11 @@ var awDenies = []awShape{
 	awDeny("DenyGhTags", awGHFed, awWebAction, awCond("StringLike", awGH("ref"), "refs/tags/*")),
 	awDeny("DenyTfEvil", awFed(awProvider(awTerraform)), awWebAction, awCond("StringLike", awTF("sub"), "organization:evil:*")),
 	awDeny("DenyServices", awSvc("ec2.amazonaws.com", "lambda.amazonaws.com"), awAssumeAction, ""),
+	awDeny("DenyGhOtherAccountsProvider", awFed("arn:aws:iam::"+awOther+":oidc-provider/"+awGitHub), awWebAction, ""),
+	awDeny("DenyGhBareHost", awFed(awGitHub), awWebAction, ""),
+	awDeny("DenyOwnRootOtherPartition", awAWS("arn:aws-cn:iam::"+awAccount+":root"), awAssumeAction, ""),
+	awDeny("DenyWholeStar", `"Principal": "*"`, awAssumeAction, ""),
+	awDeny("DenyStarAWS", awStarAWS, awAssumeAction, ""),
 	awDeny("DenySAML", awFed(awSAMLProvider), awSAMLAction, ""),
 	awDeny("DenyWholeStarNotOwn", `"Principal": "*"`, awAnyAction, awCond("StringNotEquals", "aws:PrincipalAccount", awAccount)),
 	awDeny("DenyFederatedStarEvil", awFed("*"), awWebAction, awCond("StringLike", awGH("sub"), "repo:evil/*")),
@@ -754,10 +792,16 @@ func awPopulations(g Grant) string {
 func awCheck(p awPolicy, world []awRun, c *awCounts) []awFault {
 	raw := p.raw()
 	policy := awRead(raw)
+	// read is the engine's reading of the policy, which says which
+	// principal of its statement each grant of the answer was read from.
+	read, err := readPolicy([]byte(raw))
 	var out []awFault
 	for _, declaration := range awDeclarations {
 		a := AnswerFor([]byte(raw), []byte(declaration))
 		c.answers.Add(1)
+		if a.Error == "" && err != nil {
+			panic("the answer reads the policy the engine does not: " + err.Error())
+		}
 		if a.Error != "" {
 			c.errors.Add(1)
 			out = append(out, awFault{cause: "the engine refuses the policy", policy: p.name(), declaration: declaration, engine: a.Error})
@@ -811,10 +855,26 @@ func awCheck(p awPolicy, world []awRun, c *awCounts) []awFault {
 				if in && len(covering) == 0 {
 					bad("a run the statement lets in is in no population of its grants", r, strings.Join(said, " | "), fmt.Sprintf("statement %d admits it", s))
 				}
+				// A grant is placed with nobody where Denies of the policy
+				// refuse every population of it, so a run its own principal
+				// surely admits through the statement, and no Deny surely
+				// refuses, says the grant was wrong to, whatever its other
+				// grants place. The run is the grant's where the grant is
+				// filed under the run's issuer, or under none where no grant
+				// of the same principal is filed under it: of "*", the face
+				// for AWS principals holds theirs, and the other face the
+				// rest.
 				for _, g := range gs {
-					if !placed(g) && st.admits(r) == awSure && (g.Issuer == r.issuer || g.Issuer == "") {
-						c.checks.Add(1)
-						bad("a grant said to admit nobody admits a run", r, awPopulations(g)+" placement "+strings.Join(g.Placement, ","), fmt.Sprintf("statement %d admits it", s))
+					if placed(g) {
+						continue
+					}
+					c.checks.Add(1)
+					w := read.written[g.Number-1]
+					theirs := g.Issuer == r.issuer || g.Issuer == "" && !slices.ContainsFunc(gs, func(o Grant) bool {
+						return o.Issuer == r.issuer && read.written[o.Number-1] == w
+					})
+					if theirs && in && st.only(w).admits(r) == awSure {
+						bad("a grant said to admit nobody admits a run", r, awPopulations(g)+" placement "+strings.Join(g.Placement, ","), fmt.Sprintf("statement %d admits it through %s", s, w.Text))
 					}
 				}
 				if p[s].unread {
@@ -849,11 +909,13 @@ func awCheck(p awPolicy, world []awRun, c *awCounts) []awFault {
 						}
 					}
 				}
+				// a run of no owner declared that may get in
+				outside := func(r awRun) bool { return !awDeclared(declaration, r) && awMayGetIn(policy, r) }
 				switch {
 				case pop.Place == "people" && len(held) > 0:
 					bad("a population said your people, exact, with no SAML provider declared", held[0], awPopulations(g), "it holds the assertion")
-				case pop.Place == "yours" && declared < len(held):
-					r := held[slices.IndexFunc(held, func(r awRun) bool { return !awDeclared(declaration, r) })]
+				case pop.Place == "yours" && slices.ContainsFunc(held, outside):
+					r := held[slices.IndexFunc(held, outside)]
 					bad("a population said yours, exact, holds a run of no owner declared", r, awPopulations(g), "the run is of no owner declared")
 				case pop.Place == "outsider" && len(held) > 0 && declared == len(held):
 					bad("a population said a named outsider, exact, holds only runs of an owner declared: pinned by "+awPinnedBy(pop)+", "+awDeclarationForm(declaration), held[0], awPopulations(g), fmt.Sprintf("each of the %d runs it holds is of an owner declared", len(held)))

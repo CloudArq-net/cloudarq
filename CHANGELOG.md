@@ -1,5 +1,740 @@
 # Changelog
 
+## v0.8.1
+
+What was given, said before any answer.
+
+- **A door that trusts a role, or the principals of an account of yours, is never "Nothing outside
+  your company" over what was not read.** A role whose trust names another role of the bundle
+  (role chaining) was placed with your own accounts, exactly, and read "Nothing outside your
+  company can assume this role." beside the role it trusts reading "Anyone on GitHub can assume
+  this role." Each role a scan lists is now followed, once, breadth first from the grants that let
+  someone outside in, so that a cycle, a role trusting itself and a chain of any length end, the
+  same each read: a door trusting a role someone outside can become is placed with anyone, not
+  known, its basis the new `callers-not-followed`, and says through which role: "Not ruled out:
+  anyone, through role ci." and "Anyone could assume this role: it trusts role `ci`, which anyone
+  on GitHub can assume." A role of the bundle no one outside reaches stays yours, exactly. A role
+  named in a trust is matched to the bundle's role of that name with the case of its ASCII letters
+  aside, and no other folding. A grant to the principals of an account, through its root, its id or
+  `aws:PrincipalAccount`, to an Organization or an organisation path declared, to the account the
+  scan read, to a role no scan lists, or to an `aws:PrincipalArn` pattern over an account of yours,
+  as `arn:aws:iam::111122223333:*`, is placed the same way, since who can act as those principals
+  is not read: "it trusts the principals of aws:111122223333, declared as yours; who can act as
+  them is not followed." A grant to an IAM user stays where its account's owner places it: no
+  trust policy lets anyone become a user. The population keeps its owners, declared or
+  recognised, and its fix, so a re-mark with the declaration withdrawn says it again, and
+  `--explain` never prints the fix of an owner of yours. A policy read alone and a re-mark carry no
+  other role's trust and follow no role. A door the scan placed with anyone through a role keeps
+  that place when re-marked, its ring saying that who can assume the role is not followed. One the
+  scan followed to your own stays yours while the owners are the ones it was scanned with; after any
+  answer about an owner, Yes or No, it is re-marked not known until the next read, never the other
+  way.
+  `--fail-on outsider` and `--fail-on anyone` exit 3 on such a door, as on every ring of anyone
+  not ruled out. Whether a grant to the account the scan read is followed is one decision,
+  `accountReadFollowed` in `internal/report/inbound.go`, held not followed. **Versions v0.3.0 to
+  v0.8.0 could say of a scan that nothing outside your company can assume a role when somebody
+  could: where the role trusts another role of yours, or a whole account of yours, and somebody
+  outside can get in there first. Versions v0.1.0 to v0.8.0 could say it where your `--owner`
+  covered that account.** Corpus case 16.
+- **A condition on a sign-in provider's key, under a role, a user or an account, is no longer read
+  as if the key held one value where it may hold several.** A trust that names a role and asks
+  `cognito-identity.amazonaws.com:amr` to equal `authenticated` and to match `graph*` read "Nothing
+  outside your company can assume this role.", exactly. A caller signed in through an identity pool
+  may hold `authenticated` and `graph.facebook.com` at once, each meeting one of the two. The
+  condition is now not known, under one operator as under two, the set shown is an upper bound, and
+  the role reads "A named outsider can assume this role."; a Deny on such a key is not applied,
+  where an exact one could hide a caller. **Versions v0.1.0 to v0.8.0 could say that nothing outside
+  your company can assume a role when somebody could: where the role trusts an AWS account or role
+  under two conditions on a sign-in provider's key that can hold several values at once.** The
+  condition's note says which key may hold several values and that AWS does not document what an
+  operator without a set prefix does on them. No answer to a document of the corpus moved. Corpus
+  case 31.
+- **A door placed for certain with someone outside opens on them, whatever else is not known.** The
+  headline named the outermost ring, so a role any repository on GitHub can assume that also trusts
+  its own account's root read "Not ruled out: anyone, through aws:111122223333.", as if nothing had
+  been proven. It now opens on the outermost ring reached for certain and says that others are not
+  ruled out: "Anyone on GitHub can assume this role; others are not ruled out.", or, beside a SAML
+  provider or a cloud service, "A named outsider can assume this role; cloud services can; others
+  could." The rings, the grants and the verdict are as they were.
+- **A bundle whose role is listed under a name its ARN does not end in is refused.** A trust is
+  matched to a role by its ARN or its name, so such a pair could follow it to the wrong role. IAM
+  answers none.
+- **An owner answered not yours is another company's, even beside the Organization declared.**
+  `--owner not:aws:999988887777`, or the line `not:aws:999988887777` in an `--owners` file,
+  answers no to the question the answer asks, *is aws:999988887777 yours?*: written after `not:`,
+  any owner `--owner` takes, normalised as it is. Every way in pinned to that owner alone is with a
+  named outsider, exactly, and its row and its way in say it "can assume this role and is not
+  yours, as you answered", asking nothing more of it; the owner carries `"notYours": true`, as does
+  the findings' own question about it where they ask one, and the echo lists it under `answeredNo`
+  and, in the text answer, on a `not yours` line. Before, an account
+  trusted beside an Organization declared stayed not known, the Organization's members not read,
+  and a no changed nothing. An explicit answer about an account beats what is inferred of it from
+  the Organization, which may hold other companies' accounts, as a reseller's does. Where its
+  members were not read, nothing AWS gave puts the account in the Organization declared, and a
+  vendor's account may be in the vendor's own: "A member account can belong to only one
+  organization at a time"
+  (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started_concepts.html).
+  Where the bundle read an account in the Organization declared, as it reads the account that
+  manages its Organization, a no about that account beside the Organization declared is no answer:
+  the Organization is yours with every account in it, so both lines are refused with
+  `answered-both`, the refusal naming the Organization and the account, and every role is placed as
+  with neither line; so is one of the two where another line already refuses the other, as a yes
+  about that account beside its no, or a no about the Organization beside its yes. A scan's answer
+  keeps the memberships its bundle read, so a re-mark reads such a pair as the scan did and places
+  every role as the scan does: it never places a door pinned to that Organization, by
+  `aws:PrincipalOrgID` or as a service acting for it, in your AWS accounts where the scan places it
+  with a named outsider. A policy read alone, beside which no membership is read, is re-marked as
+  it is read. A no about the Organization of the account a scan read is read too, since that
+  account may sit in a reseller's, a managed service provider's or a parent company's Organization:
+  a door pinned to that Organization alone moves from the question to another company's, cited
+  "as you answered", and never to nobody; a door the account read is let in through stays yours,
+  since a no about an Organization answers for none of its accounts; and the ring of anyone and
+  every `--fail-on` read as before the answer. A no about the account a scan read,
+  or about a provider its IAM Identity Center roles trust, is refused with `recognised-as-yours`:
+  the scan read those as yours, and a no answers for another owner. A no no grant is pinned to is
+  echoed under `unmatched`, as an owner declared is, so a mistyped one is said. A way in another
+  pin of which is declared, beside an owner answered no among others, is not known, since whether
+  that owner gets in rests on how the pins meet. A no about an Organization does not answer for its
+  accounts, one that is not yours may hold accounts that are. A SAML provider answered no is
+  another company's: its sign-ins move off the line of SAML sign-ins to a named outsider, not
+  known, the row saying "is not yours, as you answered; who signs in through Okta is set in its
+  metadata", since the no says whose the provider is and not whom it signs in. The ring of anyone
+  stays not ruled out, so `--fail-on anyone` exits 3 as it did before the answer. A yes and a no
+  that may be about one owner, a SAML provider among them, are no answer: every line of either is
+  refused with `answered-both`. `cloudarq admits` refuses either refusal as it refuses an owner it does not
+  read: exit 2, the flag and the reason on standard error, and no answer. Owners nobody answered
+  are placed as before.
+- **`--owners <file>` declares the owners a file holds, one a line, so that they need not be on
+  the command line,** which other processes of the machine can read. Each line is taken or
+  refused as `--owner` takes or refuses it, in the same words, the refusal naming the file and
+  the line's number but never the line, which a file given by mistake may hold a secret on; a
+  blank line declares nothing, and a carriage return at a line's end is read off. Beside
+  `--owner`, or given again, every owner of each is declared, as a second `--owner` is beside
+  the first. A path such as `/dev/fd/3` reads a descriptor the command inherited. A file
+  the command cannot read exits 2, naming the path and why, and nothing is answered; a file past
+  a bound the engine reads owners within is refused whole, as owners given as `--owner` past it
+  are, as the answer's error, exit 1. `--explain` names the file beside the document.
+- **Lambda is read as acting for the account's own functions.** A role that trusts
+  `lambda.amazonaws.com` reads "can assume this role for functions in this account, among other uses; who can make it act
+  is not read", resting on Lambda's sentences that it assumes the execution role for the function
+  and that the role is assigned by passing it, IAM's that a role can be passed only to a service of
+  its own account, and Lambda's on its other roles of the same trust: a capacity provider's
+  operator role and its service-linked role `AWSServiceRoleForLambda`. Its fix no longer offers
+  `aws:SourceAccount`; it says who may pass the role, and the other uses, are not read. The
+  population's new basis is `service-account-workload`; its place stays `service`, unknown.
+- **EC2 is read as acting for the account's own instances.** A role that trusts `ec2.amazonaws.com`
+  reads "can assume this role for instances in this account; which ones, and who can make them act, is
+  not read", resting on IAM's sentences that only EC2 instances can assume such a role, that the
+  instance profile gives its session to the instance, and that the role is passed to the instance,
+  and IAM's that a role can be passed only to a service of its own account. EventBridge and
+  CloudTrail are unchanged: no sentence says whose rules or trails they act for.
+- **Config and Bedrock are read as acting for the account's own resources where the trust holds them
+  to it.** In a scan, which reads the account its roles are in, a role that trusts
+  `config.amazonaws.com` or `bedrock.amazonaws.com` on a condition holding every request to that
+  account reads "can assume this role for configuration recorders in this account" (Config) or "for
+  resources in this account" (Bedrock), "which ones, and who can make them act, is not read", with
+  basis `service-account-workload`. The condition read is `StringEquals` or `StringLike` on
+  `aws:SourceAccount` with the account whole, or `ArnEquals`, `ArnLike`, `StringEquals` or `StringLike`
+  on `aws:SourceArn` with the account's field written whole (under a string operator, with no wildcard
+  before it). It rests on each service's sentence telling the trust to name the account by the key,
+  and IAM's that the key holds the account of the resource the service acts for. Held to another
+  account, to the account or another, by `IfExists` alone or a negated operator, or in a policy given
+  on its own with no account read, either reads as every service does. An `IfExists` pins where
+  another condition needs its key present: one of the four operators above, or `Null` `"false"`; a
+  request carrying one key is not read as carrying the other. Conditions no request meets, naming
+  no account in common or needing a key both absent (`Null` `"true"`) and present, read as admitting
+  nobody, in a scan or alone, and every note on either key says why.
+- **ECS tasks are read as Config and Bedrock are: as acting for the account's own tasks where the
+  trust holds them to it.** ECS's page on the task role recommends `aws:SourceAccount` or
+  `aws:SourceArn` in the trust "to prevent the confused deputy security issue", so a role that trusts
+  `ecs-tasks.amazonaws.com` on a condition holding every request to the account read reads "can assume
+  this role for tasks in this account, among other uses; who can make it act is not read", resting on
+  ECS's sentences that a task role must trust the service, that its permissions are vended to the
+  task's containers, that its trust names the account launching the tasks, and the confused-deputy
+  sentence; IAM's on what `aws:SourceAccount` holds; and ECS's on the task execution role, which ECS
+  itself uses and the task's containers do not. Bare, or under a condition that does not hold it, it
+  rests on passing, as the next entry says, and is placed as acting for the account's own tasks all
+  the same; held to other accounts alone, or read with no account under a condition naming one, it
+  reads as the entry after next says. `ecs.amazonaws.com`, and `ecs-tasks` under another partition's
+  suffix, are not held.
+- **A service's population says what binds it to the role's own account.** A population a
+  service lets in gains `ground`, kept apart from its `basis`. One rule decides it for every
+  service. `trust-condition` where the trust binds
+  the service to the account read by a condition of its own: the statement's conditions on
+  `aws:SourceAccount` or `aws:SourceArn` hold every request to that account, or a Deny naming the
+  service, or `"*"` itself, through `sts:AssumeRole` writes only conditions on those keys under a
+  negated operator (`StringNotEquals`, `StringNotLike`, `ArnNotEquals`, `ArnNotLike`, with
+  `IfExists` or without), each sparing that account alone, which refuses every other request, the
+  key absent included. Otherwise `pass-rule`, IAM's rule that a role can be passed only to a
+  service of its own account, wherever a row records that the role is passed to the service,
+  whatever the statement writes: Lambda, EC2 and ECS tasks, each placed as acting for the
+  account's own resources (basis `service-account-workload`), ECS tasks now on whatever ground,
+  where before they were a service like any other (`service-principal`) unless their own condition
+  held them, except as the next entry says. It is absent where
+  neither holds, as for Config, Bedrock or a service the tables do not list with nothing binding
+  it, and on every other population. A Deny moves no basis. A Deny on `{"AWS": "*"}`, which AWS's
+  page calls equivalent to `"*"` "For anonymous users" alone, binds nothing, and nor does one
+  sparing another account too, refusing on another key as well, or read with no account. A role
+  that trusts `ecs-tasks.amazonaws.com` with no condition, where no Deny that may reach it writes
+  one, now reads "can assume this role for tasks in this account, among other uses. AWS's rule lets
+  only this account pass the role to ECS, and this trust sets no condition of its own to back it.
+  Who can start or trigger such a task, and on whose hosts it runs, is not read.", read alone or in
+  a scan, citing ECS's sentences on the task role, IAM's on `aws:SourceAccount`, ECS's sentence
+  that a role is passed to Amazon ECS, IAM's that "To pass a role (and its permissions) to an AWS
+  service, a user must have permissions to pass the role to the service." and "You can only use the
+  PassRole permission to pass an IAM role to a service that shares the same AWS account.", and ECS's
+  on the task execution role. Wherever they are placed so and their statement's own condition does
+  not hold them, the fix of ECS tasks says what Lambda's does: they act for this account's tasks given
+  the role, which whoever may pass it (`iam:PassRole`) chooses, and for the other uses AWS documents;
+  the how line and the fix say a condition holds them only where their statement's does. The words
+  are decided apart from the ground: under a condition of its statement's, or beside a Deny that writes one and does not bind
+  it, ECS tasks keep the words true of every service; beside a Deny that binds them, they read as
+  held by a condition. A re-mark keeps the ground and declines an answer whose ground was edited,
+  except one edited to a trust condition for a service that a Deny binds: since an answer keeps a
+  Deny's conditions only where they were not read, and not what the Deny names, that edit is kept
+  where the answer keeps a Deny sparing the account alone, whether it names "*", {"AWS": "*"}, a
+  NotPrincipal or a NotAction.
+- **A service given its role by passing it admits nobody where its trust's conditions name only
+  other accounts.** IAM lets only the role's own account pass it: "You can only use the PassRole
+  permission to pass an IAM role to a service that shares the same AWS account." So Lambda, EC2 and
+  ECS tasks assume the role for a resource of that account alone, whose account the calling service
+  sends as `aws:SourceAccount` ("The calling service passes the account ID of the original resource
+  to the called service."), as ECS's page on the task role writes of the trust it recommends against
+  the confused deputy: "specify the AWS account number that you use when launching tasks". In a
+  scan, a grant of one of them whose statement's conditions on `aws:SourceAccount` and
+  `aws:SourceArn` name only accounts other than the one read now admits nobody, where before a
+  Lambda or EC2 grant was placed as acting for the account's own resources and an ECS task's as
+  `service-principal`: its sentence reads,
+  for instance, "This statement admits nobody through ecs-tasks.amazonaws.com: aws:SourceArn names
+  111122223333 and aws:SourceAccount names 111122223333, and only this account, 123456789012, can
+  pass the role to the service, so a request comes from a resource of this account alone.", and every
+  note on either key ends "even so, the statement's conditions on aws:SourceAccount and aws:SourceArn
+  name only accounts other than this one, and only this account can pass the role to the service, so
+  no request satisfies the statement". Conditions naming the account read beside another place it as
+  before. Read with no account, a condition naming an account may name the role's own or none but
+  others, so the population is a service like any other (`service-principal`) on ground `pass-rule`:
+  its fix says whether the condition holds the service to the account's own resources is not proven,
+  and its line keeps the words true of every service and cites nothing. Case 87, ECS's own example of
+  a task role's trust read alone, reads so again. A re-mark reads the conditions kept for these
+  services as it does for the held ones.
+- **A service given its role by passing it admits nobody where its trust needs `aws:SourceAccount`
+  present and refuses the account read in it.** A request that carries the key carries the account
+  of the resource it comes from, which for Lambda, EC2 and ECS tasks is the role's own. In a scan, a
+  grant of one of them whose statement needs the key present, by `Null` `"false"` or a comparison
+  without `IfExists`, and names the account read under `StringNotEquals`,
+  `StringNotEqualsIgnoreCase` or `StringNotLike`, with `IfExists` or without and beside any other
+  value ("If a single negated matching condition operator includes multiple values for a context
+  key, those values are evaluated using a logical NOR."), now admits nobody, where before it was
+  placed as acting for the account's own resources: its sentence reads, for instance, "This
+  statement admits nobody through lambda.amazonaws.com: its conditions need aws:SourceAccount
+  present in the request and naming an account other than this one, and only this account,
+  123456789012, can pass the role to the service, so a request comes from a resource of this account
+  alone.", and every note on either key ends "even so, the statement's conditions need
+  aws:SourceAccount present in the request and naming an account other than this one, and only this
+  account can pass the role to the service, so no request satisfies the statement". A negated
+  condition holds where its key is absent ("If the policy condition requires that the key is not
+  matched, such as StringNotLike or ArnNotLike, and the right key is not present, the condition is
+  true."), and AWS's page on the key says it "is included in the request context only when" a
+  service acts for a resource, so the same refusal with nothing needing the key present reads as
+  before. So does a refusal of another account, a refusal beside a condition needing only
+  `aws:SourceArn` present, a pattern, and any negated condition on `aws:SourceArn`, whose value
+  carries the account only "When the source's ARN includes the account ID". Read with no account, or
+  for a service no row records the role as passed to, nothing changes. A re-mark reads the refusal
+  kept as the scan did, but not where the scan read a condition on either key as refusing or needing
+  nothing and the answer keeps it as one that does: an operator in another case than AWS's
+  (`stringNotEquals`, `null`), a value written as a number, `Null` `["false", "false"]`, an operator
+  block written twice, a key written twice under one operator, or a statement written with
+  `NotAction`. The answer keeps a condition lower-cased, as text and once, so the re-mark places
+  such a grant with nobody where the scan placed it as acting for the account's own resources, and
+  declines the answer, saying it is not one this build writes, though this build wrote it; the role
+  is read again at the next upload. A re-mark already declines so where such a condition pins or
+  needs its key. Case 11 of the bundles holds three such roles and three that read as before.
+- **An Allow holding a member the engine does not model is never read as letting nobody in because
+  of the actions its `Action` names.** A statement whose `Action` names no assume action, with a
+  member such as `action`, `Actions` or `Resource` beside it, was answered "Nothing outside your
+  company can assume this role." while the answer noted that what the member does to the statement
+  is not known. It now reads as not known, the principal it names not ruled out; and since the
+  member may name an action, a statement whose principal is `"*"` reads "Not ruled out: anyone.",
+  whatever its `Action` names, where beside `sts:AssumeRole` it read "Not ruled out: anyone on AWS;
+  cloud services can assume it." A Deny written so is not applied, and says so. AWS's grammar gives
+  such a member no action, and its policy checks list one as an error, so a role AWS holds may never
+  carry one; a policy given to the command can.
+- **Glue, SageMaker and VPC Flow Logs are read as Config and Bedrock are: as acting for the
+  account's own resources where the trust holds them to it.** A role that trusts
+  `glue.amazonaws.com` or `sagemaker.amazonaws.com` on a condition holding every request to the
+  account read reads "can assume this role for resources in this account; which ones, and who can
+  make them act, is not read"; one that trusts `vpc-flow-logs.amazonaws.com` so reads "for flow logs
+  in this account". Each rests on its own service's page: Glue's that it sets `aws:SourceArn` to the
+  catalog's or a table's ARN and `aws:SourceAccount` to the account; SageMaker's example using
+  `aws:SourceArn` against the cross-service confused deputy for training jobs; VPC Flow Logs'
+  recommending both keys against the confused deputy and saying the source account is the flow
+  log's owner; and IAM's on what `aws:SourceAccount` holds. Bare, held to another account or the
+  account or another, by `IfExists` alone or `ForAllValues`, or read with no account, each reads as
+  every service does. CloudTrail is unchanged: its page on the confused deputy recommends the keys
+  in resource policies, and its page on the role it assumes for CloudWatch Logs gives a trust with
+  neither. A service the table does not list is never held.
+- **A service-linked role of a service that acts only for the account is read as acting for the
+  account's own resources.** A role a scan lists at `/aws-service-role/<service>/` whose trust
+  admits that service alone, for Amazon EC2 Auto Scaling, ECS, ElastiCache, EFS, Elastic Load
+  Balancing, MSK, API Gateway (`ops.apigateway.amazonaws.com`), RDS or Support, reads, for ECS,
+  "can assume this role, which AWS made for it, for clusters in this account; who can make it act
+  is not read". It rests on the service's own sentences on what it uses the role for, IAM's that
+  only the linked service can assume its role and that nobody in the account can edit it, and AWS
+  Organizations' sentence on trusted access, whose table lists none of the nine. The population's
+  basis is `service-account-workload`, on the new ground `service-linked`; its place stays
+  `service`, unknown. The caption under the role's name and the fix say the same, and name nobody
+  who makes the service act: Support's page writes "AWS Support tools gather information about
+  your AWS resources through API calls to provide customer service and technical support." The
+  role's conditions on `aws:SourceAccount` and `aws:SourceArn` are read as for a role passed to
+  Lambda: where they shut out the account read, the grant admits nobody, and its sentence says AWS
+  made the role for the service to act for this account alone. MSK's line names its clusters,
+  network interfaces and VPC endpoints in this account, the last two serving clients of a cluster
+  in this account or another. The own roles of services that act across an Organization's accounts
+  are not read as acting for the account: Trusted Advisor, Config, GuardDuty, IAM Identity Center,
+  EKS and CloudTrail, which an Organization can give trusted access, so its management account or a
+  delegated administrator may make one act across its accounts; EventBridge, which Organizations'
+  table lists without trusted access, for "You can enable sharing of all Amazon EventBridge events,
+  formerly Amazon CloudWatch Events, across all accounts in your organization."; and AWS
+  Organizations itself, which has no row in that table and "provisions the member account with a
+  service-linked role named AWSServiceRoleForOrganizations". A role an account made, at any path,
+  that trusts one of the nine is unchanged too.
+- **A service-linked role of a service that acts for the Organization is placed with the
+  Organization.** In an account a scan reads in an AWS Organization, `o-exampleorgid` say, the role
+  at `/aws-service-role/<service>/` whose trust admits that service alone, for AWS Organizations,
+  IAM Identity Center (`sso.amazonaws.com`) or Trusted Advisor, lets in whoever makes the service
+  act through it, and that is someone in the Organization: the account itself, the management
+  account, or a member account registered as the service's delegated administrator. Its grant is
+  placed as one pinned to the Organization by `aws:PrincipalOrgID` is: with a named outsider,
+  exactly, asking "Is every account in this AWS Organization yours?"; in your AWS accounts once
+  `aws:o-exampleorgid` is declared; another company's, "as you answered", once
+  `not:aws:o-exampleorgid` is. Its row reads "aws:o-exampleorgid can make
+  trustedadvisor.amazonaws.com assume this role and is not declared as yours." and rests on the
+  service's own sentences, among them, for Trusted Advisor, that its role in a member account
+  serves the account that pays for it ("Also, if you disable Trusted Advisor for a member account,
+  then the separate payer account is also affected, which means you won't receive Trusted Advisor
+  checks that identify ways to save costs.") and its row of Organizations' table of the services
+  that work with it ("Run Trusted Advisor checks for all of the AWS accounts in your
+  organization."), IAM's two on service-linked roles, Organizations' on trusted access, and its
+  page on delegated administrators: "These services enable you to register one or more member
+  accounts as administrators that can manage all of the organization's accounts used in the
+  service."
+  (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_delegated_admin.html).
+  The population's basis is the new `service-organisation-workload`; the caption under the role's
+  name names the Organization, the grant's says whoever makes the service act is in it, and the fix
+  says only the service can change the trust. Re-marked, the answer keeps the Organization and
+  the accounts the scan read in it, so the door is placed as the scan places it, with any owners.
+  Beside a Deny of `"*"` on `sts:AssumeRole`,
+  which refuses every AWS service, the role lets nobody in, as every service's does. GuardDuty and
+  Config are unchanged, since each lets an account outside the Organization make it act for this
+  one: "To manage accounts outside of your organization, you can use the legacy invitation
+  method."
+  (https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_invitations.html) and "A source
+  account can be an individual account or an organization in AWS Organizations."
+  (https://docs.aws.amazon.com/config/latest/developerguide/aggregate-data.html). Amazon EKS is
+  unchanged too: its row of Organizations' table is the EKS Dashboard, which acts through a role of
+  another service principal, "When you enable trusted access through the EKS console, the system
+  automatically creates the AWSServiceRoleForAmazonEKSDashboard service-linked role."
+  (https://docs.aws.amazon.com/eks/latest/userguide/cluster-dashboard-orgs.html), and EKS's own
+  role is for "manage clusters in your account". So are the three roles in an account read in no
+  Organization, or whose Organization was not read, every other service's own role, and a role an
+  account made that trusts one of the three; but for Trusted Advisor's, next.
+- **Trusted Advisor's own role in an account in no AWS Organization is read as acting for the
+  account.** Where AWS answered the scan's `organizations:DescribeOrganization` that the account is
+  in none ("Your account isn't a member of an organization.",
+  https://docs.aws.amazon.com/organizations/latest/APIReference/API_DescribeOrganization.html), and
+  the bundle says `not-a-member`, the role at `/aws-service-role/trustedadvisor.amazonaws.com/`
+  whose trust admits that service alone is placed as a linked service's own role is, on basis
+  `service-account-workload` and ground `service-linked`, never exactly: its row reads
+  "trustedadvisor.amazonaws.com can assume this role, which AWS made for it, for checks of this
+  account; who can make it act is not read." Every way Trusted Advisor's pages give it to act
+  across accounts needs an Organization: organizational view, "Your accounts must be members of an
+  AWS Organizations."
+  (https://docs.aws.amazon.com/awssupport/latest/user/organizational-view.html), and Trusted
+  Advisor Priority, "Your account must be part of an organization that has enabled all features in
+  AWS Organizations."
+  (https://docs.aws.amazon.com/awssupport/latest/user/trusted-advisor-priority.html); and the
+  separate payer its role's page names for a member account is an Organization's management
+  account, "Every organization in AWS Organizations has a management account that pays the charges
+  of all the member accounts."
+  (https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html). The row
+  rests on those, on the role's own page, "Trusted Advisor uses this role to check your usage
+  across AWS and to provide recommendations to improve your AWS environment.", then on IAM's two on
+  service-linked roles and Organizations' on trusted access. The caption under the role's name says
+  AWS answered that the account is in no Organization, so no management account or delegated
+  administrator makes it act across accounts; the fix says only the service can change the trust.
+  Nothing is asked. A re-mark reads the account's being in none back from the population it kept.
+  An Organization refused or not read is no answer that the account is in none, and there the role
+  stays a service like any other; so do AWS Organizations' and IAM Identity Center's own roles in
+  an account in none, nothing read saying whom they act for there. Corpus case 15.
+- **What a Deny with no condition refuses whole is taken out of the rings, for every principal.**
+  A role whose trust lets someone assume it, beside a Deny of the same policy that refuses them
+  with no condition, kept them in the rings, in every release from v0.1.0 to v0.8.0: an account
+  beside a Deny naming it read "A named outsider can assume this role.", `"*"` beside a Deny on
+  `"*"` read "Anyone on AWS can assume this role; so can cloud services.", and a service,
+  GitHub's tokens or a SAML provider's sign-ins beside a Deny naming them were said to assume the
+  role, though IAM says "An explicit deny in either of these policies overrides the allow"
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html).
+  Every population of an Allow that a Deny the engine reads exactly refuses whole is now left out
+  of the rings, one rule for every principal; an Allow left with none is placed with nobody, its
+  sentence names the Deny ("Grant 2 refuses every request this grant admits: an explicit Deny
+  overrides an Allow, so nobody gets in through it."), `nobody` lists it as refused whole by a
+  Deny, and the Deny's listing says the rings may be wider than what it leaves, never narrower.
+  It holds for an account by its root or its id, a role, a user, a role of an account whose root a
+  Deny names, `"*"` and `{"AWS": "*"}`, a service, an OIDC provider's tokens and a SAML provider's
+  sign-ins.
+  A Deny on `"*"` itself through `sts:AssumeRole` alone of the assume actions, with no
+  condition, now refuses every AWS service, exactly: AWS's example of `aws:PrincipalIsAWSService`
+  shows a Deny on `"*"` reaches service principals unless a condition spares them; so it takes
+  out a service, and the face of `"*"` for services, and of a face for services and SAML sign-ins
+  it takes out the services and keeps the sign-ins. A Deny refuses an Allow's principal only where
+  it names it as IAM compares it: written alike, or alike as AWS documents, an account's id beside
+  its root ARN ("The account ARN and the shortened account ID behave the same way."), and a role,
+  a user or a session beside the root of its account in the same partition ("Using the account ARN
+  in the Principal element does not limit permissions to only the root user of the account.",
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html);
+  an id alone, and the callers `{"AWS": "*"}` admits, are read in the partition a bundle names, and
+  in `aws` in a policy given alone. A Deny the engine reads onto the same provider, service or
+  account as an Allow beside it, but written otherwise, is not applied, and says it "is written
+  otherwise than" the Allow's principal: another account's OIDC provider, the provider's host
+  alone, with `https://`, with a slash at its end or in other capitals, a provider or an account in
+  another partition, and a service spelled otherwise ("Do not try to guess the service principal,
+  because it is case-sensitive and the format can vary across AWS services.",
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-service.html). A role that
+  lets in GitHub's tokens through this account's provider, beside a Deny on another account's,
+  reads "Anyone on GitHub can assume this role.", and a narrowing that would rest on such a Deny
+  says the Deny is not read whole. A Deny of a SAML provider that writes no condition is read
+  exactly, as refusing every sign-in through it, only where it names one provider by its ARN; one
+  on `saml-provider/*`, on an empty name or on an ARN with a region is not applied. Re-marking an
+  answer beside a Deny places it from the grants the answer keeps, as the reading did, and
+  declines one whose kept grants do not say so. An Allow of GitHub's tokens of one owner beside a
+  Deny on `"*"` through `sts:AssumeRole` now gains "github:acme can assume this role and is not
+  declared as yours": that Deny's face for services is read, and it touches no token presented
+  through `sts:AssumeRoleWithWebIdentity`. Still placed, an upper bound: what a Deny refuses only
+  part of, as one role of an account the Allow names whole, or a pattern the engine does not prove
+  covers the Allow's; a Deny whose condition the engine does not evaluate; a Deny on `"*"` through
+  a token's or a SAML provider's action, or on `{"AWS": "*"}`, which no page read shows reaching
+  tokens, sign-ins or services; and a principal the engine does not model, as a CanonicalUser.
+- **A Deny that leaves one account, one ARN or one Organization names it; one the engine cannot
+  read leaves who gets in not known.** A role whose trust lets in any AWS principal, beside a Deny
+  on `"*"` that refuses every caller whose `aws:PrincipalAccount` is not one account, read "Anyone
+  on AWS can assume this role", exactly, in every release to v0.8.0: the engine reads no negated
+  operator, so it did not apply the Deny, and so the Allow beside it was read alone. IAM says "An
+  explicit deny in either of these policies overrides the allow."
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html), and
+  of a negated operator, "If you are using an "Effect": "Deny" element with a negated condition
+  operator like StringNotEqualsIfExists, the request is still denied even if the condition key is
+  not present."
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html,
+  read 20 December 2026). A Deny on `"*"` or `{"AWS": "*"}`, through actions that cover
+  `sts:AssumeRole`, read whole, whose every condition is `StringNotEquals` or `StringNotLike` on
+  `aws:PrincipalAccount`, `aws:PrincipalArn` or `aws:PrincipalOrgID`, `StringNotEqualsIgnoreCase`
+  on `aws:PrincipalAccount`, or `ArnNotEquals` or `ArnNotLike` on `aws:PrincipalArn`, IfExists or
+  not, now pins each AWS principal an Allow of the same policy lets in to the callers it spares, as
+  a condition of the Allow's own would: an account by its id, an ARN that runs through an account,
+  or an Organization by its id; an Allow whose own condition was not read is pinned all the same,
+  its own sentence saying who the statement admits is not known. The headline opens "A named
+  outsider can assume this role", the way in reads "aws:444455556666 can assume this role and is
+  not declared as yours", its how line ends "statement 2, line 1, refuses every AWS principal but
+  one whose aws:principalaccount is 444455556666", and the Denies' listing says the rings may be
+  wider than what the Denies leave, never narrower, "and hold AWS principals to the accounts and
+  organisations grant 4 spares", naming only the Denies read so. With that account declared, the
+  door is not ruled out through it, since who can act in it is not followed. A Deny on two accounts
+  spares either; one on an account and an Organization spares a caller of either, the Deny's
+  conditions holding together. Only the accounts and organisations that the Allow and every such
+  Deny leave together are named: an Allow of two accounts beside a Deny that leaves one is that
+  one, and so are two Denies with one account in both; and where one Deny spares an account or the
+  organisation the Allow asks for, the account is not named. A Deny makes no answer more certain than the
+  Allow alone does: where the Allow holds its callers to accounts or organisations, or a condition
+  of it was not read, whom only a Deny spares "could" assume the role, with no finding about them,
+  and the sentence ends with why: "and the AWS Organization's members were not read.", or "one of
+  its conditions was not read." With every owner the Allow itself names declared, an answer that
+  the one a Deny spares is not yours moves nothing: the door reads as the Allow alone does. Denies
+  that leave no account and no organisation in common leave the Allow with nobody, refused whole,
+  and its sentence names only the Denies that do it: each that does it by itself ("Grant 4 refuses
+  every request this grant admits"), or else those that do it together ("Grants 5 and 6 together
+  refuse every request this grant admits"), never one whose pattern may spare a caller the Allow
+  admits.
+  Any other Deny that may refuse every AWS principal and is not read whole leaves an Allow of any
+  AWS principal not known, never anyone on AWS: a pattern that names
+  no account (`4444*`, `arn:aws:iam::*:role/deploy`), a negated condition beside another
+  (`aws:MultiFactorAuthPresent`), and a key that names no owner (`aws:PrincipalTag/team`,
+  `aws:SourceIp`, but for `IpAddress` whose IPv4 blocks are each `/8` or longer and hold, over
+  every such Deny of the policy, at most a sixteenth of IPv4, and whose IPv6 blocks are outside
+  `::/8`: a caller picks the address it calls from, so that leaves anyone on AWS).
+  One with a condition known to fail for nearly every caller leaves anyone on
+  AWS: `Bool` or `BoolIfExists` on `aws:SecureTransport`, `false`; `StringEquals` or `StringEqualsIgnoreCase` on
+  `aws:PrincipalTag/` and a tag, with no wildcard and no policy variable; `StringNotLike` on
+  `aws:PrincipalAccount` with `*` or `????????????`, which every account id meets; and `ArnLike`,
+  `ArnEquals` or `StringEqualsIgnoreCase` whose every value names one account or one organisation.
+  `NotPrincipal` leaves it not known too, which IAM's page says a role trust policy cannot use
+  ("You cannot use the `NotPrincipal` element in an IAM identity-based policy nor in an IAM role
+  trust policy.",
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_notprincipal.html,
+  read 22 December 2026), where a file given to the engine writes it all the same. So do Denies
+  the engine reads exactly that may refuse every account but a few, as `StringLike` on
+  `aws:PrincipalAccount` with `????????????`, or with the patterns that match every account id but
+  one; one that names accounts, an Organization or an external ID, one kind of principal, or
+  principals of one name in any account leaves anyone on AWS, as before. The row reads "Anyone on
+  AWS could assume this role; a Deny of this policy may refuse every caller but a few, and whom it
+  spares is not read as one account or organisation." An Allow pinned by a condition of its own keeps its owner beside such a
+  Deny, and an Allow of GitHub's tokens or a service beside it is placed as before. A Deny on
+  another action, as `sts:TagSession`, refuses no AWS principal's `sts:AssumeRole` and moves
+  nothing. Re-marking an answer reads the Denies it keeps again, and gives the answer the reading
+  gives.
+- **Whoever would get in under a new name, or by being made again, is never said to be kept out.**
+  A Principal that names one IAM role or user holds its id, and a condition on `aws:PrincipalArn`
+  holds a name, which the account can give to another: "Because AWS does not convert condition key
+  ARNs to IDs, permissions granted to the role ARN persist if you delete the role and then create a
+  new role with the same name."
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html, read
+  22 December 2026). So a Deny whose Principal is one role or user closes only an Allow whose
+  Principal is that same one. A role that trusts an account where `aws:PrincipalArn` is `role/ci`,
+  beside a Deny whose Principal is `role/ci`, reads "Not ruled out: a named outsider.": the account
+  can delete `role/ci` and make it again. v0.8.0 read it "A named outsider can assume this role."
+  IAM lets a user be renamed too, and no page read says that a condition follows it. So a role that
+  trusts `user/x`, beside a Deny on `"*"` where `aws:PrincipalArn` is `user/x` or is not `user/y`,
+  or under its own condition that it is `user/y`, reads "Not ruled out: a named outsider." as well.
+  v0.8.0 read "A named outsider can assume this role." beside either Deny, and "Nothing outside
+  your company can assume this role." for the condition, as every version from v0.1.0 did. A note
+  says why. The conditions here are
+  `StringEquals` and `StringNotEquals`. A user that a Deny holds to an AWS Organization only by the
+  name it has now, as `user/x` beside a Deny that spares `user/y` or that Organization, reads "Not
+  ruled out: a named outsider." too, where v0.8.0 read "A named outsider can assume this role.":
+  renamed, it may get in whether its account is in the Organization or not, so declaring the
+  Organization does not make it yours. **Exit codes:** on a role that reads "Not ruled out: a named
+  outsider." `--fail-on-unknown` exits 3, whosever the account is, and `--fail-on outsider` exits 3
+  where the account is not declared yours. A role cannot be renamed, and one made again has another
+  id, so a role that trusts `role/ci` itself, beside a Deny on `"*"` where `aws:PrincipalArn` is
+  `role/ci`, under `StringEquals` or `StringLike`, still lets nobody in, and both exit 0. To close
+  such a role for good, deny the whole account or, for users, `user/*` under `StringLike`. Corpus
+  case 33.
+- **A finding's id follows what the Denies leave.** Where Denies change whom a way in names, the
+  finding's `condition` ends with what each leaves, as
+  `deny unless aws:principalaccount="444455556666"`, and its id is made from it: a Deny edited to
+  leave another account gives another id and the same pairing key, so a decision about one outsider
+  is not kept for the next. Of the values a Deny lists, a way in and its finding write only those
+  that may spare its own principal. Which of several Organizations an account is in is not known, so
+  beside a Deny that lists them the how line says its statement does and the condition writes their
+  SHA-256; and where what the Denies leave takes more than 512 bytes to write, the how line names
+  their statements and the condition writes one SHA-256 of it all. A finding whose way in names whom
+  its own statement names, and no organisation only a Deny spares, keeps its id; its pairing key
+  never moves.
+- **A value or pattern on an AWS identity key that settles no account is not known, never anyone
+  on AWS.** A condition on `"*"` whose `aws:PrincipalArn` pattern stops before the colon that
+  closes the account (`arn:aws:iam::111122223333*`), leaves a digit of the account open
+  (`arn:aws:iam::11112222333?:*`), writes a wildcard before the account
+  (`arn:*:iam::111122223333:*`) or is written in another case than AWS writes an ARN
+  (`ARN:AWS:IAM::111122223333:*`), and a pattern on `aws:PrincipalAccount` or
+  `aws:PrincipalOrgID`, read "Anyone on AWS can assume this role; so can cloud services.",
+  exactly, with the reader's own account declared or not, as v0.6.0 and v0.8.0 do; so did a value
+  on any of the three that no account or organisation id is, as `aws:PrincipalAccount` `1111*`
+  under `StringEquals`. AWS gives each account its id ("AWS assigns the following unique
+  identifiers to each AWS account:", the first "A 12-digit number, such as 012345678901, that
+  uniquely identifies an AWS account.",
+  https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-identifiers.html), so such a
+  pattern holds its callers to the accounts it may match, which may be the reader's own, or to
+  none; and AWS says of `aws:PrincipalAccount` and `aws:PrincipalOrgID` "The use of wildcards in
+  these condition keys does not have any valid use cases"
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html). Each
+  now reads "Not ruled out: anyone on AWS; cloud services can assume it.", the platform not known
+  by a condition not read, meeting no rule; a pin beside it keeps its place, as an account named
+  by the principal beside such an ARN. A pattern whose literal prefix runs through the account's
+  closing colon, and an account or organisation id written whole, pin as before. A wildcard over
+  the whole account, `arn:aws:iam::*:role/deploy`, is read the same way, not known, where it read
+  anyone on AWS, exactly: the prefix settles nothing, and what may fill the account is not read.
+  `aws:SourceAccount` and `aws:SourceOrgID`, the other two of the four, were placed exactly by no
+  pattern before, and are not changed.
+- **An HCP Terraform organization is declared as yours by its name.** `--owner
+  terraform:<organization>`, as `terraform:acme`, declares an organization at
+  https://app.terraform.io, and a grant on `https://app.terraform.io` whose `sub` pins that
+  organization is placed with yours, exact, where it was with a named outsider. It rests on the
+  census's record that the owners HCP Terraform's tokens name are the organizations at
+  https://app.terraform.io, declared under `terraform`; one of the same name in HCP Europe or at a
+  Terraform Enterprise instance is another owner. The name is compared exactly, since no sentence
+  read says whether two names that differ in letter case are one organization: `terraform:Acme`
+  beside a grant pinned to `acme` leaves it with a named outsider, unknown, and names
+  `terraform:Acme` unmatched. The name is still remarked on as one that may pass to another owner.
+  A value that is not an organization's name, written with an id after `@`, a `/`, a colon, a
+  space or any character but `A-Z`, `a-z`, `0-9`, `-` and `_`, is refused, its refused line in the
+  JSON carrying the reason `not-a-terraform-organization`; `terraform:` alone is refused as naming no owner and
+  offered `terraform`'s form alone. HCP Terraform is no longer among the owners whose claims
+  are not read; that refusal now names GitLab and Buildkite. An organization nobody declared is
+  named by the declaration that would hold it, and asked about: "Is terraform:acme yours?", where
+  the answer said "Owner acme can assume this role and cannot be declared." Rings cases 88 and 89
+  show it; case 79 changes in that sentence and in its remark's owner.
+- **A name declared under `github` or `terraform` holds only the characters the census says an
+  owner's name there holds:** `A-Z`, `a-z`, `0-9`, `-` and `_`, its `owner_name_characters` for
+  GitHub's owners and HCP Terraform's organizations alike. A name holding any other, as
+  `github:acme.corp`, `github:octo-*` or `terraform:acme*`, is refused, its refused line carrying
+  `not-a-github-owner` or `not-a-terraform-organization` in words that name those characters, and
+  `--owner` refuses it with exit 2. Before, it was read as an owner no grant could be pinned to, and
+  echoed as matching none.
+- **A trust policy inside the AWS CLI's output is read, and the answer says so.** The output of
+  `aws iam get-role`, and of `aws iam list-roles` holding one role, is answered as the policy
+  under `AssumeRolePolicyDocument`, located at the lines it is written on; a policy URL-encoded,
+  as IAM's API returns it, is decoded first. The answer's new `unwrapped` member, and the first
+  line of the text, say what was taken off. Before, each member of the output was read as a
+  statement that admits anyone, and a URL-encoded policy was refused in the JSON reader's words.
+- **A document that is not one trust policy gets no verdict.** A permissions policy (the output
+  of `get-policy-version`, `get-role-policy` or `get-policy`), `list-roles` with several roles,
+  the bundle `cloudarq-collect` writes, a CloudFormation template, Terraform, YAML, and a JSON
+  object that writes no `Statement`, one that writes only a `Version` or an `Id` and `{}` among
+  them, are named in `error`, with what to paste instead, and no headline, ring or grant.
+  Terraform, CloudFormation and YAML are recognised by their markers; none is parsed. Before, an
+  object that wrote no `Statement` was answered: with no member but a `Version` or an `Id`, that
+  who can assume the role is not known, and with any other, each read as a statement that admits
+  anyone. A policy whose `Statement` is an empty list is read as before.
+- **More than one JSON value, or a policy written in more than one place, is named and not
+  read.** Text after the first JSON value is refused in plain words, never in the JSON reader's,
+  and nothing before it is answered alone: not a policy, and not the output of `get-role` with a
+  second role after it. Output that writes `Role`, `Roles` or a role's `AssumeRolePolicyDocument`
+  twice, or two of them side by side, is refused with that said, since which of them is meant is
+  not known.
+
+Windows, and one line to install the command line.
+
+- **Windows builds.** Each release carries the collector and the command line for Windows on
+  x64 and ARM64, as `cloudarq-collect_windows_<arch>.exe` and `cloudarq_windows_<arch>.exe`,
+  built, compared byte for byte and attested as the macOS and Linux files are. Every test of
+  both modules runs on Windows. On a Windows console the answer is in colour only where the
+  console draws it, and an answer sent to `NUL` or a file carries none.
+- **One line to install.** Each release carries `install.sh` (Linux and macOS) and
+  `install.ps1` (Windows), with its own version written in, so each fetches that release's
+  binary and that release's `SHA256SUMS`. Each checks the binary's SHA-256 and installs nothing
+  when it differs, needs no administrator rights, and runs `cloudarq version` at the end.
+  Each refuses a `SHA256SUMS` that names the binary twice, and names an older `cloudarq` that
+  comes before the new one on `PATH`. `install.sh` downloads with curl alone, on https only;
+  `install.ps1` keeps the user's `PATH` a value Windows expands. The README gives the
+  `gh attestation verify` line for the installed binary before the install lines; it takes only
+  a file the release workflow built from a v tag, not one of a rehearsal from a branch. A release
+  now holds fifteen files: twelve binaries, the two scripts and `SHA256SUMS`.
+- **`cloudarq` is found in a new terminal, and one line takes it off.** When its folder is not on
+  `PATH`, `install.sh` adds one line that puts it there to the login shell's startup file
+  (`~/.zshrc`; for bash `~/.bashrc` on Linux, and on macOS the first of `~/.bash_profile`,
+  `~/.bash_login` and `~/.profile` that is there, or a new `~/.bash_profile`; fish's
+  `conf.d/cloudarq.fish`, with the folder quoted as fish reads it), between `# >>> cloudarq >>>`
+  and `# <<< cloudarq <<<`, once, and names the file; a block already there for another folder is
+  left as it is, and another shell, or `CLOUDARQ_NO_MODIFY_PATH=1`, changes no file and gets the
+  line. The same line with `sh -s -- --uninstall` removes the binary and only that block, from
+  every startup file it may have written, wherever `ZDOTDIR` and `XDG_CONFIG_HOME` point, whether
+  its lines end in LF or CR LF, leaving the file as it was before the install, byte for byte; a
+  link stays a link. It removes the folders the install made once they are empty, and, when a
+  startup file it must change cannot be written, changes nothing and names the file.
+  `install.ps1` takes `-Uninstall`: it removes `cloudarq.exe`, and takes its folder off `PATH`
+  only when the install put it there, and removes the folder only when the install made it, each
+  only when nothing else is in it.
+
+AWS: three findings for a GitHub Actions way in pinned to an owner, each with whom it lets in and
+which refs a token may come from.
+
+- **GitHub's subject read for repositories and branches.** A way in through GitHub's issuer,
+  placed exactly as an outsider or yours, whose term constrains `sub` and no claim but it and
+  `aud`, meets `github/any-repository` where the subject names the owner and leaves the
+  repository to a wildcard, as `repo:acme/*` does; `github/any-branch` where it names the
+  repository and leaves every branch to one, as `repo:acme/app:*` or
+  `repo:acme/app:ref:refs/heads/*` does; and `github/branch-pattern` where it admits a branch of
+  a repository it names that the policy does not write, as `hotfix/x` of
+  `repo:acme/app:ref:refs/heads/hotfix/*`; the widest first. Every branch is proven over the whole
+  subject, one pattern or several together. The subject is read in the default form and the
+  immutable one GitHub's OIDC reference gives; a customised form, another claim beside `sub` in
+  the term, a condition the engine did not read, a Deny of GitHub's tokens in the same policy, or
+  a repository's name begun and left to a wildcard, as `repo:acme/app*`, meets none of them. Their
+  callers are `github-owner` and `github-repository`, as the subject writes each; their `refs`
+  input is `any-branch`, `branch-pattern` or `not-known`, and stays `not-read` for every other
+  rule.
+
+Command line: a gate for CI.
+
+- **`--fail-on <ring>` and `--fail-on-unknown`.** `cloudarq admits` exits 3 when a grant is
+  admitted at the ring named (anyone, platform, outsider, yours or people) or beyond it, and,
+  with `--fail-on-unknown`, when an admitted grant's place is not exact; with `--bundle`, when any
+  role or door does. A grant on the line of SAML sign-ins, and a ring of anyone the answer leaves
+  not ruled out, count as anyone and as not exact. A grant to a cloud service counts as not exact
+  only: it meets no ring, so a role a service assumes passes `--fail-on`, whoever may make the
+  service act, and fails `--fail-on-unknown`; IAM Roles Anywhere and `"*"` for every service
+  count as anyone. Your own people, through IAM Identity Center or a SAML provider declared as
+  yours, meet the ring of people and none beyond it. A bundle whose list of roles or doors was
+  refused or capped meets every ring: a Google Cloud project without Cloud Asset read fails the
+  gate until that read is granted. An Entra list of subscriptions capped or refused after its
+  first page stays partial and is not counted. Every Entra and Google Cloud bundle notes what it
+  does not read, so each fails `--fail-on-unknown`. A document that places nobody and says who
+  gets in is not known fails `--fail-on-unknown`. What the gate reads of an answer is the
+  engine's own verdict, over the engine's own rings. The answer written is the same, exit 1 and 2
+  keep their meanings and come first, and with neither flag the command never exits 3.
+  `--fail-on` is given once, and neither flag takes `--token` beside it. The CI example keeps a
+  partial read from ending the job: `cloudarq-collect aws > account.json || [ $? -eq 3 ]`.
+
+Finding ids.
+
+- **A finding's condition writes some spellings that admit the same strings in one form, so
+  some ids move once.** Each run of `*` and `?` that holds a `*` is written as its `?`s then one
+  `*` (`repo:acme/app:**` as `repo:acme/app:*`, `*?` as `?*`), and a list member another
+  member's pattern holds symbol by symbol is left out (`repo:acme/app:ref:*` beside
+  `repo:acme/app:*`), in a list few and short enough to compare within a fixed count; a longer
+  list keeps every member. Ids move only where this changes the condition: a run holding two or
+  more `*`, a `*` before a `?`, or a member left out gives a finding a new id, under every rule;
+  its pairing key is kept, and pairs it with the finding of v0.8.0. A single `*`, and `?*`, keep
+  their ids. Some spellings that admit the same strings still give two ids.
+
+Re-marking.
+
+- **A re-mark declines words its facts settle otherwise.** A re-mark has no policy, so it reads
+  only what the answer kept, and a grant whose words were edited where the answer was kept was
+  placed again and passed on as true: an `effect` other than `Allow`, `Deny` or `Unknown`, or
+  one of the three swapped for another, where nothing else of the grant turns on it; a row's
+  `words`, `mark` or constraint; the `caption`, the `witness` and the words over it; and
+  `beyond`, `empty` and `top`. Every member a grant's own facts settle is now said again from
+  them, by the code that said it when the policy was read: `admits`, `exact`, `beyond`, `empty`,
+  `top`, each row of `terms` but `written`, `caption`, `witness`, `witnessHeading` and
+  `witnessCaption`. An answer that keeps any of them otherwise is declined as `answer`. The
+  `effect`, which the parser reads from the statement and the answer does not quote, is read as
+  `Unknown` unless it is `Allow` or `Deny`, as the parser reads one, so one this build does not
+  write is declined; and it is held to the `placement` kept, since a `Deny` is refused whoever
+  the owners are and no other grant is, so a grant kept refused whose effect is not `Deny`, or a
+  `Deny` kept otherwise, is declined. It is held as well to the `notes` kept of its own
+  statement, since the parser reads an effect as `Unknown` exactly where it notes that it read
+  none: an anomaly whose `source` is the statement's `Effect` member (missing, not a string, or
+  neither `Allow` nor `Deny`), the member written twice, or the statement itself malformed (not
+  an object, or a document member outside the grammar). A grant kept `Unknown` without such a
+  note, or kept otherwise with one, is declined; a note on another statement, or on a condition
+  operator or a principal kind written `Effect`, is not one. An effect swapped together with the
+  notes that say it is carried as kept, as the notes are, where nothing else of the grant turns
+  on it. What an answer quotes of its document cannot be said again without the policy, and is
+  carried as the last read wrote it: the answer's `error`, which an answer that stopped at one
+  holds alone, so that one holding anything beside it, a grant, rings or a headline, is declined
+  as `answer`, where before it was passed on whole; the document's version, digests, `bytes`,
+  `lines`, statements and anomalies, and `unwrapped`; each grant's `statement`, `sid`,
+  `sentence`, `spans`, `notes` and `unread`, and where its issuer and claims are written; and
+  each way's `principal`, `how` and `fix`, but for the headline a proven edit leaves. An answer
+  whose every word naming an owner was renamed alike re-marks as a fresh read of the renamed
+  policy, placed by its new words, in every member but two: the digests, which stay those of the
+  bytes last read, and `placedAgain`.
+- **A re-mark places a scan's answer by what the scan read, and says what the scan says.** A
+  re-mark has no bundle and no statement, so two facts the scan placed doors by were lost to it:
+  what the conditions on `aws:PrincipalOrgPaths` say of a caller's organisation, and the accounts
+  the bundle read in its AWS Organization, the account read and the account that manages it.
+  Every door pinned by `aws:PrincipalOrgPaths` was declined as an answer this build does not
+  write, whatever the owners, so your own Organization, declared, stayed "A named outsider can
+  assume this role"; and a door the management account is let in through, by its root, a role of
+  it, its id or `aws:PrincipalAccount`, read "Not ruled out: a named outsider" after the
+  Organization was declared, where the scan holds that account to the Organization declared,
+  and so to you. Now a grant of AWS principals keeps `orgPaths`, what those conditions of its
+  statement say (`pins`, `starts`, `names`, `unsettled`), where its statement writes one, and the echo of a
+  scan's answer keeps `memberships`, each `account` with its `organization`, empty where the
+  bundle read none; a re-mark places every grant with them, reads the owners beside them as the
+  upload did, locates a finding it newly gives where the role is as the memberships say, and says
+  again the sentence of a grant whose place they move between exact and not known. Re-marked with
+  any owners, a scan's answer is the scan's with them, but where the scan followed a role of its
+  bundle, whose trust no answer keeps: see the first entry of this release. The decline for an
+  Organization declared beside a No about an account, which only the members the answer did not keep could settle, is
+  gone. An answer that recognises an AWS account and keeps no `memberships`, or keeps
+  `memberships` or an `orgPaths` this build does not write, is declined as `answer`.
+- **A re-mark says it is placed again, never a read.** Every answer `remark` gives now ends with
+  the new member `placedAgain`, true, and no read writes it: the answer kept was placed again
+  for the owners declared now, and what it quotes of the document, and the document's digests,
+  are as the last read wrote them. Before, nothing in a re-marked answer told it from a read. An
+  answer re-marked again keeps the one mark, and is what re-marking the read gives.
+
 ## v0.8.0
 
 AWS: `ForAnyValue:StringEquals` and `ForAnyValue:StringLike` on a condition key AWS documents as

@@ -306,15 +306,16 @@ func TestTheExplanationOnlyGrew(t *testing.T) {
 var readAgain = map[string]string{
 	filepath.Join("..", "..", "internal", "report", "testdata", "escapes.json"):       "its key runner<ESC>[1menvironment is not one AWS documents for GitHub's tokens",
 	filepath.Join(testdata, "policies", "09-unrecognised-operator.json"):              "its keys repository_visibility, run_attempt, iat, runner_ip and jti are not ones AWS documents for GitHub's tokens",
-	filepath.Join(testdata, "policies", "11-principal-shapes.json"):                   "its condition on Google's aud is read, the census recording the keys AWS documents for Google's tokens",
-	filepath.Join(testdata, "policies", "22-service-and-federated-share-a-host.json"): "its conditions on an identity pool's keys are read, the census recording the keys AWS documents for them",
+	filepath.Join(testdata, "policies", "11-principal-shapes.json"):                   "its condition on Google's aud is read, the census recording the keys AWS documents for Google's tokens, and its grants that only AWS services assume the role through admit no token",
+	filepath.Join(testdata, "policies", "22-service-and-federated-share-a-host.json"): "its conditions on an identity pool's keys are read, the census recording the keys AWS documents for them, and its Deny of a service refuses no token",
 }
 
 // issuedTokensReadAgain are the documents whose explanation is read again
 // for a token that names its issuer, and only for one: a token an identity
 // provider issued is not presented through a grant of an AWS principal or
 // a service, which read it before as any token. What names no issuer is
-// read on its claims alone, as before.
+// read on its claims alone, as before, except through a grant an AWS
+// service assumes the role through, which admits no token of any kind.
 var issuedTokensReadAgain = map[string]bool{
 	filepath.Join(testdata, "policies", "14-anyone-is-scoped-by-the-assume-action.json"): true,
 	filepath.Join(testdata, "policies", "15-role-session-principal.json"):                true,
@@ -862,7 +863,7 @@ func TestExplainPrintsTheReportsWordsAlone(t *testing.T) {
 		{invocation{args: []string{"admits", "--explain", "-"}, stdin: string(raw)}, "-", "", nil, true},
 		{invocation{args: []string{"admits", "--explain", "--token", token, path}}, path, token, nil, false},
 	} {
-		want := report.ExplainPlan(c.file, c.token, c.owners)
+		want := report.ExplainPlan(c.file, c.token, c.owners, nil)
 		if c.answersAfter {
 			answer := report.AnswerFor(raw, []byte(strings.Join(c.owners, "\n")))
 			want = append(append(want, answer.ExplainWays("")...), answer.ExplainCitations()...)

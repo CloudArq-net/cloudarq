@@ -149,6 +149,7 @@ func (e *encoder) answer(a Answer) {
 	saved := e.begin()
 	e.num("v", a.V)
 	e.strOmit("error", a.Error)
+	e.strOmit("unwrapped", a.Unwrapped)
 	if a.Document != nil {
 		e.key("document")
 		e.document(a.Document)
@@ -180,6 +181,9 @@ func (e *encoder) answer(a Answer) {
 	e.bounds(a.Bounds)
 	if len(a.Remarks) > 0 {
 		e.strings("remarks", a.Remarks)
+	}
+	if a.PlacedAgain {
+		e.boolean("placedAgain", true)
 	}
 	e.end(saved)
 }
@@ -410,6 +414,9 @@ func (e *encoder) declarations(d *Declarations) {
 	e.key("declarations")
 	saved := e.begin()
 	e.strings("normalised", d.Normalised)
+	if len(d.AnsweredNo) > 0 {
+		e.strings("answeredNo", d.AnsweredNo)
+	}
 	e.key("refusedLines")
 	if d.RefusedLines == nil {
 		e.null()
@@ -445,6 +452,39 @@ func (e *encoder) declarations(d *Declarations) {
 		e.key("recognitions")
 		e.recognitions(d.Recognitions)
 	}
+	if d.Memberships != nil {
+		e.key("memberships")
+		e.b = append(e.b, '[')
+		for i, m := range *d.Memberships {
+			e.comma(i)
+			saved := e.begin()
+			e.str("account", m.Account)
+			e.str("organization", m.Organization)
+			e.end(saved)
+		}
+		e.b = append(e.b, ']')
+	}
+	e.end(saved)
+}
+
+// orgPaths writes what the conditions on aws:PrincipalOrgPaths of a
+// grant's statement say, as the ring read them.
+func (e *encoder) orgPaths(p *OrgPaths) {
+	saved := e.begin()
+	e.key("pins")
+	if p.Pins == nil {
+		e.null()
+	} else {
+		e.b = append(e.b, '[')
+		for i, pin := range p.Pins {
+			e.comma(i)
+			e.list(pin)
+		}
+		e.b = append(e.b, ']')
+	}
+	e.strings("starts", p.Starts)
+	e.strings("names", p.Names)
+	e.boolean("unsettled", p.Unsettled)
 	e.end(saved)
 }
 
@@ -478,6 +518,11 @@ func (e *encoder) numbers(name string, ns []int) {
 
 func (e *encoder) strings(name string, ss []string) {
 	e.key(name)
+	e.list(ss)
+}
+
+// list writes a list of strings, null where there is none.
+func (e *encoder) list(ss []string) {
 	if ss == nil {
 		e.null()
 		return
@@ -552,6 +597,10 @@ func (e *encoder) grant(g *Grant) {
 	}
 	e.notes("notes", g.Notes)
 	e.strings("unread", g.Unread)
+	if g.OrgPaths != nil {
+		e.key("orgPaths")
+		e.orgPaths(g.OrgPaths)
+	}
 	e.str("sentence", g.Sentence)
 	e.spans("spans", g.Spans)
 	e.str("caption", g.Caption)
@@ -603,6 +652,7 @@ func (e *encoder) population(p *Population) {
 	e.str("place", p.Place)
 	e.str("state", p.State)
 	e.str("basis", p.Basis)
+	e.strOmit("ground", p.Ground)
 	e.key("owners")
 	if p.Owners == nil {
 		e.null()
@@ -623,6 +673,9 @@ func (e *encoder) population(p *Population) {
 				e.boolean("recognised", true)
 			}
 			e.boolean("recyclable", o.Recyclable)
+			if o.NotYours {
+				e.boolean("notYours", true)
+			}
 			if o.Listed != nil {
 				e.key("listed")
 				e.listed(o.Listed)
@@ -800,6 +853,7 @@ func (e *encoder) explanation(x Explanation) {
 	saved := e.begin()
 	e.num("v", x.V)
 	e.strOmit("error", x.Error)
+	e.strOmit("unwrapped", x.Unwrapped)
 	e.key("token")
 	{
 		saved := e.begin()

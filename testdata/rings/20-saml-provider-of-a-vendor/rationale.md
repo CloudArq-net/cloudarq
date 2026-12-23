@@ -4,7 +4,8 @@ A trap: a SAML provider in the user's account that signs in a vendor's people.
 
 **Expected.** `VendorSSO` → **SAML sign-ins**, unknown, naming the provider
 `arn:aws:iam::123456789012:saml-provider/VendorSSO`, not declared. The ring of anyone holds no grant
-and is unknown beside the line; its sentence says only that no grant is placed there.
+and is unknown beside the line; its sentence says that no grant is placed there and that whether
+a cloud service or sign-in provider the role trusts lets in people with no account anywhere is not read.
 
 **Why.** A trust policy names a SAML provider by its ARN; who the provider signs in is set in the
 metadata uploaded to it, which the policy does not carry. A vendor's identity provider registered for

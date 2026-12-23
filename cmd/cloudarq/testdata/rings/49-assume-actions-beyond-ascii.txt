@@ -1,7 +1,7 @@
 read as an aws trust policy · version 2012-10-17 · 1432 bytes · 57 lines · 7 statements
 sha256 5324839d5c2be0a29252c823c1b49c61a1bd046d838273207d3552c4846d1e9c
 
-Not ruled out: anyone; SAML and cloud services can assume it.
+A named outsider can assume this role; SAML and cloud services can; others could.
 
   Anyone            unknown  grants 1, 2, 8  Anyone could assume this role: some credentials it trusts may need no account.
   Anyone on GitHub  unknown  grant 9         Anyone on GitHub could assume this role; one of its conditions was not read.
@@ -10,7 +10,7 @@ Not ruled out: anyone; SAML and cloud services can assume it.
   Your people       exact                    No grant trusts a SAML provider declared as yours.
   ──
   SAML sign-ins     unknown  grant 3         People VendorSSO signs in can assume this role; who they are is set in VendorSSO.
-  Cloud services    unknown  grant 4         ec2.amazonaws.com can assume this role; who can make it act is not read.
+  Cloud services    unknown  grant 4         ec2.amazonaws.com can assume this role for instances in this account; which ones, and who can make them act, is not read.
 
 Grants 6 and 7 admit nobody, so they are in no ring.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.
@@ -78,7 +78,7 @@ statement[4] "SAMLProviderThroughADotlessI" · offset 791 · 226 bytes · lines 
 
 grant 4 of 9 · statement[5] "ServiceThroughALongS" · Allow · aws:service:ec2.amazonaws.com · service · unknown
 Who this statement admits is not known: the action "sts:A\u017f\u017fumeRole" holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so whether it names sts:AssumeRole is not known.
-The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+The set shown is an upper bound, not the set: a request not excluded here may still be refused by AWS.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -86,7 +86,7 @@ any other claim  any     unconstrained · no condition names it
 notes
   1  the action "sts:A\u017f\u017fumeRole" holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so whether it names sts:AssumeRole is not known
      caveat · statement[5].Action
-  2  ec2.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+  2  ec2.amazonaws.com can assume a role for instances in this account; which ones, and who can make them act, is not read
      anomaly · service-principal · Service · statement[5].Principal
   3  same as note 1
      anomaly · unmodelled-construct · Action · statement[5].Action

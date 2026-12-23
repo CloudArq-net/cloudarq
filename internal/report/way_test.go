@@ -90,7 +90,7 @@ const (
     }
   ]
 }`
-	oneService   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
+	oneService   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"events.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
 	anyPrincipal = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRole"}]}`
 )
 
@@ -113,7 +113,7 @@ func TestAWayNamesThePrincipalAsTheStatementWritesIt(t *testing.T) {
 		{"an account ID in a list", partners, 1, 0, []leaf{{"444455556666", "Principal.AWS", 7}}},
 		{"a role's ARN", partners, 2, 0, []leaf{{"arn:aws:iam::777788889999:role/Deploy", "Principal.AWS", 7}}},
 		{"an OIDC provider", partners, 3, 0, []leaf{{"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com", "Principal.Federated", 13}}},
-		{"a service", oneService, 0, 0, []leaf{{"ec2.amazonaws.com", "Principal.Service", 1}}},
+		{"a service", oneService, 0, 0, []leaf{{"events.amazonaws.com", "Principal.Service", 1}}},
 		{"the face of * on services", anyPrincipal, 0, 0, []leaf{{"*", "Principal", 1}}},
 		{"the face of * on AWS principals", anyPrincipal, 1, 0, []leaf{{"*", "Principal", 1}}},
 	}
@@ -133,7 +133,9 @@ func TestAWayNamesThePrincipalAsTheStatementWritesIt(t *testing.T) {
 // theirs, an account or a SAML provider: a population placed as yours or
 // as your people carries its fix in the answer, so that a re-mark with the
 // declaration withdrawn says it again, but no line of ExplainWays says it,
-// while an outsider's fix is said.
+// while an outsider's fix is said. So it is of an account declared whose
+// principals' callers are not read, which is with anyone, not known, and
+// still the reader's.
 func TestExplainWaysSaysNoFixForWhatIsYours(t *testing.T) {
 	people, peopleOwners := ringsCase(t, "35-saml-provider-declared")
 	cases := []struct {
@@ -141,7 +143,7 @@ func TestExplainWaysSaysNoFixForWhatIsYours(t *testing.T) {
 		policy, owners []byte
 		outsiderFixed  bool
 	}{
-		{"your account beside a partner", []byte(`{"Version":"2012-10-17","Statement":[{"Sid":"PartnerAndUs","Effect":"Allow","Principal":{"AWS":["arn:aws:iam::111122223333:root","arn:aws:iam::444455556666:root"]},"Action":"sts:AssumeRole"},{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`), []byte("aws:444455556666"), true},
+		{"your account beside a partner", []byte(`{"Version":"2012-10-17","Statement":[{"Sid":"PartnerAndUs","Effect":"Allow","Principal":{"AWS":["arn:aws:iam::111122223333:root","arn:aws:iam::444455556666:root"]},"Action":"sts:AssumeRole"},{"Effect":"Allow","Principal":{"Service":"events.amazonaws.com"},"Action":"sts:AssumeRole"}]}`), []byte("aws:444455556666"), true},
 		{"your people", people, peopleOwners, false},
 	}
 	for _, c := range cases {
@@ -154,13 +156,13 @@ func TestExplainWaysSaysNoFixForWhatIsYours(t *testing.T) {
 					t.Fatalf("%s grant %d: the answer carries no fix", c.name, g.Number)
 				}
 				fix := "    fix  " + p.Way.Fix.Sentence
-				switch p.Place {
-				case "yours", "people":
+				switch {
+				case p.Place == "yours", p.Place == "people", p.Basis == "callers-not-followed":
 					yours++
 					if strings.Contains(said, fix) {
 						t.Errorf("%s grant %d: --explain tells the reader to shut out their own:\n%s", c.name, g.Number, said)
 					}
-				case "outsider":
+				case p.Place == "outsider":
 					outsiders++
 					if !strings.Contains(said, fix) {
 						t.Errorf("%s grant %d: --explain does not say the outsider's fix:\n%s", c.name, g.Number, said)
@@ -208,7 +210,9 @@ func TestAWayNeverCarriesACanonicalUsersText(t *testing.T) {
 }
 
 // Who a population is, in the words the row it lands in says of it: the
-// row's sentence as it reads with this population alone in it.
+// row's sentence as it reads with this population alone in it. An account
+// declared, trusted through its root, lands with anyone, since who can act
+// as its principals is not read.
 func TestAWaySaysWhoInTheWordsOfItsRow(t *testing.T) {
 	cases := []struct {
 		name, policy, owners string
@@ -216,9 +220,9 @@ func TestAWaySaysWhoInTheWordsOfItsRow(t *testing.T) {
 		want                 string
 	}{
 		{"an account nobody declared", oneAccount, "", 0, 0, "aws:111122223333 can assume this role and is not declared as yours."},
-		{"an account declared", oneAccount, "aws:111122223333", 0, 0, "aws:111122223333, declared as yours, can assume this role."},
+		{"an account declared", oneAccount, "aws:111122223333", 0, 0, "Anyone could assume this role: it trusts the principals of aws:111122223333, declared as yours; who can act as them is not followed."},
 		{"two GitHub owners", partners, "", 3, 0, "github:acme and github:other can assume this role and are not declared as yours."},
-		{"a service", oneService, "", 0, 0, "ec2.amazonaws.com can assume this role; who can make it act is not read."},
+		{"a service", oneService, "", 0, 0, "events.amazonaws.com can assume this role; who can make it act is not read."},
 		{"the face of * on services", anyPrincipal, "", 0, 0, "Any cloud service can assume this role; which ones, and for whom, is not read."},
 		{"the face of * on AWS principals", anyPrincipal, "", 1, 0, "Anyone on AWS can assume this role; no condition confines callers to one account or organisation."},
 	}
@@ -352,11 +356,12 @@ func TestEveryPopulationCarriesAWay(t *testing.T) {
 }
 
 // A re-marked answer says who each population is with the owners declared
-// now, as AdmitsFor says it with them.
+// now, as AdmitsFor says it with them: the account declared, whose
+// principals' callers are not read, with anyone.
 func TestRemarkSaysWhoWithTheOwnersDeclaredNow(t *testing.T) {
 	kept := Admits([]byte(oneAccount))
 	got := wayAt(t, remarkNow(kept, "aws:111122223333"), 0, 0)
-	if want := "aws:111122223333, declared as yours, can assume this role."; got.Who == nil || got.Who.Sentence != want {
+	if want := "Anyone could assume this role: it trusts the principals of aws:111122223333, declared as yours; who can act as them is not followed."; got.Who == nil || got.Who.Sentence != want {
 		t.Fatalf("re-marked, who is %+v, want %q", got.Who, want)
 	}
 	if len(got.Questions) != 0 {

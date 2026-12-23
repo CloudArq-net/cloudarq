@@ -23,7 +23,7 @@ const ringsDir = "../../testdata/rings"
 
 // The owners the corpus pins, built the way the classifier must build them.
 func hcpTerraformName(v string) Owner {
-	return Owner{Issuer: hcpIssuer, Scope: ScopeOwner, Kind: KindName, Value: v, Recyclable: true}
+	return Owner{Issuer: hcpIssuer, Namespace: NamespaceTerraform, Scope: ScopeOwner, Kind: KindName, Value: v, Recyclable: true}
 }
 
 func githubName(v string) Owner {
@@ -52,6 +52,11 @@ func tenantOwner(issuer trust.IssuerRef, tenant string, kind Kind) Owner {
 
 func declaredAs(o Owner) Owner {
 	o.Declared = true
+	return o
+}
+
+func answeredNo(o Owner) Owner {
+	o.NotYours = true
 	return o
 }
 
@@ -227,7 +232,7 @@ var corpus = []corpusCase{
 	{"40-principal-arn-patterns", []expectation{
 		at("RolesOfOneAccount", "", Service, StateUnknown, AnyService),
 		at("AccountNotClosed", "", Service, StateUnknown, AnyService),
-		at("AccountNotClosed", sts, Platform, StateExact, Unpinned),
+		at("AccountNotClosed", sts, Platform, StateUnknown, UnreadConstraint),
 		at("RolesOfOneAccount", sts, Outsider, StateExact, Pinned, awsTenant(ScopeAccount, "111122223333")),
 	}},
 	{"41-union-of-owners", []expectation{
@@ -266,7 +271,7 @@ var corpus = []corpusCase{
 		nobody("AnySAMLThroughADotlessI", sts),
 		at("AccountThroughALongS", sts, Outsider, StateExact, Pinned, awsTenant(ScopeAccount, "111122223333")),
 		at("SAMLProviderThroughADotlessI", samlVendor, SAML, StateUnknown, SAMLProvider, samlOwner(samlVendor)),
-		at("ServiceThroughALongS", aws.ServiceIssuerPrefix+"ec2.amazonaws.com", Service, StateUnknown, ServicePrincipal),
+		at("ServiceThroughALongS", aws.ServiceIssuerPrefix+"ec2.amazonaws.com", Service, StateUnknown, ServiceAccountWorkload),
 		at("CognitoThroughADottedCapitalI", cognitoIssuer, Anyone, StateUnknown, TokensWithoutAccount),
 	}},
 	{"50-unread-subject-beside-an-open-one", []expectation{
@@ -340,7 +345,7 @@ var corpus = []corpusCase{
 		at("", serviceIssuer("transfer.amazonaws.com"), Service, StateUnknown, ServiceIntermediary),
 	}},
 	{"72-ec2-and-ssm-in-one-statement", []expectation{
-		at("InstancesAndHybridMachines", serviceIssuer("ec2.amazonaws.com"), Service, StateUnknown, ServicePrincipal),
+		at("InstancesAndHybridMachines", serviceIssuer("ec2.amazonaws.com"), Service, StateUnknown, ServiceAccountWorkload),
 		at("InstancesAndHybridMachines", serviceIssuer("ssm.amazonaws.com"), Service, StateUnknown, ServiceIntermediary),
 	}},
 	{"73-five-services-acting-for-identities-outside-iam", []expectation{
@@ -418,6 +423,26 @@ var corpus = []corpusCase{
 	{"86-two-any-value-conditions-on-amr", []expectation{
 		at("SignedInThroughFacebook", cognitoIssuer, Anyone, StateUnknown, TokensWithoutAccount),
 	}},
+	// ECS's own example of a task role's trust: no account is read with
+	// the case, so whether the account its source conditions name is the
+	// role's own, which alone can pass it to ECS, is not known, and the
+	// service is one like any other.
+	{"87-ecs-task-role-documented-policy", []expectation{
+		at("", serviceIssuer("ecs-tasks.amazonaws.com"), Service, StateUnknown, ServicePrincipal),
+	}},
+	// An HCP Terraform organization declared by its name is the user's, and
+	// one declared in another case than the subject's may be another
+	// organization: no sentence read says how HashiCorp compares names.
+	{"88-hcp-terraform-organization-declared", []expectation{
+		at("HCPTerraformWorkspace", hcpIssuer, Yours, StateExact, Pinned, declaredAs(hcpTerraformName("acme"))),
+	}},
+	{"89-hcp-terraform-organization-declared-in-another-case", []expectation{
+		at("HCPTerraformWorkspace", hcpIssuer, Outsider, StateUnknown, Pinned, hcpTerraformName("acme")),
+	}},
+	{"90-aws-account-answered-not-yours", []expectation{
+		at("VendorAccount", sts, Outsider, StateExact, Pinned, answeredNo(awsTenant(ScopeAccount, "999988887777"))),
+		at("UnansweredAccount", sts, Outsider, StateUnknown, Pinned, awsTenant(ScopeAccount, "111122223333")),
+	}},
 }
 
 // readOn is the date a rationale says a quoted sentence was read.
@@ -467,7 +492,8 @@ func classifyCase(t failer, c corpusCase) []classified {
 		if !ok {
 			t.Fatalf("%s: a grant came from no statement", c.name)
 		}
-		out = append(out, classified{s.Sid, g, Classify(g, factsOf(t, g, d), declared.Owners), declared.Owners})
+		given := slices.Concat(declared.Owners, declared.NotYours)
+		out = append(out, classified{s.Sid, g, Classify(g, factsOf(t, g, d), given), given})
 	}
 	return out
 }

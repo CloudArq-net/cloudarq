@@ -14,6 +14,8 @@ github:beta: its name may pass to another owner.
 github:gamma: its name may pass to another owner.
 Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
 
+github/any-repository · 3 named outsiders can assume this role; none is declared as yours.
+
 grant 1 of 1 · statement[0] "ThreeOwners" · Allow · https://token.actions.githubusercontent.com · outsider · exact
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub is one of anything that matches repo:acme/*, anything that matches repo:beta/*, anything that matches repo:gamma/*.
 Who holds those identities now is not computed here: no network request is made.
