@@ -49,11 +49,12 @@
 // itself, as the output of aws iam get-role is not; it may grant an action
 // to assume a role that a principal it names cannot use, which the answer
 // leaves out and the check may count; a part of the answer rests on a key that
-// an AWS service's request never carries, which no policy says; the answer
-// holds identities no principal is written here for, a service the policy
-// names in another case, or text the check may read otherwise than the engine
-// did (report.AsPolicy); it holds a condition on a key AWS says the check cannot
-// compare; it both lets in and refuses AWS accounts, roles or users
+// an AWS service's request never carries, or on an empty audience being one no
+// token carries, which no policy says; the answer holds identities no principal
+// is written here for, a service the policy names in another case, or text the
+// check may read otherwise than the engine did (report.AsPolicy); it holds a
+// condition on a key AWS says the check cannot compare, or that the check was
+// seen to refuse; it both lets in and refuses AWS accounts, roles or users
 // (refusesAWS); or a reply is missing, is a refusal, cannot be read, or holds
 // something else beside its result, or its line holds something else beside the
 // reply. A FAIL of the unsafe question counts whatever became of the other

@@ -207,7 +207,8 @@ func TestAPolicyAWSCannotCompareIsNotAskedAbout(t *testing.T) {
 // AWS would be asked about them; a policy may hold a condition on a key though
 // the statement that holds it lets nobody in, so that nothing rests on it; and
 // one that keeps an AWS service out by a key the service never sends has an
-// exact answer, which AWS's check may not know the reason of.
+// exact answer, which AWS's check may not know the reason of, as has one that
+// leaves out an audience no client ID can be.
 func TestTheReasonAPolicyIsNotAskedAboutIsSo(t *testing.T) {
 	given := func(name string) string {
 		raw, err := os.ReadFile(testdata + "given/" + name)
@@ -226,6 +227,8 @@ func TestTheReasonAPolicyIsNotAskedAboutIsSo(t *testing.T) {
 		nobodys  = "the engine's answer holds identities that no principal is written here for, as every AWS service together or a SAML provider's sign-ins"
 		notAlone = "the file is not a trust policy by itself"
 		unsent   = "a part of the engine's answer rests on a condition key that an AWS service's request to assume a role never carries, and AWS does not say that its check knows so"
+		unheld   = "a part of the engine's answer rests on an empty audience being one that no token AWS accepts carries, and AWS's check was seen to count it as access"
+		refusedK = "it holds a condition on the oaud key of a provider set up in IAM, and AWS's check was seen to refuse a policy that holds one on GitHub's"
 		crossed  = "it both lets in and refuses AWS accounts, roles or users, and AWS's check was seen not to count a Deny of one user beside an Allow of that user's account"
 		mallorys = `"Condition":{"StringEquals":{"aws:PrincipalArn":"arn:aws:iam::111122223333:user/mallory"}}`
 	)
@@ -245,6 +248,13 @@ func TestTheReasonAPolicyIsNotAskedAboutIsSo(t *testing.T) {
 		{"a service held to an organization's paths", allow(`"Principal":{"Service":"lambda.amazonaws.com"}`, `"sts:AssumeRole"`, `,"Condition":{"StringLike":{"aws:PrincipalOrgPaths":"o-exampleorgid/*"}}`), unsent},
 		{"a service let in, and by a second statement kept out", document(`{"Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"sts:AssumeRole"}`, `{"Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"111122223333"}}}`), unsent},
 		{"an account beside a service kept out", document(`{"Effect":"Allow",`+account+`,"Action":"sts:AssumeRole"}`, `{"Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"111122223333"}}}`), unsent},
+		{"an empty audience alone", allow(github, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":""}}`), unheld},
+		{"an empty audience beside a client ID", allow(github, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":["","sts.amazonaws.com"]}}`), unheld},
+		{"an empty audience refused", document(`{"Effect":"Allow",`+github+`,"Action":"sts:AssumeRoleWithWebIdentity"}`, `{"Effect":"Deny",`+github+`,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringLike":{"token.actions.githubusercontent.com:aud":""}}}`), unheld},
+		{"an identity pool's empty audience", allow(`"Principal":{"Federated":"cognito-identity.amazonaws.com"}`, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"cognito-identity.amazonaws.com:aud":""}}`), unheld},
+		{"the audience by the key oaud", allow(github, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"token.actions.githubusercontent.com:oaud":"sts.amazonaws.com"}}`), refusedK},
+		{"the audience by the key oaud in another case", allow(github, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"token.actions.githubusercontent.com:OAud":"sts.amazonaws.com"}}`), refusedK},
+		{"the audience by the key oaud of another provider of the account's", allow(`"Principal":{"Federated":"arn:aws-us-gov:iam::111122223333:oidc-provider/accounts.google.com"}`, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"accounts.google.com:oaud":"client"}}`), refusedK},
 		{"aws iam get-role --query Role", `{"RoleName":"r","AssumeRolePolicyDocument":` + given("policy.json") + `}`, notAlone},
 		{"the policy as aws iam get-role names it", `{"AssumeRolePolicyDocument":` + given("policy.json") + `}`, notAlone},
 		{"aws iam get-role", given("01-get-role.json"), notAlone},
@@ -299,29 +309,71 @@ func TestTheReasonAPolicyIsNotAskedAboutIsSo(t *testing.T) {
 			t.Errorf("%s, held to nothing, is not asked about:\n%s", service, calls.Summary())
 		}
 	}
+	google := allow(`"Principal":{"Federated":"accounts.google.com"}`, `"sts:AssumeRoleWithWebIdentity"`, `,"Condition":{"StringEquals":{"accounts.google.com:oaud":"client"}}`)
+	if calls, _ := written(t, Policy{"p.json", []byte(google)}); calls.Asked != 1 {
+		t.Errorf("Google's own provider, held by its oaud key, is not asked about:\n%s", calls.Summary())
+	}
 	if calls, _ := written(t, Policy{"p.json", []byte(given("policy.json"))}); calls.Asked != 1 {
 		t.Errorf("the policy those files hold, by itself, is not asked about:\n%s", calls.Summary())
 	}
+}
+
+// TestEveryValueOfAPolicyAskedAboutIsInItsAnswer: AWS's check compares two
+// texts. So of each policy under testdata that is asked about, every value an
+// Allow of an assume action conditions a key by stands in the engine's answer
+// too: one left out would rest on something the policy does not say, and the
+// check would count whom it names as left out.
+func TestEveryValueOfAPolicyAskedAboutIsInItsAnswer(t *testing.T) {
+	policies := underTestdata(t)
+	asked, values := 0, 0
+	for _, p := range policies {
+		answer, why := answerTo(p.Text)
+		if why != "" {
+			continue
+		}
+		asked++
+		held := map[string]bool{}
+		for _, v := range conditionedBy(statementsOf([]byte(document(answer...)))) {
+			held[v] = true
+		}
+		for _, v := range conditionedBy(statementsOf(p.Text)) {
+			values++
+			if !held[v] {
+				t.Errorf("%s is asked about, and the answer to it leaves out the value %q", p.Name, v)
+			}
+		}
+	}
+	if asked < 60 || values < 100 {
+		t.Fatalf("%d policies asked about, %d values: too little was examined", asked, values)
+	}
+}
+
+// conditionedBy is every value an Allow of an action a role is assumed
+// through conditions a key by.
+func conditionedBy(statements []map[string]any) []string {
+	var values []string
+	for _, s := range statements {
+		if s["Effect"] != "Allow" || !slices.ContainsFunc(texts(s["Action"]), func(action string) bool {
+			return strings.HasPrefix(strings.ToLower(action), "sts:assumerole")
+		}) {
+			continue
+		}
+		operators, _ := s["Condition"].(map[string]any)
+		for _, operator := range operators {
+			keys, _ := operator.(map[string]any)
+			for _, v := range keys {
+				values = append(values, texts(v)...)
+			}
+		}
+	}
+	return values
 }
 
 // TestTheAnswerHoldsNoKeyTheCheckCannotCompare: every policy under testdata
 // that is asked about, and the engine's answer to it, hold neither key AWS
 // says the check cannot compare.
 func TestTheAnswerHoldsNoKeyTheCheckCannotCompare(t *testing.T) {
-	var policies []Policy
-	for _, pattern := range []string{"policies/*.json", "rings/*/aws.json", "fixes/*/aws.json"} {
-		paths, err := filepath.Glob(testdata + pattern)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range paths {
-			raw, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			policies = append(policies, Policy{p, raw})
-		}
-	}
+	policies := underTestdata(t)
 	calls, file := written(t, policies...)
 	if calls.Asked == 0 || len(file.NotAsked) == 0 || calls.Asked+len(file.NotAsked) != len(policies) {
 		t.Fatalf("%d policies, %d asked about and %d not: too little was examined, or one was lost", len(policies), calls.Asked, len(file.NotAsked))
@@ -492,4 +544,25 @@ func TestAnAddedStatementReadTooWideIsCaught(t *testing.T) {
 	if !slices.Equal(caught, want) {
 		t.Errorf("caught by %q, not %q", caught, want)
 	}
+}
+
+// underTestdata is every role trust policy that stands alone in a file under
+// testdata, named by its path.
+func underTestdata(t *testing.T) []Policy {
+	t.Helper()
+	var policies []Policy
+	for _, pattern := range []string{"policies/*.json", "rings/*/aws.json", "fixes/*/aws.json"} {
+		paths, err := filepath.Glob(testdata + pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range paths {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policies = append(policies, Policy{p, raw})
+		}
+	}
+	return policies
 }

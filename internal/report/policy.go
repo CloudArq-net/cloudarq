@@ -44,6 +44,11 @@ var (
 	// No policy says which keys a request carries, so another reader of one
 	// may let in whom the answer keeps out.
 	ErrServiceNeverSends = errors.New("a part of the answer rests on a key that an AWS service's request to assume a role never carries")
+	// ErrEmptyAudience: a grant leaves out an audience of "", which no token
+	// AWS accepts carries (aws.EmptyAudience). That is a limit AWS gives a
+	// client ID, and nothing the policy says, so another reader of it may let
+	// in a token of that audience.
+	ErrEmptyAudience = errors.New("a part of the answer rests on no token carrying an empty audience")
 	// ErrServiceSpelling: a service principal is written in another case than
 	// the name its grant is of, and AWS tells one case from another.
 	ErrServiceSpelling = errors.New("the service principal is not written in lower case, as its grant names it")
@@ -87,8 +92,9 @@ var (
 // no statement, whose answer is not known (ErrNoStatement); one of which
 // the answer says that a part was not read, whatever the part could change
 // (ErrPartNotRead); a grant emptied by a key that no request of its caller
-// carries, which no policy says (ErrServiceNeverSends); a grant of no
-// issuer that admits someone, or of an issuer no principal written here
+// carries, which no policy says (ErrServiceNeverSends), or that leaves out an
+// audience no token carries, which none says either (ErrEmptyAudience); a
+// grant of no issuer that admits someone, or of an issuer no principal written here
 // names (ErrNoPrincipal); a service written in another case than the engine
 // files it in (ErrServiceSpelling);
 // a service or a provider whose name holds a wildcard, which the engine
@@ -123,8 +129,16 @@ func AsPolicy(policy []byte) ([]byte, error) {
 		if slices.ContainsFunc(g.Anomalies, func(a trust.Anomaly) bool { return a.Kind == aws.VariableIsLiteral }) {
 			return nil, errorf.Errorf(`grant %d %w`, i+1, errVariable)
 		}
-		if slices.ContainsFunc(g.Anomalies, func(a trust.Anomaly) bool { return a.Kind == aws.NeverMet }) {
-			return nil, errorf.Errorf("grant %d: %w", i+1, ErrServiceNeverSends)
+		for _, declined := range []struct {
+			kind string
+			why  error
+		}{
+			{aws.NeverMet, ErrServiceNeverSends},
+			{aws.EmptyAudience, ErrEmptyAudience},
+		} {
+			if slices.ContainsFunc(g.Anomalies, func(a trust.Anomaly) bool { return a.Kind == declined.kind }) {
+				return nil, errorf.Errorf("grant %d: %w", i+1, declined.why)
+			}
 		}
 	}
 	doc := writtenPolicy{Version: "2012-10-17", Statement: []writtenStatement{}}

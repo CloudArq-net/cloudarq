@@ -100,10 +100,12 @@ const (
 	whyNoPrincipal   = "no-principal"
 	whyServiceCase   = "service-in-another-case"
 	whyNeverSent     = "a-key-a-service-never-sends"
+	whyEmptyAudience = "an-empty-audience"
 	whyReadOtherwise = "may-be-read-otherwise"
 	whyAccountKey    = "aws:PrincipalAccount"
 	whyOrgKey        = "aws:PrincipalOrgID"
 	whyArnKey        = "aws:PrincipalArn"
+	whyOaudKey       = "oaud"
 	whyRefusesAWS    = "refuses-aws"
 )
 
@@ -117,10 +119,12 @@ var reasons = map[string]string{
 	whyNoPrincipal:   "the engine's answer holds identities that no principal is written here for, as every AWS service together or a SAML provider's sign-ins",
 	whyServiceCase:   "a service principal it names is not written in lower case, as the engine's answer names it, and AWS tells one case from another",
 	whyNeverSent:     "a part of the engine's answer rests on a condition key that an AWS service's request to assume a role never carries, and AWS does not say that its check knows so",
+	whyEmptyAudience: "a part of the engine's answer rests on an empty audience being one that no token AWS accepts carries, and AWS's check was seen to count it as access",
 	whyReadOtherwise: "the engine does not write its answer as a trust policy, since another reader may read a part of it otherwise, as a wildcard in a principal's name or a \"${\"",
 	whyAccountKey:    "it holds a condition on aws:PrincipalAccount, which AWS says its check cannot compare",
 	whyOrgKey:        "it holds a condition on aws:PrincipalOrgID, which AWS says its check cannot compare",
 	whyArnKey:        "it names a principal by ARN and holds it by the condition key aws:PrincipalArn as well, and AWS does not say that its check knows the two for one",
+	whyOaudKey:       "it holds a condition on the oaud key of a provider set up in IAM, and AWS's check was seen to refuse a policy that holds one on GitHub's",
 	whyRefusesAWS:    "it both lets in and refuses AWS accounts, roles or users, and AWS's check was seen not to count a Deny of one user beside an Allow of that user's account",
 }
 
@@ -264,6 +268,7 @@ func answerTo(policy []byte) (statements []string, why string) {
 			{report.ErrNoPrincipal, whyNoPrincipal},
 			{report.ErrServiceSpelling, whyServiceCase},
 			{report.ErrServiceNeverSends, whyNeverSent},
+			{report.ErrEmptyAudience, whyEmptyAudience},
 		} {
 			if errors.Is(err, declined.kind) {
 				return nil, declined.why
@@ -301,6 +306,13 @@ func answerTo(policy []byte) (statements []string, why string) {
 //     another name, that it is not ruled out. No page says that the check
 //     does either, and AWS's own sample lists the same roles once in each
 //     (https://github.com/aws-samples/iam-access-analyzer-custom-policy-check-samples/blob/main/resource-policies/check-who-is-granted-access/s3-specific-actions.md);
+//   - a statement names a provider set up in IAM and conditions its oaud
+//     key. Asked on 29 December 2026 about a policy that holds GitHub's, the
+//     check answered InvalidParameterException, "A parameter specified in the
+//     request is not valid, is unsupported, or cannot be used", as it did of
+//     no other key asked about beside it. AWS was asked about no other such
+//     provider's, so none is compared; Google's own, which AWS builds in and
+//     whose pages give the key, is;
 //   - it both lets in and refuses AWS accounts, roles or users. The check
 //     answered PASS, "The modified permissions grant less or equal access
 //     compared to your existing policy", to an account let in whole beside
@@ -312,6 +324,9 @@ func notComparable(policy []byte) string {
 	if refusesAWS(statements) {
 		return whyRefusesAWS
 	}
+	if slices.ContainsFunc(statements, conditionsOaud) {
+		return whyOaudKey
+	}
 	for _, why := range []string{whyAccountKey, whyOrgKey, whyArnKey} {
 		for _, s := range statements {
 			if conditions(s, why) && (why != whyArnKey || namesAnIdentity(s)) {
@@ -320,6 +335,16 @@ func notComparable(policy []byte) string {
 		}
 	}
 	return ""
+}
+
+// conditionsOaud reports whether a statement names a provider set up in IAM,
+// which its ARN is of, and conditions that provider's oaud key.
+func conditionsOaud(statement map[string]any) bool {
+	principal, _ := statement["Principal"].(map[string]any)
+	return slices.ContainsFunc(texts(principal["Federated"]), func(name string) bool {
+		_, host, setUp := strings.Cut(name, ":oidc-provider/")
+		return setUp && conditions(statement, host+":"+whyOaudKey)
+	})
 }
 
 // conditions reports whether a statement conditions a key, in any case,
