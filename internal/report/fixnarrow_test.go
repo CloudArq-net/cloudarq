@@ -497,7 +497,7 @@ func TestANarrowingNeverWidens(t *testing.T) {
 		return in
 	}
 	proven := map[string]int{}
-	rapid.Check(t, func(t *rapid.T) {
+	narrows := func(t *rapid.T) {
 		// a statement beside another of the issuer is narrowed only where
 		// neither lets in a run the other shuts out, so a policy of one
 		// statement is drawn half the time
@@ -622,11 +622,21 @@ func TestANarrowingNeverWidens(t *testing.T) {
 		if f.After == nil || AnswerFor(edited, ownOwner).Headline == nil || f.After.Sentence != AnswerFor(edited, ownOwner).Headline.Sentence {
 			t.Fatalf("%s narrowed: the fix says after it %+v and the policy read again opens on %+v", policy, f.After, AnswerFor(edited, ownOwner).Headline)
 		}
-	})
+	}
 	// a population is yours only where a condition pins its owner, so the
 	// statement writes a Condition already, and a Condition is never the
 	// form proven here; aws.AddCondition's own tests hold that form
-	for _, form := range []string{"operator", "key", "list"} {
+	forms := []string{"operator", "key", "list"}
+	unproven := func() bool {
+		return slices.ContainsFunc(forms, func(form string) bool { return proven[form] == 0 })
+	}
+	// what is drawn is chance, and the rarest form is proven by one draw in
+	// seventeen, so the draws go on until each form was. Ten rounds without
+	// one are not chance.
+	for round := 0; round < 10 && (round == 0 || unproven()) && !t.Failed(); round++ {
+		rapid.Check(t, narrows)
+	}
+	for _, form := range forms {
 		if proven[form] == 0 {
 			t.Errorf("no narrowing proven of the form %s; counts %v", form, proven)
 		}
@@ -1566,6 +1576,67 @@ func TestANarrowingCountsAnAllowThatMayCoverTheIssuer(t *testing.T) {
 	}
 }
 
+// An Allow whose principal names a provider otherwise than by a plain host
+// and path may be of GitHub's provider or of another, as no page of AWS says which, so a narrowing of
+// GitHub's own grant is not proven to shut out of the role a run that Allow
+// may still let in. It is refused by grants, saying so of that Allow, and
+// not that it still lets the run in. An Allow of another provider, named
+// plainly, keeps the narrowing proven.
+func TestANarrowingCountsAnAllowOfAProviderNotNamedPlainly(t *testing.T) {
+	own := ghStatement("Allow", `"StringEquals": {`+ghKey("aud")+`: "sts.amazonaws.com"}, "StringLike": {`+ghKey("sub")+`: "repo:acme/app:*"}`)
+	for _, c := range []struct {
+		provider string
+		proven   bool
+	}{
+		{githubHost + ".", false}, {githubHost + ":443", false}, {githubHost + "%2E", false}, {"%74" + githubHost[1:], false},
+		{githubHost + "?q", false}, {githubHost + "#f", false}, {"me@" + githubHost, false}, {githubHost + "\u00a0", false}, {"%2574" + githubHost[1:], false},
+		{githubHost + "./a", false}, {"idp.example.com.", false}, {"gitlab.com", true}, {"idp.example.com", true},
+	} {
+		principal := `"Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/` + c.provider + `"}`
+		for name, condition := range map[string]string{"under no condition": ``, "under its own key": `"StringLike": {"` + c.provider + `:sub": "repo:acme/app:*"}`} {
+			policy := ghPolicy(own, mayCover(principal, "Allow", condition))
+			grant, other := grantFrom(t, policy, 1), onlyGrantFrom(t, policy, 2)
+			a, err := AnswerNarrowing([]byte(policy), ownOwner, []Narrowing{{Grant: grant, Claim: "environment", Value: "prod"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := narrowOf(t, a, grant, 1)
+			if f == nil {
+				t.Fatalf("%s, %s: no narrowing is said", c.provider, name)
+			}
+			if c.proven {
+				if f.Status != fixProven {
+					t.Errorf("%s, %s: %s %s %q; want it proven", c.provider, name, f.Status, f.Check, f.Sentence)
+				}
+				continue
+			}
+			want := fmt.Sprintf("the engine does not prove that grant %d does not still let in runs", other)
+			if f.Status == fixProven || f.Check != checkGrants || !strings.Contains(f.Sentence, want) {
+				t.Errorf("%s, %s: %s %s %q; want it refused by grants, holding %q", c.provider, name, f.Status, f.Check, f.Sentence, want)
+			}
+		}
+	}
+}
+
+// onlyGrantFrom is the number of the one grant the answer reads from
+// statement s of policy, counted from 1, whatever its issuer.
+func onlyGrantFrom(t testing.TB, policy string, s int) int {
+	t.Helper()
+	number := 0
+	for _, g := range AnswerFor([]byte(policy), ownOwner).Grants {
+		if g.Statement == s-1 {
+			if number != 0 {
+				t.Fatalf("statement %d is read as more than one grant", s)
+			}
+			number = g.Number
+		}
+	}
+	if number == 0 {
+		t.Fatalf("no grant is read from statement %d", s)
+	}
+	return number
+}
+
 // mayCover is a statement of the effect given whose principal, as given,
 // may cover GitHub's issuer, with the condition blocks given.
 func mayCover(principal, effect, condition string) string {
@@ -1948,11 +2019,20 @@ func TestANarrowingCountsADenyOnlyOfTheSameProvider(t *testing.T) {
 		{"another account's provider", "arn:aws:iam::999999999999:oidc-provider/" + githubHost, false},
 		{"any account's provider", "arn:aws:iam::*:oidc-provider/" + githubHost, false},
 		{"the bare host", githubHost, false},
+		{"the provider with a dot at the end of its host", "arn:aws:iam::111122223333:oidc-provider/" + githubHost + ".", false},
+		{"the provider with a port", "arn:aws:iam::111122223333:oidc-provider/" + githubHost + ":443", false},
+		{"the provider with a letter escaped", "arn:aws:iam::111122223333:oidc-provider/%74" + githubHost[1:], false},
+		{"the provider with a letter escaped twice", "arn:aws:iam::111122223333:oidc-provider/%2574" + githubHost[1:], false},
+		{"the provider with a query", "arn:aws:iam::111122223333:oidc-provider/" + githubHost + "?q", false},
+		{"the provider with a fragment", "arn:aws:iam::111122223333:oidc-provider/" + githubHost + "#f", false},
+		{"the provider with a user's name", "arn:aws:iam::111122223333:oidc-provider/me@" + githubHost, false},
+		{"the provider with a no-break space", "arn:aws:iam::111122223333:oidc-provider/" + githubHost + "\u00a0", false},
+		{"another host with a dot at its end", "arn:aws:iam::111122223333:oidc-provider/idp.example.com.", false},
 		{"the same provider", "arn:aws:iam::111122223333:oidc-provider/" + githubHost, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			policy := denyOfProvider(c.principal)
-			grant, deny := grantFrom(t, policy, 1), grantFrom(t, policy, 3)
+			grant, deny := grantFrom(t, policy, 1), onlyGrantFrom(t, policy, 3)
 			a, err := AnswerNarrowing([]byte(policy), ownOwner, []Narrowing{{Grant: grant, Claim: "environment", Value: "prod"}})
 			if err != nil {
 				t.Fatal(err)

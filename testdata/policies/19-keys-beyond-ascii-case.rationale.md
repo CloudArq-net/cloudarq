@@ -24,14 +24,17 @@ an ASCII K.
 - `DenyWithALongSInTheProvider`: a Deny that denies nothing, inexact, with
   an `unmodelled-construct` anomaly naming the key whose sentence is
   `the condition key "token.actions.githubuſercontent.com:sub" holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which key it names is not known and the claim is not constrained`,
-  and the Deny-not-applied anomaly.
+  a second one saying that the key's provider and the principal's are not
+  written alike, so that whether the key is of the principal's provider is
+  not known (case 32), and the
+  Deny-not-applied anomaly.
 - `LongSInTheClaim`:
   `{aud="sts.amazonaws.com", ſub=?("folding of token.actions.githubusercontent.com:ſub")}`,
   inexact, with the same shape of anomaly on the claim `ſub`; a token with
   `aud` alone is admitted.
 - `TwoSpellingsThatMayBeOneKey`:
-  `{aud="sts.amazonaws.com", sub=?("possible duplicate key token.actions.githubuſercontent.com:sub"), token.actions.githubuſercontent.com:sub=?("folding of token.actions.githubuſercontent.com:sub", "possible duplicate key token.actions.githubuſercontent.com:sub")}`,
-  inexact, with the folding anomaly on the long-s key and a
+  `{aud="sts.amazonaws.com", sub=?("possible duplicate key token.actions.githubuſercontent.com:sub"), token.actions.githubuſercontent.com:sub=?("folding of token.actions.githubuſercontent.com:sub", "possible duplicate key token.actions.githubuſercontent.com:sub", "provider token.actions.githubusercontent.com or another")}`,
+  inexact, with the folding anomaly and case 32's on the long-s key and a
   `duplicate-key` anomaly on `sub` whose sentence is
   `the keys "token.actions.githubuſercontent.com:sub" and "token.actions.githubusercontent.com:sub" under StringEquals are one key if AWS folds letters outside ASCII, which no page documents; a JSON decoder would then keep one and the deployed policy may carry either, so the claim is not constrained`.
   The reason names the first spelling in the block. Both branches are
@@ -42,7 +45,8 @@ an ASCII K.
   `oidc.eks.us-west-2.amazonaws.com/id/k1:sub` and an `unmodelled-construct`
   anomaly naming the key whose sentence is
   `the condition key "oidc.eks.us-west-2.amazonaws.com/id/K1:sub" is a claim of the Federated principal "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-west-2.amazonaws.com/id/K1" if AWS folds letters outside ASCII, which no page documents, so which key it names is not known and the claim is not constrained`.
-  A token with `sub` `system:serviceaccount:ns:sa` is admitted.
+  Case 32's anomaly stands beside it. A token with `sub`
+  `system:serviceaccount:ns:sa` is admitted.
 
 A sentence quotes the user's text with every letter outside ASCII as
 its escape, so that a lookalike letter cannot pass for the one it
@@ -105,9 +109,12 @@ folding the ASCII key names the provider's own `sub`, under ASCII folding
 it names another provider's key. The key is compared with the identifier
 under simple case folding as well as ASCII folding, and a key that the
 wider folding would make the provider's own is Unknown with the sentence
-above, exactly as a key holding such a letter is. A key another provider
-owns under every folding, `gitlab.com:sub` say, stays that provider's
-whatever the identifier holds.
+above, exactly as a key holding such a letter is. Until 2026-12-22 a key of
+another provider under every folding, `gitlab.com:sub` say, stayed that
+provider's whatever the identifier held. A name with such a letter is not a
+plain host and path, so beside it no key is another provider's for certain,
+and one that holds such a letter before its colon may name nothing, which
+refuses every token: case 32 says why.
 
 When a block holds a certain duplicate, two spellings that are one key
 under ASCII folding, beside a spelling that is the same key only under the

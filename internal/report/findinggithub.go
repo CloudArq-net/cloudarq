@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/replace"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -85,11 +86,15 @@ const (
 // could not read whole, which it does not apply, and which may be one of
 // them: either may refuse some of the runs the subject admits, and the
 // rules say what every run of a kind gets, or that a run the policy does
-// not write does, and do not subtract a Deny from either.
+// not write does, and do not subtract a Deny from either. A Deny read
+// exactly that refuses no token, as one on aud "" alone, refuses none of
+// those runs, and does not count.
 func githubWay(w *wayIn) (subject eval.StringSet, members []eval.Shape, read bool) {
 	terms := w.grant.Admits.Terms()
 	pinned := w.pop.Place == ring.Outsider || w.pop.Place == ring.Yours
-	denied := slices.ContainsFunc(w.refusals, func(d trust.Grant) bool { return d.Issuer == w.grant.Issuer || !d.Exact() })
+	denied := slices.ContainsFunc(w.refusals, func(d trust.Grant) bool {
+		return (d.Issuer == w.grant.Issuer || !d.Exact()) && !(d.Exact() && d.Admits.IsEmpty())
+	})
 	if w.grant.Issuer != narrowIssuer || !pinned || denied || w.pop.Term < 0 || w.pop.Term >= len(terms) || len(w.grant.Admits.Caveats()) > 0 {
 		return nil, nil, false
 	}
@@ -175,7 +180,10 @@ func repositoryOpen(m eval.Shape) (owner string, every, open bool) {
 	owner, named := strings.CutPrefix(literal, subjectLead)
 	owner, closed := strings.CutSuffix(owner, "/")
 	rest := m.Text[len(literal):]
-	tail := strings.TrimLeft(rest, "*?")
+	tail := rest
+	for tail != "" && (tail[0] == '*' || tail[0] == '?') {
+		tail = tail[1:]
+	}
 	wildcards := rest[:len(rest)-len(tail)]
 	if !named || !closed || !partWritten(owner, ownerCharacters) || !strings.Contains(wildcards, "*") || strings.Count(wildcards, "?") > 1 {
 		return "", false, false
@@ -278,7 +286,7 @@ func everyBranchAdmitted(patterns []string) bool {
 	from := -1
 	var lengths []int
 	for _, p := range patterns {
-		if strings.Trim(p, "*?") != "" {
+		if !madeOf(p, "*?") {
 			continue
 		}
 		n := strings.Count(p, "?")
@@ -469,7 +477,7 @@ func fillings(pattern string, n int) []string {
 			if star {
 				filler = string(c)
 			}
-			out = append(out, strings.NewReplacer("?", string(c), "*", filler).Replace(pattern))
+			out = append(out, replace.All(pattern, [2]string{"?", string(c)}, [2]string{"*", filler}))
 		}
 	}
 	return out
@@ -497,7 +505,7 @@ func refsOf(r githubReading) string {
 // in the immutable form, a decimal number (decimalID).
 func partWritten(part, characters string) bool {
 	name, id, withID := strings.Cut(part, "@")
-	return name != "" && strings.Trim(name, characters) == "" && (!withID || decimalID(id))
+	return name != "" && madeOf(name, characters) && (!withID || decimalID(id))
 }
 
 // repositoryWritten reports whether repository is owner/name as GitHub's

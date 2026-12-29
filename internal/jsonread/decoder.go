@@ -20,16 +20,16 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
-	"reflect"
 	"strings"
+
+	"github.com/CloudArq-net/cloudarq/internal/replace"
 )
 
 // A Decoder reads JSON tokens from a byte slice as encoding/json's Decoder
-// reads them from a reader over that slice.
+// reads them from a reader over that slice, after a call to UseNumber.
 type Decoder struct {
-	dec       *jsontext.Decoder
-	err       error
-	useNumber bool
+	dec *jsontext.Decoder
+	err error
 	// hadPeeked is whether More was called, and hadEOF whether Token
 	// reached the end of the input, since the last token or value; each
 	// moves where InputOffset says the decoder is.
@@ -39,26 +39,49 @@ type Decoder struct {
 
 // NewDecoder returns a decoder of data.
 func NewDecoder(data []byte) *Decoder {
-	return &Decoder{dec: jsontext.NewDecoder(bytes.NewReader(data), json.DefaultOptionsV1())}
+	d := &Decoder{dec: new(jsontext.Decoder)}
+	reset(d.dec, bytes.NewReader(data))
+	return d
 }
 
-// UseNumber makes Token return a number as a json.Number rather than a
-// float64.
-func (d *Decoder) UseNumber() { d.useNumber = true }
+// reset makes dec a decoder of r under encoding/json's own options. It is the
+// one place that sets a decoder up: where there are more, the WebAssembly
+// engine's linker no longer sees which options are given, and keeps the call
+// that takes any, and with it all of fmt.
+func reset(dec *jsontext.Decoder, r io.Reader) {
+	dec.Reset(r, json.DefaultOptionsV1())
+}
 
-// Token returns the next token: a json.Delim, a bool, a string, a float64
-// or a json.Number, or nil for null; io.EOF at the end of the input.
+// Token returns the next token: a json.Delim, a bool, a string, a
+// json.Number, which is the number as it is written and never a float64,
+// or nil for null; io.EOF at the end of the input.
 func (d *Decoder) Token() (json.Token, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	tok, err := d.dec.ReadToken()
+	// A string or a number is read as a value, which is its bytes as they
+	// are written: a jsontext.Token's own String writes a float too, and
+	// would link that into the WebAssembly engine.
+	var tok jsontext.Token
+	var val jsontext.Value
+	var err error
+	k := d.dec.PeekKind()
+	if k == '"' || k == '0' {
+		val, err = d.dec.ReadValue()
+	} else {
+		tok, err = d.dec.ReadToken()
+		k = tok.Kind()
+	}
 	if err != nil {
 		// The input ends inside a token, or after a prefix of a value
 		// that nothing but separators follow, which is the end of the
 		// stream as encoding/json reports it.
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			if len(bytes.Trim(d.dec.UnreadBuffer(), " \r\n\t,:")) == 0 {
+			rest := AfterSpace(d.dec.UnreadBuffer())
+			for len(rest) > 0 && (rest[0] == ',' || rest[0] == ':') {
+				rest = AfterSpace(rest[1:])
+			}
+			if len(rest) == 0 {
 				d.hadEOF = true
 				return nil, io.EOF
 			}
@@ -67,7 +90,7 @@ func (d *Decoder) Token() (json.Token, error) {
 		return nil, syntaxError(err)
 	}
 	d.hadPeeked, d.hadEOF = false, false
-	switch k := tok.Kind(); k {
+	switch k {
 	case 'n':
 		return nil, nil
 	case 'f':
@@ -75,16 +98,9 @@ func (d *Decoder) Token() (json.Token, error) {
 	case 't':
 		return true, nil
 	case '"':
-		return tok.String(), nil
+		return string(unquoted(val)), nil
 	case '0':
-		if d.useNumber {
-			return json.Number(tok.String()), nil
-		}
-		v, err := tok.Float()
-		if err != nil {
-			return nil, &json.UnmarshalTypeError{Value: "number " + tok.String(), Type: reflect.TypeFor[float64](), Offset: d.InputOffset()}
-		}
-		return v, nil
+		return json.Number(val), nil
 	default:
 		return json.Delim(k), nil
 	}
@@ -117,7 +133,7 @@ func (d *Decoder) InputOffset() int64 {
 	offset := d.dec.InputOffset()
 	if d.hadPeeked || d.hadEOF {
 		unread := d.dec.UnreadBuffer()
-		trailing := bytes.TrimLeft(unread, " \n\r\t")
+		trailing := AfterSpace(unread)
 		if len(trailing) > 0 {
 			offset += int64(len(unread) - len(trailing))
 			if d.hadEOF && (trailing[0] == ',' || trailing[0] == ':') {
@@ -149,14 +165,14 @@ func (d *Decoder) Decode(raw *json.RawMessage) error {
 
 var errUnexpectedEnd = errors.New("unexpected end of JSON input")
 
-// syntaxReplacer words a syntax error as encoding/json words it.
-var syntaxReplacer = strings.NewReplacer(
-	"object name", "object key",
-	"at start of value", "looking for beginning of value",
-	"at start of string", "looking for beginning of object key string",
-	"after object value", "after object key:value pair",
-	"in number", "in numeric literal",
-)
+// syntaxWords word a syntax error as encoding/json words it.
+var syntaxWords = [][2]string{
+	{"object name", "object key"},
+	{"at start of value", "looking for beginning of value"},
+	{"at start of string", "looking for beginning of object key string"},
+	{"after object value", "after object key:value pair"},
+	{"in number", "in numeric literal"},
+}
 
 // syntaxError is the error encoding/json reports for the tokenizer's err:
 // its text alone, without where it occurred, in encoding/json's words.
@@ -172,5 +188,5 @@ func syntaxError(err error) error {
 	if i := strings.Index(msg, " (expecting"); i >= 0 && !strings.Contains(msg, " in literal") {
 		msg = msg[:i]
 	}
-	return errors.New(syntaxReplacer.Replace(msg))
+	return errors.New(replace.All(msg, syntaxWords...))
 }

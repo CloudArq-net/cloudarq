@@ -249,8 +249,10 @@ const (
 )
 
 // run makes the calls of script on a decoder of data, writing down what
-// each returns, until it has made them all or ten have failed.
-func run(script []step, useNumber bool, token func() (json.Token, error), more func() bool, offset func() int64, decode func(*json.RawMessage) error) []string {
+// each returns, until it has made them all or ten have failed. The calls
+// are compared with encoding/json's under UseNumber, which is how this
+// package gives a number.
+func run(script []step, token func() (json.Token, error), more func() bool, offset func() int64, decode func(*json.RawMessage) error) []string {
 	var out []string
 	failed := 0
 	for _, s := range script {
@@ -287,15 +289,10 @@ func TestDecoderReadsAsEncodingJSON(t *testing.T) {
 		for i := range script {
 			script[i] = step(r.IntN(4))
 		}
-		useNumber := r.IntN(2) == 0
-		lib := json.NewDecoder(bytes.NewReader(data))
-		ours := NewDecoder(data)
-		if useNumber {
-			lib.UseNumber()
-			ours.UseNumber()
-		}
-		want := run(script, useNumber, lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
-		got := run(script, useNumber, ours.Token, ours.More, ours.InputOffset, ours.Decode)
+		lib, ours := json.NewDecoder(bytes.NewReader(data)), NewDecoder(data)
+		lib.UseNumber()
+		want := run(script, lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
+		got := run(script, ours.Token, ours.More, ours.InputOffset, ours.Decode)
 		if !reflect.DeepEqual(want, got) {
 			for i := range want {
 				if i >= len(got) || want[i] != got[i] {
@@ -388,22 +385,17 @@ func TestEdgesReadAsEncodingJSON(t *testing.T) {
 	mixed := []step{callMore, callOffset, callToken, callMore, callDecode, callOffset, callToken, callToken, callMore, callOffset, callDecode, callDecode, callToken, callOffset}
 	for _, data := range in {
 		for _, script := range [][]step{tokens, members, mixed} {
-			for _, useNumber := range []bool{false, true} {
-				lib, ours := json.NewDecoder(bytes.NewReader(data)), NewDecoder(data)
-				if useNumber {
-					lib.UseNumber()
-					ours.UseNumber()
-				}
-				want := run(script, useNumber, lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
-				got := run(script, useNumber, ours.Token, ours.More, ours.InputOffset, ours.Decode)
-				if !reflect.DeepEqual(want, got) {
-					for i := range want {
-						if i >= len(got) || want[i] != got[i] {
-							t.Fatalf("input %.200q, call %d: encoding/json %.300q, jsonread %.300q", data, i, want[i:min(i+3, len(want))], got[min(i, len(got)):min(i+3, len(got))])
-						}
+			lib, ours := json.NewDecoder(bytes.NewReader(data)), NewDecoder(data)
+			lib.UseNumber()
+			want := run(script, lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
+			got := run(script, ours.Token, ours.More, ours.InputOffset, ours.Decode)
+			if !reflect.DeepEqual(want, got) {
+				for i := range want {
+					if i >= len(got) || want[i] != got[i] {
+						t.Fatalf("input %.200q, call %d: encoding/json %.300q, jsonread %.300q", data, i, want[i:min(i+3, len(want))], got[min(i, len(got)):min(i+3, len(got))])
 					}
-					t.Fatalf("input %.200q: encoding/json made %d calls, jsonread %d", data, len(want), len(got))
 				}
+				t.Fatalf("input %.200q: encoding/json made %d calls, jsonread %d", data, len(want), len(got))
 			}
 		}
 	}

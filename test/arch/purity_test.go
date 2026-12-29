@@ -21,6 +21,7 @@ import (
 var pureRoots = []string{
 	"github.com/CloudArq-net/cloudarq/internal/eval/...",
 	"github.com/CloudArq-net/cloudarq/internal/join/...",
+	"github.com/CloudArq-net/cloudarq/internal/oracle/...",
 	"github.com/CloudArq-net/cloudarq/internal/parse/...",
 	"github.com/CloudArq-net/cloudarq/internal/registry/...",
 	"github.com/CloudArq-net/cloudarq/internal/report/...",

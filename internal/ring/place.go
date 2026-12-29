@@ -3,6 +3,8 @@ package ring
 import (
 	"strconv"
 	"strings"
+
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 )
 
 // Place is where one population of a grant lands: one of the five rings,
@@ -91,7 +93,9 @@ const (
 	// holder on the platform can present a credential it admits.
 	Unpinned
 	// UnreadConstraint: a constraint that could name a tenant could not be
-	// read, so whether it does is not known. Platform, unknown.
+	// read, so whether it does is not known; or one is on a key that may be
+	// of the principal's provider or of another, and may refuse every token
+	// (aws.ProviderNotTold). Platform, unknown.
 	UnreadConstraint
 	// TenancyNotRecorded: the census does not record how the issuer's tokens
 	// name a tenant, so none is read from them. Platform, unknown.
@@ -140,24 +144,33 @@ const (
 	// aws:SourceArn hold every request to a resource of the account read,
 	// among any other uses AWS documents for it; or one the table of linked
 	// workloads lists, where the role is the service-linked role AWS made
-	// for it (Facts.ServiceLinked). A service given the role by passing it,
-	// or acting through its service-linked role, is placed so whatever its
-	// statement writes, but for a condition naming accounts where nobody
-	// said which account was read, which may name none but others
-	// (Facts.PinsUnread), and for conditions naming only other accounts than
-	// the one read, or needing aws:SourceAccount present and refusing the
-	// one read in it, under which its grant admits nobody (Facts.ShutOut).
-	// Which resources, and who can pass the role or make them act, is not
-	// read, so the place is never exact. Cloud services.
+	// for it (Facts.ServiceLinked). EC2, Lambda and ECS given the role by
+	// passing it, and a service acting through its service-linked role, are
+	// placed so whatever the statement writes, but for a condition naming
+	// accounts where nobody said which account was read, which may name
+	// none but others (Facts.PinsUnread), and for conditions naming only
+	// other accounts than the one read, or needing aws:SourceAccount
+	// present and refusing the one read in it, under which the grant admits
+	// nobody (Facts.ShutOut). Any other service handed the role is placed so
+	// only where every condition of the statement was read and none may
+	// name anybody else (Facts.Besides, Facts.Sources). Which resources,
+	// and who can pass the role or make them act, is not read, so the place
+	// is never exact. Cloud services.
 	ServiceAccountWorkload
-	// ServiceOrganisationWorkload: one AWS service the parser's table of
-	// organisation workloads lists is the principal, the role is the
-	// service-linked role AWS made for it, and the account read is in an
-	// AWS Organization (Facts.ActsForTheOrganisation): the service acts
-	// through the role for that Organization, so whoever makes it act is
-	// in it, and its callers are pinned to it as an aws:PrincipalOrgID
-	// condition naming it pins an AWS principal's. Who in it makes the
-	// service act is not read. Outsider or yours.
+	// ServiceOrganisationWorkload: one AWS service is the principal, the
+	// account read is in an AWS Organization, and the service acts through
+	// the role for that Organization (Facts.ActsForTheOrganisation): the
+	// role is the service-linked role AWS made for one the parser's table
+	// of organisation workloads lists, or a condition on aws:SourceOrgID
+	// holds one handed its role to that Organization. It is pinned to the
+	// Organization as an aws:PrincipalOrgID condition naming it pins an AWS
+	// principal. Whoever makes a service act through the role AWS made for
+	// it is in that Organization, though who in it is not read; a condition
+	// says nothing of who makes the service act, so one handed its role is
+	// placed on ServiceAccountWorkload beside this. Or the principal is no
+	// service but the role AWS made for one in the account that manages
+	// that Organization, which that service alone acts through
+	// (Facts.OrganisationRole). Outsider or yours.
 	ServiceOrganisationWorkload
 	// CallersNotFollowed: an AWS principal's alternative pinned to an
 	// account or an organisation of the user's, whose callers are
@@ -266,6 +279,14 @@ type Population struct {
 	Basis  Basis
 	Ground Ground
 	Owners []Owner
+	// Named are, of an AWS principal's alternative placed with the
+	// Organization because a service acts through a role of its management
+	// account (Through), the owners its own constraints and the Denies name,
+	// that account among them; nil of any other. Nothing asks about them:
+	// they are whom a finding names and a fix shuts out.
+	Named []Owner
+	// Through is the row of that service, nil where there is none.
+	Through *aws.Workload
 	// OwnerStarts are, for an alternative placed with the whole platform
 	// because nothing it constrains names an owner, the starts of an
 	// owner's name its subject writes and leaves to a wildcard: "acme" of

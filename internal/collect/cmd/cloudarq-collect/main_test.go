@@ -32,6 +32,7 @@ const (
 		`<member><Path>/</Path><AssumeRolePolicyDocument>%7B%22Version%22%3A%222012-10-17%22%7D</AssumeRolePolicyDocument><RoleId>AROAEXAMPLE</RoleId>` +
 		`<RoleName>deploy</RoleName><Arn>arn:aws:iam::123456789012:role/deploy</Arn><CreateDate>2024-01-02T03:04:05Z</CreateDate></member>` +
 		`</Roles></ListRolesResult></ListRolesResponse>`
+	providersXML     = `<ListSAMLProvidersResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><ListSAMLProvidersResult><SAMLProviderList/></ListSAMLProvidersResult></ListSAMLProvidersResponse>`
 	organizationJSON = `{"Organization":{"Arn":"arn:aws:organizations::111122223333:organization/o-exampleorgid","FeatureSet":"ALL","Id":"o-exampleorgid",` +
 		`"MasterAccountArn":"arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333","MasterAccountEmail":"bill@example.com","MasterAccountId":"111122223333"}}`
 )
@@ -47,6 +48,7 @@ func whole() answers {
 		"ListAccountAliases":   func() (int, string) { return 200, aliasXML },
 		"DescribeOrganization": func() (int, string) { return 200, organizationJSON },
 		"ListRoles":            func() (int, string) { return 200, rolesXML },
+		"ListSAMLProviders":    func() (int, string) { return 200, providersXML },
 	}
 }
 
@@ -140,7 +142,7 @@ func TestTheOrganizationRefusedIsAPartialRead(t *testing.T) {
 	}
 	for _, line := range []string{
 		"cloudarq-collect: AWS refused organizations:DescribeOrganization: AccessDeniedException: You don't have permissions to access this resource.",
-		"cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases and organizations:DescribeOrganization",
+		"cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases, iam:ListSAMLProviders, iam:GetSAMLProvider and organizations:DescribeOrganization",
 	} {
 		if !strings.Contains(said, line+"\n") {
 			t.Errorf("standard error lacks %+q:\n%s", line, said)
@@ -164,7 +166,7 @@ func TestAPartialReadStillWritesTheBundleSaysWhatAWSRefusedAndExits3(t *testing.
 	for _, line := range []string{
 		"cloudarq-collect: account 123456789012: 1 role in 1 page",
 		"cloudarq-collect: AWS refused iam:ListAccountAliases: AccessDenied: not authorized to perform: iam:ListAccountAliases",
-		"cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases and organizations:DescribeOrganization",
+		"cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases, iam:ListSAMLProviders, iam:GetSAMLProvider and organizations:DescribeOrganization",
 	} {
 		if !strings.Contains(said, line+"\n") {
 			t.Errorf("standard error lacks %+q:\n%s", line, said)
@@ -353,7 +355,7 @@ func controlsOnStandardError(t *testing.T, said string) {
 }
 
 // awsPartialLine is the line every partial AWS read ends on.
-const awsPartialLine = "cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases and organizations:DescribeOrganization\n"
+const awsPartialLine = "cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases, iam:ListSAMLProviders, iam:GetSAMLProvider and organizations:DescribeOrganization\n"
 
 // TestAWSsAnswersReachStandardErrorWithoutControlCharacters: the
 // account, its alias, its Organization's ID and management account, a
@@ -1249,5 +1251,25 @@ func TestAnAzureBundleThatCannotBeWrittenExits1(t *testing.T) {
 	}
 	if want := "cloudarq-collect: the bundle could not be written: the pipe is closed\n"; said.String() != want {
 		t.Errorf("said %+q, want %+q", said.String(), want)
+	}
+}
+
+// TestAProviderWhoseKeysWereNotReadIsSaid: a document the collector does not
+// read whole is no refusal, so the read is whole, and the person is told.
+func TestAProviderWhoseKeysWereNotReadIsSaid(t *testing.T) {
+	script := whole()
+	script["ListSAMLProviders"] = func() (int, string) {
+		return 200, strings.Replace(providersXML, "<SAMLProviderList/>", "<SAMLProviderList><member><Arn>arn:aws:iam::123456789012:saml-provider/Okta</Arn></member></SAMLProviderList>", 1)
+	}
+	script["GetSAMLProvider"] = func() (int, string) {
+		return 200, `<GetSAMLProviderResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><GetSAMLProviderResult><SAMLMetadataDocument>x</SAMLMetadataDocument></GetSAMLProviderResult></GetSAMLProviderResponse>`
+	}
+	environment(t, script)
+	code, out, said := ran(t, "aws")
+	if want := "cloudarq-collect: the keys of 1 of 1 sign-in provider were not read, and the bundle says why on each\n"; code != exitWhole || !strings.HasSuffix(said, want) {
+		t.Fatalf("exit %d; said:\n%s", code, said)
+	}
+	if !strings.Contains(out, `"keys_not_read": "its metadata could not be read whole"`) {
+		t.Fatalf("the bundle does not say why:\n%s", out)
 	}
 }

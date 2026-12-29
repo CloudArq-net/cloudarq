@@ -68,8 +68,9 @@ service-linked roles it makes in them:
 > stacksets-exec-* in the target (member) accounts." —
 > https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html · read 2026-12-19
 
-That account may be a reseller's or a managed service provider's, so those roles stay where case 01
-leaves them. The services here are listed because the table that begins *"You can enable a
+That account may be a reseller's or a managed service provider's, so no such role is placed here:
+those whose services say that accounts of the Organization alone make them act are placed with it
+(case 14), and the others stay where case 01 leaves them. The services here are listed because the table that begins *"You can enable a
 compatible AWS service to perform operations across all of the AWS accounts in your organization."*
 (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html, read
 2026-12-19) has no row for any of them. A service the engine's table does not list keeps the words

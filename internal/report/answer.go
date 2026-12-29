@@ -15,13 +15,13 @@ package report
 import (
 	"cmp"
 	"encoding/hex"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
@@ -135,6 +135,11 @@ type Answer struct {
 	// from one that names no bounds, having read no statement.
 	// Values: service-linked-role, management-account, not-a-member.
 	RCPsDoNotApply string `json:"rcpsDoNotApply,omitempty"`
+	// Partition is the partition of AWS the role is in, as a scan's bundle
+	// names it, where that is not aws, for some of what the engine read of
+	// AWS's services was read for aws alone (ring.Facts.Elsewhere). Absent
+	// for a role in aws, and for a policy read alone.
+	Partition string `json:"partition,omitempty"`
 	// Bounds is what can narrow the rings and was not read: a ring printed
 	// as exact is exact for the document read, and no more.
 	Bounds *Bounds `json:"bounds,omitempty"`
@@ -355,17 +360,26 @@ type Grant struct {
 	// sources shutting the account read out leave admitting nobody
 	// (shutOut).
 	alone bool
-	// organisation is whether its issuer is a service acting through its
-	// own role for the AWS Organization the account read is in
+	// organisation is whether its issuer is a service acting for the AWS
+	// Organization the account read is in
 	// (ring.Facts.ActsForTheOrganisation), whose callers are placed with
 	// that Organization, as its caption says.
 	organisation bool
+	// through is whether every alternative of a grant of AWS principals is
+	// held to a role AWS made for a service in the account that manages
+	// that Organization (ring.Facts.OrganisationRole), so that where it is
+	// placed with that Organization who gets in is who makes that service
+	// act, as its caption then says (captionThrough).
+	through bool
 	// spares is whether it is a Deny read as sparing AWS principals by
 	// their tenancy alone (placed.spares), as its caption says.
 	spares bool
 	// held is what is said of the Denies that hold who the grant lets in
 	// (heldWords), and "" where none does.
 	held string
+	// platform is the name of its issuer's platform (platformName), which
+	// its sentence says where a Deny leaves owners of it.
+	platform string
 	// account is the account read, which sources are read against, and ""
 	// where nobody said, as for a policy read alone.
 	account string
@@ -467,6 +481,13 @@ type Declarations struct {
 	// refused or not read; absent beside no account recognised, as for a
 	// pasted policy, beside which no membership is read.
 	Memberships *[]Membership `json:"memberships,omitempty"`
+	// Used is whether the role was used, as a scan's findings say it
+	// (Inputs.Used), kept here where the answer has no finding to say it:
+	// owners declared later may place a way in elsewhere, and the finding
+	// a re-mark meets then says it. Absent where a finding says it, where
+	// the role's use was not read, and for a pasted policy. A no leaves open
+	// what Inputs.Used's does. Values: no, not-known.
+	Used string `json:"used,omitempty"`
 	// held is the list Memberships points to, and heldIn holds it, the two
 	// a scan's bundle holds at most (heldMembers), so that echoing them
 	// costs a scan's answer nothing beyond its echo.
@@ -798,16 +819,31 @@ func admitsRecognising(policy, owners []byte, account string, recognised []ring.
 // and bytes that are no trust policy are answered with what they are and
 // no grant, whether a person pasted them or a bundle holds them.
 func answerPlaced(given, owners []byte, account, partition string, recognised []ring.Declaration, rcps string) (Answer, *placing) {
-	return answerPlacedIn(given, owners, account, partition, recognised, rcps, false, nil)
+	a, p := answerUnfixed(given, owners, account, partition, recognised, rcps, ring.PathNotRead, false, nil)
+	a.prove(p)
+	return a, p
 }
 
-// answerPlacedIn is answerPlaced for a role of a scan's bundle, inNone
-// whether AWS answered the scan that the account is in no Organization
+// prove says the fixes of the answer's ways in, each proven on the policy
+// it was placed from; an answer that was refused has none.
+func (a *Answer) prove(p *placing) {
+	if a.Error == "" {
+		a.fixes(p.read, p)
+	}
+}
+
+// answerUnfixed is answerPlaced's answer with no fix said of any way in:
+// whom the policy lets in, and all the answer says of it. Proving a fix
+// reads its policy again for each way in it closes, which a policy many
+// may use pays many times, so what reads no fix asks for this one.
+//
+// For a role of a scan's bundle (Bundle.unfixed), path is whose path of
+// IAM's the role is on (whosePath), inNone whether AWS answered the scan that the account is in no Organization
 // (Bundle.inNoOrganisation), which the classifier is told
 // (reading.inNoOrganisation), and c the roles of the bundle a grant to an
 // AWS principal of the reader's is followed through (inbound.go);
 // answerPlaced tells it nobody said, and follows no role.
-func answerPlacedIn(given, owners []byte, account, partition string, recognised []ring.Declaration, rcps string, inNone bool, c *callers) (Answer, *placing) {
+func answerUnfixed(given, owners []byte, account, partition string, recognised []ring.Declaration, rcps string, path ring.RolePath, inNone bool, c *callers) (Answer, *placing) {
 	a := Answer{V: Version, Grants: []Grant{}}
 	g := givenAs(given)
 	if g.refused != "" {
@@ -830,6 +866,9 @@ func answerPlacedIn(given, owners []byte, account, partition string, recognised 
 	}
 	a.Unwrapped = g.unwrapped
 	a.Document, a.RCPsDoNotApply = r.document(), rcps
+	if elsewhere(partition) {
+		a.Partition = partition
+	}
 	if g.whole != nil {
 		// Read in place, the policy is as long as the text given and
 		// breaks its lines where that does; its digest is of that text,
@@ -837,22 +876,26 @@ func answerPlacedIn(given, owners []byte, account, partition string, recognised 
 		a.Document.SHA256 = digest(g.whole)
 		r.given, r.at = g.whole, [2]int{g.start, g.end}
 	}
-	r.serviceLinked, r.inNoOrganisation, r.callers = rcps == rcpsServiceLinked, inNone, c
+	r.serviceLinked, r.path, r.inNoOrganisation, r.callers = rcps == rcpsServiceLinked, path, inNone, c
 	p := &placing{read: r, declared: declared, account: account, recognised: recognised, placed: r.place(declared, account, recognised...)}
 	refusals := deniesOf(r.grants)
 	for i := range r.grants {
 		grant, err := r.grant(i, &p.placed[i])
 		if err != nil {
-			return Answer{V: Version, Error: fmt.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, p
+			return Answer{V: Version, Error: errorf.Sprintf("grant %d: %v", i+1, err), Grants: []Grant{}}, p
 		}
 		grant.Placement, grant.PlacementState, grant.Populations = p.placed[i].stated(r.grants[i], refusals)
+		grant.captionThrough()
 		r.ways(i, &p.placed[i], &grant, a.Document)
 		a.Grants = append(a.Grants, grant)
 	}
-	a.fixes(r, p)
 	a.rings(p.placed, r.grants, declared)
 	return a, p
 }
+
+// elsewhere reports whether partition, "" where nobody said, is another of
+// AWS's than aws (ring.Facts.Elsewhere).
+func elsewhere(partition string) bool { return partition != "" && partition != partitionAWS }
 
 // toldBound reports whether the classifier is told whether the trust
 // binds a grant's service to the account read by a condition of its own
@@ -890,18 +933,18 @@ func underCondition(g trust.Grant, unreadDenies map[trust.IssuerRef]bool) bool {
 	return !g.Exact() || !g.Admits.IsTop() || unreadDenies[g.Issuer] || unreadDenies[""]
 }
 
-// heldService reports whether a grant's principal is a service the table
-// of held workloads lists, which the statement's conditions on
+// heldService reports whether a grant's principal is a service a row lists
+// that says so of the role's partition (ring.Facts.Held), which the statement's conditions on
 // aws:SourceAccount and aws:SourceArn may hold to the account read, as its
 // words then say; those conditions are read for its grants, and for those
 // of a service acting for the account's own resources alone
 // (sourcesRead), alone.
-func heldService(issuer trust.IssuerRef) bool {
+func heldService(issuer trust.IssuerRef, facts ring.Facts) bool {
 	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
 	if !ok {
 		return false
 	}
-	_, held := aws.HeldWorkloadOf(name)
+	_, held := facts.Held(name)
 	return held
 }
 
@@ -915,7 +958,7 @@ func heldService(issuer trust.IssuerRef) bool {
 // admit none of its requests. Those conditions are read for such a
 // service's grants alone.
 func sourcesRead(issuer trust.IssuerRef, facts ring.Facts) bool {
-	return facts.ActsForTheAccountAlone(issuer) || heldService(issuer)
+	return facts.ActsForTheAccountAlone(issuer) || heldService(issuer, facts)
 }
 
 // heldByStatement reports whether the grant's principal is a service the
@@ -925,7 +968,7 @@ func sourcesRead(issuer trust.IssuerRef, facts ring.Facts) bool {
 // by passing alone are placed so all the same, and their fix says what
 // Lambda's does.
 func (p *placed) heldByStatement() bool {
-	return heldService(p.issuer) && p.facts.HeldByStatement()
+	return heldService(p.issuer, p.facts) && p.facts.HeldByStatement()
 }
 
 // place classifies every grant: the census's facts for its issuer, what
@@ -942,7 +985,7 @@ func (r *reading) place(declared ring.Declarations, account string, recognised .
 	mine := owning(declared, recognised)
 	everyOwner := mine.given()
 	r.account = account
-	organisation := ring.HeldIn(account, recognised)
+	organisation, managedBy := ring.HeldIn(account, recognised), ring.ManagedBy(account, recognised)
 	var lookedUp []placed
 	out := make([]placed, len(r.grants))
 	bounding, unread := map[trust.IssuerRef]bool{}, unreadDenies(r.grants)
@@ -960,12 +1003,13 @@ func (r *reading) place(declared ring.Declarations, account string, recognised .
 		p.facts.Issuerless = s.IssuerlessPopulation()
 		p.facts.PrincipalModelled = s.ModelsPrincipalOf(g)
 		p.facts.Paths = &r.paths[r.statements[i]]
-		p.facts.Sources, p.facts.Account, p.facts.Bound = nil, "", false
-		p.facts.ServiceLinked, p.facts.Organisation, p.facts.InNoOrganisation = r.serviceLinked, organisation, r.inNoOrganisation
+		p.facts.Sources, p.facts.Account, p.facts.Bound, p.facts.Besides = nil, "", false, ring.NothingBesides
+		p.facts.ServiceLinked, p.facts.Path, p.facts.Partition, p.facts.Organisation, p.facts.ManagedBy, p.facts.InNoOrganisation = r.serviceLinked, r.path, r.partition, organisation, managedBy, r.inNoOrganisation
 		if read, told := sourcesRead(g.Issuer, p.facts), toldBound(g, r.account); read || told {
-			sources := aws.SourceAccounts(s.Raw)
+			service := strings.TrimPrefix(string(g.Issuer), aws.ServiceIssuerPrefix)
+			sources := aws.SourceAccounts(s.Raw, p.facts.SourceKeys(service))
 			if read {
-				p.facts.Sources, p.facts.Account = &sources, r.account
+				p.facts.Sources, p.facts.Account, p.facts.Besides = &sources, r.account, besides(r.unread(i), organisation)
 			}
 			if told {
 				refused, seen := bounding[g.Issuer]
@@ -1179,6 +1223,10 @@ type reading struct {
 	// false for a policy read alone, and for one written from it, which is
 	// not the trust AWS wrote.
 	serviceLinked bool
+	// path is whose path of IAM's the role is on, which the classifier is
+	// told of every grant (ring.Facts.Path); not read for a policy read
+	// alone.
+	path ring.RolePath
 	// inNoOrganisation is whether AWS answered the scan that read the
 	// policy's account that the account is in no AWS Organization, which
 	// the classifier is told of every grant
@@ -1200,7 +1248,7 @@ func readPolicy(policy []byte) (*reading, error) { return readPolicyIn(policy, "
 // read once, in prior (aws.Document.ReadAfter).
 func readPolicyIn(policy []byte, partition string, prior *aws.Reading) (*reading, error) {
 	if len(policy) > MaxDocumentBytes {
-		return nil, bounded{fmt.Errorf("the document is longer than %d bytes, the most the engine reads, and AWS accepts a role trust policy of at most 8192 characters", MaxDocumentBytes)}
+		return nil, bounded{errorf.Errorf("the document is longer than %d bytes, the most the engine reads, and AWS accepts a role trust policy of at most 8192 characters", MaxDocumentBytes)}
 	}
 	if err := nesting(policy, MaxDocumentNesting, "document"); err != nil {
 		return nil, bounded{err}
@@ -1224,7 +1272,7 @@ func readPolicyIn(policy []byte, partition string, prior *aws.Reading) (*reading
 	for i, g := range r.grants {
 		s, ok := statementOf(g, d)
 		if !ok {
-			return nil, fmt.Errorf("grant %d: its source is not one of the document's statements", i+1)
+			return nil, errorf.Errorf("grant %d: its source is not one of the document's statements", i+1)
 		}
 		r.statements = append(r.statements, s)
 	}
@@ -1326,9 +1374,8 @@ func (r *reading) grant(i int, p *placed) (Grant, error) {
 		OrgPaths:  orgPathsOf(g.Issuer, r.paths[s]),
 	}
 	out.placedExact = placement.Outcome == ring.Placed && placement.State == ring.StateExact && !pinnedByDenies(placement)
-	if unread, request, found := r.read.Unread(s, r.written[i], g.Issuer); found {
-		out.Unread, out.request = unreadOf(unread), request
-	}
+	_, out.request, _ = r.read.Unread(s, r.written[i], g.Issuer)
+	out.Unread = r.unread(i)
 	if at.principalLine != 0 {
 		w := at.issuerWritten(g.Issuer)
 		out.IssuerWritten = &w
@@ -1337,13 +1384,24 @@ func (r *reading) grant(i int, p *placed) (Grant, error) {
 		return Grant{}, err
 	}
 	if sourcesRead(g.Issuer, p.facts) {
-		out.sources, out.account = aws.SourceConditions(r.doc.Statements[s].Raw), r.account
+		service := strings.TrimPrefix(string(g.Issuer), aws.ServiceIssuerPrefix)
+		out.sources, out.account = aws.SourceConditions(r.doc.Statements[s].Raw, p.facts.SourceKeys(service)), r.account
 	}
 	out.alone = p.facts.ActsForTheAccountAlone(g.Issuer)
-	sourceNotes(out.Notes, out.sources, sourceEnding(g.Issuer, out.alone, out.sources, r.account, placement))
+	sourceNotes(out.Notes, out.sources, sourceEnding(g.Issuer, p.facts, out.sources, r.account, placement))
 	out.Spans = stripped(sentenceOf(g, &out))
 	out.Sentence = plain(out.Spans)
 	return out, nil
+}
+
+// unread is the conditions of its statement grant i does not read, as
+// unreadOf writes them; nil where the engine cannot tell which of the
+// statement's principals the grant was read from.
+func (r *reading) unread(i int) []string {
+	if unread, _, found := r.read.Unread(r.statements[i], r.written[i], r.grants[i].Issuer); found {
+		return unreadOf(unread)
+	}
+	return nil
 }
 
 // orgPathsOf is what a grant of issuer keeps of the conditions on
@@ -1390,13 +1448,15 @@ func (out *Grant) settle(g trust.Grant, p *placed, written func(claim string) []
 	out.Beyond = g.Effect == trust.Allow && out.Exact && !out.Empty && g.WithoutAudience().IsTop()
 	out.mintsNone, out.byService = placement.MintsNone, assumedByService(g, placement)
 	out.organisation = p.facts.ActsForTheOrganisation(g.Issuer)
-	out.spares, out.held = p.spares, heldWords(p)
+	out.spares, out.held, out.platform = p.spares, heldWords(p), p.platform
 	// A service that assumes the role holds no token, so the table names no
 	// subject for it and no token is offered as one the grant admits: a
 	// payload of {} under "whoever holds a token like this is admitted" says
 	// that anyone with an empty token gets in.
 	out.Terms = [][]Claim{}
+	out.through = g.Issuer == aws.AWSPrincipalIssuer && !out.Empty
 	for _, term := range g.Admits.Terms() {
+		out.through = out.through && p.facts.OrganisationRole(term) != nil
 		rows, err := rowsOf(term, written, out.Notes, g.Issuer)
 		if err != nil {
 			return err
@@ -1492,15 +1552,15 @@ func pinsKey(conditions []aws.SourceCondition, key string) bool {
 // account's own resources, admitsNoneNote where they admit no request and
 // it admits nobody for that (sourcesAdmitNone), shutOutEnding where they
 // admit none a service acting for the account's own resources alone
-// (alone) makes and it admits nobody for that (shutOut); the zero value
+// (ring.Facts.ActsForTheAccountAlone) makes and it admits nobody for that (shutOut); the zero value
 // where its placement does not turn on them.
-func sourceEnding(issuer trust.IssuerRef, alone bool, conditions []aws.SourceCondition, account string, placement ring.Placement) noteEnding {
+func sourceEnding(issuer trust.IssuerRef, facts ring.Facts, conditions []aws.SourceCondition, account string, placement ring.Placement) noteEnding {
 	switch {
 	case sourcesAdmitNone(conditions, placement.MintsNone):
 		return admitsNoneNote(aws.SourceReadingOf(conditions))
-	case shutOut(alone, conditions, account, placement.MintsNone):
+	case shutOut(facts.ActsForTheAccountAlone(issuer), conditions, account, placement.MintsNone):
 		return shutOutEnding(strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix), aws.SourceReadingOf(conditions), account)
-	case heldService(issuer) && aws.SourceReadingOf(conditions).HoldsTo(account) && slices.ContainsFunc(placement.Populations, func(p ring.Population) bool { return p.Basis == ring.ServiceAccountWorkload }):
+	case heldService(issuer, facts) && aws.SourceReadingOf(conditions).HoldsTo(account) && slices.ContainsFunc(placement.Populations, func(p ring.Population) bool { return p.Basis == ring.ServiceAccountWorkload }):
 		return heldNote(strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix))
 	}
 	return noteEnding{}
@@ -1584,7 +1644,19 @@ func shutOutNote(service string) noteEnding {
 
 func refusedNote(service string) noteEnding {
 	_, _, why := actingAlone(service)
-	return noteEnding{text: "; even so, the statement's conditions need aws:SourceAccount present in the request and naming an account other than this one, and " + why + ", so no request satisfies the statement", ofStatement: true}
+	before, after := refusesThis(service)
+	return noteEnding{text: "; even so, the statement's conditions " + before + "aws:SourceAccount" + after + ", and " + why + ", so no request satisfies the statement", ofStatement: true}
+}
+
+// refusesThis is what conditions that refuse the account read in
+// aws:SourceAccount do, around that key: one refusing it is enough for a
+// service whose requests name the role's account in it
+// (aws.Workload.NamesAccount); for any other they need it present too.
+func refusesThis(service string) (before, after string) {
+	if w, _ := aws.HandedWorkloadOf(service); w.NamesAccount {
+		return "refuse a request naming this account in ", ""
+	}
+	return "need ", " present in the request and naming an account other than this one"
 }
 
 // noAccountInCommonNote and absentAndPresentNote are the two endings

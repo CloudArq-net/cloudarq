@@ -1,0 +1,236 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "aws",
+  "account": "123456789012",
+  "partition": "aws",
+  "alias": null,
+  "organization": {
+    "status": "not-a-member"
+  },
+  "regions": [
+    {
+      "RegionName": "ap-northeast-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ap-northeast-2",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ap-northeast-3",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ap-south-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ap-southeast-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ap-southeast-2",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "ca-central-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "eu-central-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "eu-north-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "eu-west-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "eu-west-2",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "eu-west-3",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "sa-east-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "us-east-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "us-east-2",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "us-west-1",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "us-west-2",
+      "RegionOptStatus": "ENABLED_BY_DEFAULT"
+    },
+    {
+      "RegionName": "af-south-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-east-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-east-2",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-south-2",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-southeast-3",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-southeast-4",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-southeast-5",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-southeast-6",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ap-southeast-7",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "ca-west-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "eu-central-2",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "eu-south-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "eu-south-2",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "il-central-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "me-central-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "me-south-1",
+      "RegionOptStatus": "DISABLED"
+    },
+    {
+      "RegionName": "mx-central-1",
+      "RegionOptStatus": "DISABLED"
+    }
+  ],
+  "collected_at": "2026-12-21T12:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "pages": [
+    {
+      "Roles": [
+        {
+          "Path": "/",
+          "RoleName": "deploy-legacy",
+          "RoleId": "AROAEXAMPLEDEPLOYLEGACY",
+          "Arn": "arn:aws:iam::123456789012:role/deploy-legacy",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}}}]}",
+          "MaxSessionDuration": 3600,
+          "RoleLastUsed": {},
+          "ServiceLastAccessedDetails": {
+            "JobCompletionDate": "2026-12-21T12:00:09Z",
+            "ServicesLastAccessed": [
+              {
+                "ServiceNamespace": "s3",
+                "ServiceName": "Amazon S3"
+              }
+            ]
+          }
+        },
+        {
+          "Path": "/",
+          "RoleName": "partner-reader",
+          "RoleId": "AROAEXAMPLEPARTNERREADER",
+          "Arn": "arn:aws:iam::123456789012:role/partner-reader",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:root\"},\"Action\":\"sts:AssumeRole\"}]}",
+          "MaxSessionDuration": 3600,
+          "RoleLastUsed": {
+            "LastUsedDate": "2026-12-18T09:30:00Z",
+            "Region": "eu-west-1"
+          },
+          "ServiceLastAccessedDetails": {
+            "JobCompletionDate": "2026-12-21T12:00:09Z",
+            "ServicesLastAccessed": [
+              {
+                "ServiceNamespace": "s3",
+                "ServiceName": "Amazon S3",
+                "LastAuthenticated": "2026-12-18T09:30:00Z",
+                "LastAuthenticatedRegion": "eu-west-1"
+              },
+              {
+                "ServiceNamespace": "sts",
+                "ServiceName": "AWS Security Token Service"
+              }
+            ]
+          }
+        },
+        {
+          "Path": "/",
+          "RoleName": "audit-2013",
+          "RoleId": "AROAEXAMPLEAUDIT2013",
+          "Arn": "arn:aws:iam::123456789012:role/audit-2013",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2013-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:root\"},\"Action\":\"sts:AssumeRole\"}]}",
+          "MaxSessionDuration": 3600,
+          "RoleLastUsed": {},
+          "ServiceLastAccessedDetails": {
+            "JobCompletionDate": "2026-12-21T12:00:09Z",
+            "ServicesLastAccessed": [
+              {
+                "ServiceNamespace": "s3",
+                "ServiceName": "Amazon S3"
+              }
+            ]
+          }
+        },
+        {
+          "Path": "/",
+          "RoleName": "batch",
+          "RoleId": "AROAEXAMPLEBATCH",
+          "Arn": "arn:aws:iam::123456789012:role/batch",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}}}]}",
+          "MaxSessionDuration": 3600,
+          "last_use_not_read": "IAM no longer held this role when iam:GetRole was asked of it",
+          "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+        }
+      ],
+      "IsTruncated": false
+    }
+  ],
+  "refused": [],
+  "limits": []
+}

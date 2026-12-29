@@ -112,11 +112,13 @@ var ringsRules = map[string]map[string]string{
 	"48-enterprise-claim-by-name":          {"1/0": wantNoOwner},
 	"61-aws-account-near-miss-declared":    {"1/0": wantNoExternalID},
 	"90-aws-account-answered-not-yours":    {"2/0": wantNoExternalID},
+	"93-deny-for-every-person-but-one":     {"1/0": wantNoOwner},
+	"94-seven-ways-into-one-role":          {"3/0": wantNoExternalID},
 }
 
 // ringsCaseCount is how many cases testdata/rings holds: a case added or
 // lost changes what the rules were held over, and must be named above.
-const ringsCaseCount = 90
+const ringsCaseCount = 97
 
 // trustOne is a trust policy of one Allow statement: its principal, its
 // action and its Condition, as JSON, with no Condition when it is "".

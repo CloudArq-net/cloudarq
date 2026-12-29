@@ -1,6 +1,12 @@
 package aws
 
-import "slices"
+import (
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/CloudArq-net/cloudarq/internal/eval"
+)
 
 // Intermediary is an AWS service that AWS documents as assuming a role for
 // identities outside IAM and passing them its session, or acting with the
@@ -94,7 +100,7 @@ var intermediaries = []Intermediary{
 			{Quote: "Systems Manager supports on-premises servers, edge devices, and virtual machines running in other cloud environments, including Microsoft Azure.", Source: "https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-hybrid-multicloud.html", Read: "2026-09-27"},
 		},
 		OtherUses: []Citation{
-			{Quote: "When you register a task with a maintenance window, you specify a service role to run the actual task operations. This is the role that the service assumes when it runs tasks on your behalf.", Source: "https://docs.aws.amazon.com/systems-manager/latest/userguide/sysman-maintenance-perm-console.html", Read: "2026-09-27"},
+			{Quote: "When you register a task with a maintenance window, you specify a service role to run the actual task operations. This is the role that the service assumes when it runs tasks on your behalf.", Source: "https://docs.aws.amazon.com/systems-manager/latest/userguide/configuring-maintenance-window-permissions-console.html", Read: "2026-12-27"},
 			{Quote: "Using this role, or the Amazon Resource Name (ARN) of an AWS Identity and Access Management (IAM) role, in runbooks allows Automation to perform actions in your environment, such as launch new instances and perform actions on your behalf.", Source: "https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-setup-iam.html", Read: "2026-09-27"},
 		},
 	},
@@ -163,6 +169,9 @@ type Workload struct {
 	// a row of the organisation workloads, whose service acts for the AWS
 	// Organization the account is in.
 	ActsFor string
+	// Role is, on a row of the organisation roles, the name of the role
+	// AWS makes; "" on every other row.
+	Role string
 	// Sentences are AWS's own, which the reading rests on, the one that
 	// confines passing a role to the account last.
 	Sentences []Citation
@@ -181,6 +190,36 @@ type Workload struct {
 	// rests on passing too, and its sentences on passing are among
 	// Sentences.
 	Passing *Passing
+	// Handed is whether the row, one of the held workloads, records that
+	// the role is passed to the service and no more, so that a condition
+	// of the trust can say it acts for somebody else than the role's
+	// account.
+	Handed bool
+	// NamesAccount is whether the page of a Handed row's service shows its
+	// requests naming the role's own account in aws:SourceAccount and
+	// aws:SourceArn: a condition on either is then met by that account
+	// alone. Of any other such service nothing read says whose account they
+	// carry, so a condition naming another leaves it not known whom the
+	// service acts for, and shuts nobody out.
+	NamesAccount bool
+	// OthersSetItGoing is whether AWS's pages say that somebody of another
+	// account can make a Handed row's service act on what the account set
+	// up, as a caller of a public API does; false where they say that no
+	// other account can.
+	OthersSetItGoing bool
+	// PathFirst is whether AWS also makes a role of its own for the
+	// service, with the same trust, that serves more than the account it is
+	// in. Which of the two a trust is of shows in the role's path alone, so
+	// one whose path was not read is not taken as passed.
+	PathFirst bool
+	// MainAlone is whether the row was read for the partition aws alone, so
+	// that in China and for the US government its service is one no row
+	// lists (ring.Facts.Elsewhere).
+	MainAlone bool
+	// TrustedAccess is, on a row of the linked workloads whose service an
+	// Organization can give trusted access, what that reaches, as a
+	// sentence; "" where it gives the service none.
+	TrustedAccess string
 }
 
 // Passing is what a row of the held workloads records of its service being
@@ -238,9 +277,10 @@ var passRole = Citation{Quote: "You can only use the PassRole permission to pass
 // whose trust names the service and that the role is passed to an
 // instance. Bedrock and Config are not listed: they act for the account's
 // own resources only where the trust holds aws:SourceAccount or
-// aws:SourceArn naming the account, so they are rows of heldWorkloads.
-// EventBridge and CloudTrail are not listed: no sentence says whose rules
-// or trails they act for.
+// aws:SourceArn naming the account, so they are rows of heldWorkloads. So is
+// a service of which the pages say that the role is passed to it and no
+// more (Handed). CloudTrail is not listed: no sentence says whose trails it
+// acts for.
 var workloads = []Workload{
 	{
 		Service: "lambda.amazonaws.com",
@@ -267,6 +307,9 @@ var workloads = []Workload{
 			{Quote: "To restrict which roles a user can pass to an Amazon EC2 instance, you create a policy that allows the PassRole action.", Source: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html", Read: "2026-12-13"},
 			passRole,
 		},
+		// AWSServiceRoleForDeclarativePoliciesEC2Report, which AWS makes in
+		// an Organization's accounts for its report on them
+		PathFirst: true,
 	},
 }
 
@@ -302,9 +345,9 @@ var sourceAccountIAM = []Citation{
 // pages say it assumes the role and tell the role's trust to name the
 // account by one of those keys. Such a row is never one of the workloads:
 // without the condition, the words of the row say nothing of whose
-// resource the service acts for. A service not listed is never
-// held, whatever its trust's conditions say. EventBridge is not listed: no
-// sentence read says whose rules it acts for. CloudTrail is not listed:
+// resource the service acts for. A service not listed, nor among the handed
+// ones (handedText), is never held, whatever its trust's conditions say.
+// CloudTrail is not listed:
 // its page on the confused deputy recommends the keys in resource
 // policies, and its page on the role it assumes to deliver to CloudWatch
 // Logs gives that role a trust with neither key and no sentence on them.
@@ -330,9 +373,11 @@ var sourceAccountIAM = []Citation{
 // Lambda's functions do, unless the statement's conditions name only
 // other accounts, or need aws:SourceAccount present and refuse the
 // account's own in it, which then admit none of their requests
-// (SourceReading.ShutsOut). No sentence read says Config, Bedrock, Glue,
-// SageMaker or VPC Flow Logs is given its role by passing it, so their
-// rows record no passing.
+// (SourceReading.ShutsOut). Config's, Bedrock's, SageMaker's and VPC Flow
+// Logs' rows record no passing: their pages were not read for it, nor for
+// who besides the account can use them. Glue's records none either, for its
+// row among the handed ones does, which stands first where it was read
+// (ring.Facts.Held).
 var heldWorkloads = []Workload{
 	{
 		Service: "config.amazonaws.com",
@@ -398,8 +443,137 @@ var heldWorkloads = []Workload{
 	},
 }
 
+// handedText is the table, as rowsIn reads one, of the services whose own
+// pages say that a role is passed to them, and of which no more was read
+// (Workload.Handed), but for the few whose page shows their requests naming
+// the role's own account (Workload.NamesAccount): each acts for the
+// account's own resources also where the trust writes no condition on
+// aws:SourceAccount or aws:SourceArn, since IAM lets only the role's own
+// account pass it. A service is listed only where its pages were read for
+// who besides the account can use it: another account it shares with, and
+// people who sign in to it. Where one of them can get the role's access,
+// or choose what runs with it, it is not listed: CodeBuild, for one, can
+// build a pull request anybody opens. A row's sentence on passing names no
+// kind of resource, and Glue's has one on what its data quality runs send,
+// and none on its other uses.
+const handedText = `
+aws:apigateway: resources in this account
+apigateway/latest/developerguide/security_iam_troubleshoot API Gateway
+aws:batch: resources in this account
+batch/latest/userguide/security_iam_troubleshoot AWS Batch
+= batch/latest/userguide/cross-service-confused-deputy-prevention The following examples shows how you can use the aws:SourceArn and aws:SourceAccount global condition context keys in AWS Batch to prevent the confused deputy problem.
+aws:batchoperations.s3: resources in this account
+AmazonS3/latest/userguide/batch-ops-iam-role-policies The same entity that creates the job must also have the iam:PassRole permission to pass the AWS Identity and Access Management (IAM) role that's specified for the job to Batch Operations.
+aws:events: resources in this account
+eventbridge/latest/userguide/eb-use-identity-based EventBridge requires this permission to pass an invocation role to EventBridge to invoke the target of a rule.
+aws:glue: resources in this account
+glue/latest/dg/security_iam_troubleshoot AWS Glue
+glue/latest/dg/data-quality-authorization AWS Glue sets aws:SourceArn to your catalog's ARN or a table's ARN, and aws:SourceAccount to your account ID.
+aws:monitoring.rds: resources in this account
+AmazonRDS/latest/UserGuide/USER_Monitoring.OS.Enabling The user that enables Enhanced Monitoring must be granted the PassRole permission.
+= AmazonRDS/latest/UserGuide/USER_Monitoring.OS.Enabling The following example uses the aws:SourceArn and aws:SourceAccount global condition context keys in a trust policy to prevent the confused deputy problem.
+aws:s3: resources in this account
+AmazonS3/latest/userguide/security_iam_troubleshoot Amazon S3
+aws:scheduler: resources in this account
+scheduler/latest/UserGuide/security_iam_troubleshoot EventBridge Scheduler
+= scheduler/latest/UserGuide/cross-service-confused-deputy-prevention The following example shows how you can use the aws:SourceArn and aws:SourceAccount global condition context keys in your execution role trust policy to prevent the confused deputy problem:
+aws:states: resources in this account
+step-functions/latest/dg/security_iam_troubleshoot Step Functions
+= step-functions/latest/dg/procedure-create-iam-role Here's an example of a trusted policy that shows how you can use aws:SourceArn and aws:SourceAccount with Step Functions to prevent the confused deputy issue.
+`
+
+// passedTo is the sentence AWS's guides write of a service on their page of
+// what to do where IAM refuses, up to the name the guide calls it by.
+const passedTo = "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to "
+
+// setGoingByOthers are the services of handedText that somebody of another
+// account can make act. testdata/aws-services/handed.json holds what AWS's
+// pages say of each on it.
+var setGoingByOthers = []string{"apigateway.amazonaws.com", "events.amazonaws.com", "glue.amazonaws.com", "s3.amazonaws.com"}
+
+// handedWorkloads are the rows handedText holds, in its order.
+var handedWorkloads = sync.OnceValue(func() []Workload {
+	rows := rowsIn(handedText, append([]Citation{passRole}, sourceAccountIAM...))
+	for i := range rows {
+		rows[i].Handed = true
+		rows[i].OthersSetItGoing = slices.Contains(setGoingByOthers, rows[i].Service)
+	}
+	return rows
+})
+
+// rowsIn reads the rows of a table written as a text: a line of a service,
+// a colon and what it acts for, and below it a line for each sentence of
+// AWS's own the row rests on, a page of its documentation and the sentence,
+// or the name the sentence passedTo begins ends with, which has no full stop;
+// after an equals sign too where the page shows the service naming the role's
+// account (Workload.NamesAccount); and, after a star, what trusted access
+// reaches (Workload.TrustedAccess). A service written with aws: before it
+// is one whose row was read for that partition alone (Workload.MainAlone).
+// Every row rests on the shared sentences too, after its own. Every sentence
+// was on its page on 2026-12-27, when scripts/aws-services/check.py read
+// them all.
+//
+// A text and not Go's rows, since AWS has some 150 services a role is passed
+// to and the browser's module holds each table whole: a row of Go took about
+// 170 bytes of the module compressed, 40 of them its words. A table is read
+// once, at its first use, and nothing in it can fail to load:
+// TestTheTextsHoldTheirTables holds each line to one of the four.
+func rowsIn(text string, shared []Citation) []Workload {
+	var rows []Workload
+	for line := range strings.Lines(text[1:]) {
+		first, words, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		if name, ok := strings.CutSuffix(first, ":"); ok {
+			name, mainAlone := strings.CutPrefix(name, "aws:")
+			rows = append(rows, Workload{Service: name + ".amazonaws.com", ActsFor: words, MainAlone: mainAlone})
+			continue
+		}
+		row := &rows[len(rows)-1]
+		switch first {
+		case "*":
+			row.TrustedAccess = words
+			continue
+		case "=":
+			row.NamesAccount = true
+			first, words, _ = strings.Cut(words, " ")
+		}
+		if !strings.HasSuffix(words, ".") && !strings.HasSuffix(words, ":") {
+			words = passedTo + words + "."
+		}
+		row.Sentences = append(row.Sentences, Citation{Quote: words, Source: "https://docs.aws.amazon.com/" + first + ".html", Read: "2026-12-27"})
+	}
+	for i := range rows {
+		rows[i].Sentences = append(rows[i].Sentences, shared...)
+	}
+	return rows
+}
+
+// sourceOrganisationIAM are IAM's sentences on what aws:SourceOrgID holds,
+// on which a handed service rests, beside its row's, where a condition on
+// that key holds it to an AWS Organization.
+var sourceOrganisationIAM = []Citation{
+	{Quote: "This key is included in the request context only when the call to your resource is being made directly by an AWS service principal on behalf of a resource owned by an account which is a member of an organization.", Source: "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html", Read: "2026-12-27"},
+	{Quote: "The calling service passes the organization ID of the original resource to the called service.", Source: "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html", Read: "2026-12-27"},
+}
+
+// HeldToOrganisation is the row of a handed service, found as WorkloadOf
+// finds one, as it stands where a condition on aws:SourceOrgID holds the
+// service to an AWS Organization: with IAM's sentences on that key last.
+func HeldToOrganisation(service string) (Workload, bool) {
+	w, ok := rowOf(handedWorkloads(), service)
+	w.Sentences = slices.Concat(w.Sentences, sourceOrganisationIAM)
+	return w, ok
+}
+
 // HeldWorkloads is the whole table of held workload services, in its order.
 func HeldWorkloads() []Workload { return slices.Clone(heldWorkloads) }
+
+// HandedWorkloads is the whole table of the services a role is handed to,
+// in its order.
+func HandedWorkloads() []Workload { return slices.Clone(handedWorkloads()) }
+
+// HandedWorkloadOf is the row of the handed service a Service principal
+// names, found as WorkloadOf finds one.
+func HandedWorkloadOf(service string) (Workload, bool) { return rowOf(handedWorkloads(), service) }
 
 // HeldWorkloadOf is the row of the service a Service principal names, found
 // as WorkloadOf finds one.
@@ -415,17 +589,27 @@ func HeldWorkloadOf(service string) (Workload, bool) {
 
 // Passed reports whether a row of the tables records that the role is given
 // to service by passing it, found as WorkloadOf finds a row: every row of
-// the workloads, whose sentences on passing are among its own, and a row of
-// the held workloads that records Passing. IAM's rule that "You can only
-// use the PassRole permission to pass an IAM role to a service that shares
-// the same AWS account." (passRole) then binds the service to the role's
-// own account, whatever the statement letting it in writes.
+// the workloads, whose sentences on passing are among its own, a row of the
+// held workloads that records Passing, and a handed one. IAM's rule that
+// "You can only use the PassRole permission to pass an IAM role to a
+// service that shares the same AWS account." (passRole) then binds the
+// service to the role's own account, whatever the statement letting it in
+// writes.
 func Passed(service string) bool {
 	if _, ok := WorkloadOf(service); ok {
 		return true
 	}
-	w, ok := HeldWorkloadOf(service)
-	return ok && w.Passing != nil
+	_, handed := HandedWorkloadOf(service)
+	w, _ := HeldWorkloadOf(service)
+	return handed || w.Passing != nil
+}
+
+// PathFirst reports whether the row of the workloads for service says that
+// a role on AWS's own path has the trust of one passed to it
+// (Workload.PathFirst).
+func PathFirst(service string) bool {
+	w, _ := WorkloadOf(service)
+	return w.PathFirst
 }
 
 // serviceLinkedIAM are IAM's sentences on a role AWS made for one of its
@@ -450,18 +634,18 @@ var serviceLinkedIAM = []Citation{
 // in every member account for.
 var trustedAccess = Citation{Quote: "You can enable a compatible AWS service to perform operations across all of the AWS accounts in your organization.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html", Read: "2026-12-19"}
 
-// linkedWorkloads is the table of services that act through their
-// service-linked role for the account's own resources alone, one row per
-// service. A service-linked role is AWS's own: IAM keeps its path for AWS
-// and lets nobody in the account edit its trust, and the engine holds the
-// path to a trust admitting the service alone. Who makes such a role's
-// service act is not a trust policy's, and is not the account's alone for
-// every service: one an Organization gives trusted access acts in every
-// account of it for the management account or a delegated administrator,
-// which a reseller or a managed service provider may run ("When you enable
-// access, the trusted service can create an IAM role called a
-// service-linked role in every account in your organization whenever that
-// role is needed.",
+// linkedText is the table, as rowsIn reads one, of services that act
+// through their service-linked role for the account's own resources alone,
+// one row per service. A service-linked role is AWS's own: IAM keeps its
+// path for AWS and lets nobody in the account edit its trust, and the
+// engine holds the path to a trust admitting the service alone. Who makes
+// such a role's service act is not a trust policy's, and is not the
+// account's alone for every service: one an Organization gives trusted
+// access acts in every account of it for the management account or a
+// delegated administrator, which a reseller or a managed service provider
+// may run ("When you enable access, the trusted service can create an IAM
+// role called a service-linked role in every account in your organization
+// whenever that role is needed.",
 // https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html,
 // read 2026-12-19). CloudFormation's StackSets are one such: "After trusted
 // access is activated, when you create a StackSet with service-managed
@@ -469,109 +653,84 @@ var trustedAccess = Citation{Quote: "You can enable a compatible AWS service to 
 // role and a service role named stacksets-exec-* in the target (member)
 // accounts."
 // (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html,
-// read 2026-12-19). So the rule is not every service-linked role. A
-// service is listed only where its own pages say what it uses its
-// service-linked role for, a resource of the account or the account
-// itself; the table trustedAccess heads has no row for it, with trusted
-// access or without (read 2026-12-19), so no Organization gives it trusted
-// access to act across accounts; and it is not AWS Organizations itself. A
-// service not listed keeps the words true of every service, and these for
-// their reasons: Trusted Advisor, IAM Identity Center and AWS
-// Organizations itself, which act through their own roles for the
-// Organization the account is in (organisationWorkloads); AWS Config,
-// GuardDuty, EKS and CloudTrail, each a row of that table with trusted
-// access; and EventBridge, a row without it, for "You can enable sharing
-// of all Amazon EventBridge events, formerly Amazon CloudWatch Events,
-// across all accounts in your organization."
-var linkedWorkloads = []Workload{
-	{
-		Service: "autoscaling.amazonaws.com",
-		ActsFor: "Auto Scaling groups in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Amazon EC2 Auto Scaling uses service-linked roles for the permissions that it requires to call other AWS services on your behalf.", Source: "https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html", Read: "2026-12-19"},
-			{Quote: "This role is automatically assigned to your Auto Scaling groups unless you specify a different service-linked role.", Source: "https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "ecs.amazonaws.com",
-		ActsFor: "clusters in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Amazon ECS uses the service-linked role named AWSServiceRoleForECS – Role to allow Amazon ECS to manage your cluster.", Source: "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles-for-clusters.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "elasticache.amazonaws.com",
-		ActsFor: "clusters in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "They include all the permissions that the service requires to call AWS services on behalf of your clusters.", Source: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html", Read: "2026-12-19"},
-			{Quote: "Only Amazon ElastiCache can assume these roles, and only these roles can use the predefined permissions policy.", Source: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "elasticfilesystem.amazonaws.com",
-		ActsFor: "file systems in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Amazon EFS uses the service-linked role named AWSServiceRoleForAmazonElasticFileSystem to allow Amazon EFS to call and manage AWS resources on behalf of your EFS file systems.", Source: "https://docs.aws.amazon.com/efs/latest/ug/using-service-linked-roles.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "elasticloadbalancing.amazonaws.com",
-		ActsFor: "load balancers in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Elastic Load Balancing uses the service-linked role named AWSServiceRoleForElasticLoadBalancing to call other AWS services on your behalf.", Source: "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html", Read: "2026-12-19"},
-			{Quote: "Elastic Load Balancing creates this role for you when you create a load balancer, when you create a Gateway Load Balancer target group, or when you create a Network Load Balancer target group that uses QUIC connection ID encryption.", Source: "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "kafka.amazonaws.com",
-		ActsFor: "clusters, network interfaces and VPC endpoints in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Amazon MSK uses this role to access your resources and perform operations such as:", Source: "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html", Read: "2026-12-19"},
-			{Quote: "create and manage network interfaces in the customer account that make cluster brokers accessible to clients in the customer VPC.", Source: "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html", Read: "2026-12-19"},
-			{Quote: "manage VPC endpoints in the customer account that make cluster brokers accessible to clients in the customer VPC using AWS PrivateLink.", Source: "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html", Read: "2026-12-19"},
-			{Quote: "Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.", Source: "https://docs.aws.amazon.com/msk/latest/developerguide/aws-access-mult-vpc.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "ops.apigateway.amazonaws.com",
-		ActsFor: "APIs, custom domain names and VPC links in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "API Gateway uses the service-linked role named AWSServiceRoleForAPIGateway – Allows API Gateway to access Elastic Load Balancing, Amazon Data Firehose, and other service resources on your behalf.", Source: "https://docs.aws.amazon.com/apigateway/latest/developerguide/using-service-linked-roles.html", Read: "2026-12-19"},
-			{Quote: "Navigate to the API, custom domain name, or VPC link that uses the service-linked role.", Source: "https://docs.aws.amazon.com/apigateway/latest/developerguide/using-service-linked-roles.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "rds.amazonaws.com",
-		ActsFor: "DB instances in this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Amazon RDS uses the service-linked role named AWSServiceRoleForRDS to allow Amazon RDS to call AWS services on behalf of your DB instances.", Source: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAM.ServiceLinkedRoles.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "support.amazonaws.com",
-		ActsFor: "support of this account",
-		Sentences: linkedSentences([]Citation{
-			{Quote: "Only Support tools can assume this role, which exists within your AWS account.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html", Read: "2026-12-19"},
-			{Quote: "This policy allows Support to provide billing, administrative, and technical support for your account.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html", Read: "2026-12-19"},
-		}),
-	},
-}
+// read 2026-12-19). So the rule is not every service-linked role. A service
+// is listed only where its own pages say what it uses its service-linked
+// role for, a resource of the account or the account itself; no
+// Organization makes it act across accounts through that role, since the
+// table trustedAccess heads (read 2026-12-19) has no row for it, has one
+// without trusted access, as EventBridge's, or one whose access reaches
+// another role, as EKS's (TrustedAccess); and it is not AWS Organizations
+// itself. EventBridge's row there is on sending events between accounts,
+// and EKS's is its dashboard's. A row of another table for the same service
+// is of a role the account made: Lambda's functions, Batch and EventBridge
+// are passed theirs, and IAM Roles Anywhere hands its session to whoever
+// holds a certificate. A service not listed keeps the words true of every
+// service, and these for their reasons: Trusted Advisor, IAM Identity
+// Center, CloudTrail, CloudFormation's StackSets in a member account and
+// AWS Organizations itself, which act through their own roles for the
+// Organization the account is in (organisationWorkloads); and AWS Config
+// and GuardDuty, each a row of that table with trusted access.
+const linkedText = `
+autoscaling: Auto Scaling groups in this account
+autoscaling/ec2/userguide/autoscaling-service-linked-role Amazon EC2 Auto Scaling uses service-linked roles for the permissions that it requires to call other AWS services on your behalf.
+autoscaling/ec2/userguide/autoscaling-service-linked-role This role is automatically assigned to your Auto Scaling groups unless you specify a different service-linked role.
+aws:batch: resources in this account
+batch/latest/userguide/using-service-linked-roles-batch-general AWS Batch uses the service-linked role named AWSServiceRoleForBatch – Allows AWS Batch to create and manage AWS resources on your behalf.
+ecs: clusters in this account
+AmazonECS/latest/developerguide/using-service-linked-roles-for-clusters Amazon ECS uses the service-linked role named AWSServiceRoleForECS – Role to allow Amazon ECS to manage your cluster.
+aws:eks: clusters in this account
+eks/latest/userguide/using-service-linked-roles-eks The role allows Amazon EKS to manage clusters in your account.
+eks/latest/userguide/cluster-dashboard-orgs When you enable trusted access through the EKS console, the system automatically creates the AWSServiceRoleForAmazonEKSDashboard service-linked role.
+* AWS Organizations can give the service trusted access for its dashboard, which acts through another role, so no management account or delegated administrator makes it act through this one.
+elasticache: clusters in this account
+AmazonElastiCache/latest/dg/using-service-linked-roles They include all the permissions that the service requires to call AWS services on behalf of your clusters.
+AmazonElastiCache/latest/dg/using-service-linked-roles Only Amazon ElastiCache can assume these roles, and only these roles can use the predefined permissions policy.
+elasticfilesystem: file systems in this account
+efs/latest/ug/using-service-linked-roles Amazon EFS uses the service-linked role named AWSServiceRoleForAmazonElasticFileSystem to allow Amazon EFS to call and manage AWS resources on behalf of your EFS file systems.
+elasticloadbalancing: load balancers in this account
+elasticloadbalancing/latest/userguide/elb-service-linked-roles Elastic Load Balancing uses the service-linked role named AWSServiceRoleForElasticLoadBalancing to call other AWS services on your behalf.
+elasticloadbalancing/latest/userguide/elb-service-linked-roles Elastic Load Balancing creates this role for you when you create a load balancer, when you create a Gateway Load Balancer target group, or when you create a Network Load Balancer target group that uses QUIC connection ID encryption.
+aws:events: alarm actions in this account
+AmazonCloudWatch/latest/monitoring/using-service-linked-roles CloudWatch uses this service-linked role to perform Amazon EC2 alarm actions.
+kafka: clusters, network interfaces and VPC endpoints in this account
+msk/latest/developerguide/slr-permissions Amazon MSK uses this role to access your resources and perform operations such as:
+msk/latest/developerguide/slr-permissions create and manage network interfaces in the customer account that make cluster brokers accessible to clients in the customer VPC.
+msk/latest/developerguide/slr-permissions manage VPC endpoints in the customer account that make cluster brokers accessible to clients in the customer VPC using AWS PrivateLink.
+msk/latest/developerguide/aws-access-mult-vpc Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.
+aws:lambda: managed instances in this account
+lambda/latest/dg/using-service-linked-roles Lambda uses the service-linked role named AWSServiceRoleForLambda.
+aws-managed-policy/latest/reference/AWSLambdaServiceRolePolicy Allows Lambda to describe and terminate managed instances from EC2 on your behalf.
+ops.apigateway: APIs, custom domain names and VPC links in this account
+apigateway/latest/developerguide/using-service-linked-roles API Gateway uses the service-linked role named AWSServiceRoleForAPIGateway – Allows API Gateway to access Elastic Load Balancing, Amazon Data Firehose, and other service resources on your behalf.
+apigateway/latest/developerguide/using-service-linked-roles Navigate to the API, custom domain name, or VPC link that uses the service-linked role.
+rds: DB instances in this account
+AmazonRDS/latest/UserGuide/UsingWithRDS.IAM.ServiceLinkedRoles Amazon RDS uses the service-linked role named AWSServiceRoleForRDS to allow Amazon RDS to call AWS services on behalf of your DB instances.
+aws:rolesanywhere: metrics and private certificate authorities of this account
+rolesanywhere/latest/userguide/using-service-linked-roles IAM Roles Anywhere uses the service-linked role named AWSServiceRoleForRolesAnywhere which allows IAM Roles Anywhere to publish CloudWatch metrics and check the configuration of AWS Private CA in your account.
+support: support of this account
+awssupport/latest/user/using-service-linked-roles-sup Only Support tools can assume this role, which exists within your AWS account.
+awssupport/latest/user/using-service-linked-roles-sup This policy allows Support to provide billing, administrative, and technical support for your account.
+`
 
-// linkedSentences are a linked workload row's sentences: the service's
-// own, then IAM's on service-linked roles, then Organizations' on trusted
-// access.
+// linkedWorkloads are the rows linkedText holds, each resting, after its
+// service's own sentences, on those of linkedSentences.
+var linkedWorkloads = sync.OnceValue(func() []Workload { return rowsIn(linkedText, linkedSentences(nil)) })
+
+// linkedSentences are own, the sentences of a service acting through its
+// service-linked role for the account, then IAM's on such roles, then
+// Organizations' on trusted access.
 func linkedSentences(own []Citation) []Citation {
 	return slices.Concat(own, serviceLinkedIAM, []Citation{trustedAccess})
 }
 
 // LinkedWorkloads is the whole table of linked workload services, in its
 // order.
-func LinkedWorkloads() []Workload { return slices.Clone(linkedWorkloads) }
+func LinkedWorkloads() []Workload { return slices.Clone(linkedWorkloads()) }
 
 // LinkedWorkloadOf is the row of the service a Service principal names,
 // found as WorkloadOf finds one.
 func LinkedWorkloadOf(service string) (Workload, bool) {
-	return rowOf(linkedWorkloads, service)
+	return rowOf(linkedWorkloads(), service)
 }
 
 // delegatedAdministrator is the sentence of AWS Organizations' page on
@@ -581,91 +740,151 @@ func LinkedWorkloadOf(service string) (Workload, bool) {
 // service's administrator.
 var delegatedAdministrator = Citation{Quote: "These services enable you to register one or more member accounts as administrators that can manage all of the organization's accounts used in the service.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_delegated_admin.html", Read: "2026-12-19"}
 
-// organisationWorkloads is the table of services that act through their
-// service-linked role for the AWS Organization the role's account is in,
-// one row per service. Whoever makes such a service act through its role
-// is in that Organization: the account itself, which is a member, and,
-// across the Organization's accounts, its management account, which alone
-// gives a service trusted access, or a member account registered as the
-// service's delegated administrator. A service is listed only where its
-// own pages say what it uses its service-linked role for; AWS
-// Organizations' table of the services that work with it lists it with
+// organisationText is the table, as rowsIn reads one, of services that act
+// through their service-linked role for the AWS Organization the role's
+// account is in, one row per service. Whoever makes such a service act
+// through its role is in that Organization: the account itself, which is a
+// member, and, across the Organization's accounts, its management account,
+// which alone gives a service trusted access, or a member account
+// registered as the service's delegated administrator. A service is listed
+// only where its own pages say what it uses its service-linked role for;
+// AWS Organizations' table of the services that work with it lists it with
 // trusted access, as its row's sentence there says, or it is AWS
 // Organizations itself, which provisions its role in every member account
 // for the Organization; and nothing read of the service lets an account
 // outside the Organization make it act. AWS Config and GuardDuty are rows
 // of that table with trusted access and are not listed: each lets an
-// account outside the Organization act for this one, GuardDuty by "To
-// manage accounts outside of your organization, you can use the legacy
-// invitation method."
-// (https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_invitations.html,
-// read 2026-12-19), and AWS Config by an aggregator this account
-// authorizes, "A source account can be an individual account or an
-// organization in AWS Organizations."
-// (https://docs.aws.amazon.com/config/latest/developerguide/aggregate-data.html,
-// read 2026-12-19). Nor is EKS, a row of that table with trusted access:
-// its row is the EKS Dashboard, "The Amazon EKS Dashboard provides
-// aggregated visibility and management of Kubernetes clusters across the
-// AWS Cloud.", which acts through a role of another service principal,
-// "When you enable trusted access through the EKS console, the system
-// automatically creates the AWSServiceRoleForAmazonEKSDashboard
-// service-linked role."
-// (https://docs.aws.amazon.com/eks/latest/userguide/cluster-dashboard-orgs.html,
-// read 2026-12-19), and EKS's own role is for the account's clusters,
-// "The role allows Amazon EKS to manage clusters in your account."
-// (https://docs.aws.amazon.com/eks/latest/userguide/using-service-linked-roles-eks.html,
-// read 2026-12-19): nothing read lets the Organization make EKS act
-// through it. A role on IAM's path for one of these services in an
-// account read in no Organization, or where nobody said which, is a
+// account outside the Organization act for this one (outsideWays). Nor is EKS, a row of that table with trusted access:
+// the row is its dashboard's, which acts through a role of another service
+// principal, and nothing read lets the Organization make EKS act through
+// its own (linkedWorkloads). A role on IAM's path for one of these services
+// in an account read in no Organization, or where nobody said which, is a
 // service like any other, but for a service the table of standalone
-// workloads lists, which acts for the account alone where AWS answered
-// that it is in none (standaloneWorkloads).
-var organisationWorkloads = []Workload{
-	{
-		Service: "organizations.amazonaws.com",
-		Sentences: organisationSentences([]Citation{
-			{Quote: "To make all of this possible, when you create an account in an organization or you accept an invitation to join your existing account to an organization, AWS Organizations provisions the member account with a service-linked role named AWSServiceRoleForOrganizations.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html", Read: "2026-12-19"},
-			{Quote: "The role has permissions that allow AWS Organizations to create service-linked roles for other AWS services.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		Service: "sso.amazonaws.com",
-		Sentences: organisationSentences([]Citation{
-			{Quote: "IAM Identity Center uses the service-linked role named AWSServiceRoleForSSO to grant IAM Identity Center permissions to manage AWS resources, including IAM roles, policies, and SAML IdP on your behalf.", Source: "https://docs.aws.amazon.com/singlesignon/latest/userguide/using-service-linked-roles.html", Read: "2026-12-19"},
-			{Quote: "Users can sign in to the AWS access portal with their corporate credentials and access resources in their assigned management account or member accounts.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html", Read: "2026-12-19"},
-		}),
-	},
-	{
-		// The role in a member account serves the account that pays for
-		// it, which in an Organization is its management account: "This
-		// account has the role of a payer account and is responsible for
-		// paying all charges accrued by the accounts in its organization."
-		// (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started_concepts.html,
-		// read 2026-12-19).
-		Service: "trustedadvisor.amazonaws.com",
-		Sentences: organisationSentences([]Citation{
-			{Quote: "Trusted Advisor uses this role to check your usage across AWS and to provide recommendations to improve your AWS environment.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-ta.html", Read: "2026-12-19"},
-			{Quote: "Also, if you disable Trusted Advisor for a member account, then the separate payer account is also affected, which means you won't receive Trusted Advisor checks that identify ways to save costs.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-ta.html", Read: "2026-12-19"},
-			{Quote: "Run Trusted Advisor checks for all of the AWS accounts in your organization.", Source: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html", Read: "2026-12-19"},
-		}),
-	},
+// workloads lists, which acts for the account alone where AWS answered that
+// it is in none (standaloneText). Trusted Advisor's role in a member
+// account serves the account that pays for it, which in an Organization is
+// its management account: "This account has the role of a payer account and
+// is responsible for paying all charges accrued by the accounts in its
+// organization."
+// (https://docs.aws.amazon.com/organizations/latest/userguide/orgs_getting-started_concepts.html,
+// read 2026-12-19).
+const organisationText = `
+aws:cloudtrail:
+awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-org-trails This service linked role is used for supporting organization trails and organization event data stores.
+organizations/latest/userguide/services-that-can-integrate-cloudtrail AWS CloudTrail requires trusted access with AWS Organizations to work with organization trails and organization event data stores.
+aws:context.cloudtrail:
+awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-context-management This service linked role is used for managing CloudTrail Event Context and EventBridge rules.
+awscloudtrail/latest/userguide/cloudtrail-lake-organizations You can create an organization event data store by using either the management account or the delegated administrator account.
+aws:member.org.stacksets.cloudformation:
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access With trusted access activated, the management account and delegated administrator accounts can create and manage service-managed StackSets for their organization.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-delegated-admin To be registered as a delegated administrator for your organization, your member account must be in the organization.
+organizations:
+organizations/latest/userguide/orgs_integrate_services To make all of this possible, when you create an account in an organization or you accept an invitation to join your existing account to an organization, AWS Organizations provisions the member account with a service-linked role named AWSServiceRoleForOrganizations.
+organizations/latest/userguide/orgs_integrate_services The role has permissions that allow AWS Organizations to create service-linked roles for other AWS services.
+aws:resource-explorer-2:
+resource-explorer/latest/userguide/security_iam_service-linked-roles This role grants permissions to the Resource Explorer service to view resources and AWS CloudTrail events in your AWS account on your behalf and to index those resources to support searching.
+resource-explorer/latest/userguide/manage-service-multi-account Resource Explorer supports only 1 delegated administrator who performs similar actions to the management account.
+aws:servicequotas:
+organizations/latest/userguide/services-that-can-integrate-servicequotas The following service-linked role is automatically created in your organization's management account when you enable trusted access.
+servicequotas/latest/userguide/organization-templates You can only use quota request templates with AWS accounts that are members of an organization managed by AWS Organizations.
+sso:
+singlesignon/latest/userguide/using-service-linked-roles IAM Identity Center uses the service-linked role named AWSServiceRoleForSSO to grant IAM Identity Center permissions to manage AWS resources, including IAM roles, policies, and SAML IdP on your behalf.
+organizations/latest/userguide/orgs_integrate_services_list Users can sign in to the AWS access portal with their corporate credentials and access resources in their assigned management account or member accounts.
+aws:stacksets.cloudformation:
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access This action allows CloudFormation to create a service-linked role in the management account.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-delegated-admin To be registered as a delegated administrator for your organization, your member account must be in the organization.
+trustedadvisor:
+awssupport/latest/user/using-service-linked-roles-ta Trusted Advisor uses this role to check your usage across AWS and to provide recommendations to improve your AWS environment.
+awssupport/latest/user/using-service-linked-roles-ta Also, if you disable Trusted Advisor for a member account, then the separate payer account is also affected, which means you won't receive Trusted Advisor checks that identify ways to save costs.
+organizations/latest/userguide/orgs_integrate_services_list Run Trusted Advisor checks for all of the AWS accounts in your organization.
+`
+
+// OutsideWay is an AWS service that lets an account outside the AWS
+// Organization act for the account its service-linked role is in, by a step
+// the account takes: Where says which, and Sentence is AWS's on it. So the
+// table of organisation workloads does not list the service.
+type OutsideWay struct {
+	Service  string
+	Where    string
+	Sentence Citation
 }
 
-// organisationSentences are an organisation workload row's sentences: the
-// service's own, then IAM's on service-linked roles, then Organizations'
-// on trusted access and on delegated administrators.
-func organisationSentences(own []Citation) []Citation {
-	return slices.Concat(own, serviceLinkedIAM, []Citation{trustedAccess, delegatedAdministrator})
+// outsideWays is the table of such services, one row a service.
+var outsideWays = []OutsideWay{
+	{"config.amazonaws.com", "where this account authorized it to collect what AWS Config records", Citation{Quote: "A source account can be an individual account or an organization in AWS Organizations.", Source: "https://docs.aws.amazon.com/config/latest/developerguide/aggregate-data.html", Read: "2026-12-19"}},
+	{"guardduty.amazonaws.com", "where this account accepted its invitation", Citation{Quote: "To manage accounts outside of your organization, you can use the legacy invitation method.", Source: "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_invitations.html", Read: "2026-12-19"}},
 }
+
+// OutsideWayOf is the row of the service a Service principal names, found
+// as WorkloadOf finds one.
+func OutsideWayOf(service string) (OutsideWay, bool) {
+	service = fold(service)
+	i := slices.IndexFunc(outsideWays, func(w OutsideWay) bool { return w.Service == service })
+	if i < 0 {
+		return OutsideWay{}, false
+	}
+	return outsideWays[i], true
+}
+
+// organisationWorkloads are the rows organisationText holds, each resting,
+// after its service's own sentences, on IAM's on service-linked roles, then
+// Organizations' on trusted access and on delegated administrators.
+var organisationWorkloads = sync.OnceValue(func() []Workload {
+	return rowsIn(organisationText, append(linkedSentences(nil), delegatedAdministrator))
+})
 
 // OrganisationWorkloads is the whole table of organisation workload
 // services, in its order.
-func OrganisationWorkloads() []Workload { return slices.Clone(organisationWorkloads) }
+func OrganisationWorkloads() []Workload { return slices.Clone(organisationWorkloads()) }
 
 // OrganisationWorkloadOf is the row of the service a Service principal
 // names, found as WorkloadOf finds one.
 func OrganisationWorkloadOf(service string) (Workload, bool) {
-	return rowOf(organisationWorkloads, service)
+	return rowOf(organisationWorkloads(), service)
+}
+
+// organisationRoles is the table of services that act in the member
+// accounts of an AWS Organization through one role AWS makes in the account
+// that manages it, named as Role says, which a role of each member account
+// trusts by its ARN. IAM keeps the path /aws-service-role/ for the roles
+// AWS makes, so the ARN names AWS's own and no other. Whoever makes the
+// service act through it is in the Organization: its management account, or
+// a member account registered as the service's delegated administrator.
+var organisationRoles = sync.OnceValue(func() []Workload {
+	rows := rowsIn(organisationRoleText, append(linkedSentences(nil), delegatedAdministrator))
+	for i := range rows {
+		rows[i].Role, rows[i].ActsFor = rows[i].ActsFor, ""
+	}
+	return rows
+})
+
+// organisationRoleText is that table, as rowsIn reads one, with the name of
+// the role AWS makes where another table says what a service acts for.
+const organisationRoleText = `
+aws:stacksets.cloudformation: AWSServiceRoleForCloudFormationStackSetsOrgAdmin
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access The management account uses the AWSServiceRoleForCloudFormationStackSetsOrgAdmin service-linked role.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access With trusted access activated, the management account and delegated administrator accounts can create and manage service-managed StackSets for their organization.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-delegated-admin To be registered as a delegated administrator for your organization, your member account must be in the organization.
+`
+
+// OrganisationRoles is the whole table of organisation roles, in its order.
+func OrganisationRoles() []Workload { return slices.Clone(organisationRoles()) }
+
+// OrganisationRoleOf is the row whose role, in the account management,
+// which manages the Organization, a term of AWS principals holds every
+// caller to: by aws:PrincipalArn alone, exactly its ARN, under no other
+// account; nil where there is none, or management is "".
+func OrganisationRoleOf(term eval.Term, management string) *Workload {
+	arn, account := eval.ShapeOf(term[arnClaim]), eval.ShapeOf(term[accountClaim])
+	if management == "" || arn.Kind != eval.ShapeExact || term[accountClaim] != nil && account.Text != management {
+		return nil
+	}
+	for _, w := range organisationRoles() {
+		if arn.Text == "arn:aws:iam::"+management+":role/aws-service-role/"+w.Service+"/"+w.Role {
+			return &w
+		}
+	}
+	return nil
 }
 
 // rowOf is the row of table whose service a Service principal names, found
@@ -686,55 +905,68 @@ func rowOf(table []Workload, service string) (Workload, bool) {
 // Organization holds it.
 var notInAnOrganization = Citation{Quote: "Your account isn't a member of an organization.", Source: "https://docs.aws.amazon.com/organizations/latest/APIReference/API_DescribeOrganization.html", Read: "2026-12-20"}
 
-// standaloneWorkloads is the table of services the table of organisation
-// workloads lists that act through their service-linked role for the
-// account alone where AWS answered that the account is in no
-// Organization (notInAnOrganization), one row per service. A service is
-// listed only where its own pages say what it uses its role for, and every
-// way they give it to act across accounts needs the account in an
-// Organization: so in an account in none, whoever makes it act through
-// its role does so for that account, as a linked workload's service does
-// (linkedWorkloads). Trusted Advisor is the one such: its role in a member
-// account serves "the separate payer account", which is the management
-// account of an Organization, "Every organization in AWS Organizations has
-// a management account that pays the charges of all the member accounts."
-// (https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html,
-// read 2026-12-20); and its two features that act across accounts,
-// organizational view and Trusted Advisor Priority, each need one. AWS
+// standaloneText is the table, as rowsIn reads one, of the services the
+// table of organisation workloads lists that act through their
+// service-linked role for the account alone where AWS answered that the
+// account is in no Organization (notInAnOrganization), one row per service.
+// A service is listed only where its own pages say what it uses its role
+// for, and every way they give it to act across accounts needs the account
+// in an Organization, as its row's sentences say: so in an account in none,
+// whoever makes it act through its role does so for that account, as a
+// linked workload's service does (linkedText). Trusted Advisor's role in a
+// member account serves "the separate payer account", which is the
+// management account of an Organization; and its two features that act
+// across accounts, organizational view and Trusted Advisor Priority, each
+// need one. Resource Explorer's views are shared with other accounts "with
+// only AWS accounts in its own organization"
+// (https://docs.aws.amazon.com/ram/latest/userguide/shareable.html, read
+// 2026-12-27), through AWS RAM and not through this role. AWS
 // Organizations' own role is for the Organization alone, and IAM Identity
 // Center may have an instance in an account in none, which nothing read
 // says whom it serves: both stay services like any other there. An account
 // whose Organization was refused or not read is no account in none, and
 // every row's service is a service like any other there too.
-var standaloneWorkloads = []Workload{
-	{
-		Service: "trustedadvisor.amazonaws.com",
-		ActsFor: "checks of this account",
-		Sentences: standaloneSentences([]Citation{
-			{Quote: "Trusted Advisor uses this role to check your usage across AWS and to provide recommendations to improve your AWS environment.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-ta.html", Read: "2026-12-20"},
-			notInAnOrganization,
-			{Quote: "Your accounts must be members of an AWS Organizations.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/organizational-view.html", Read: "2026-12-20"},
-			{Quote: "Your account must be part of an organization that has enabled all features in AWS Organizations.", Source: "https://docs.aws.amazon.com/awssupport/latest/user/trusted-advisor-priority.html", Read: "2026-12-20"},
-			{Quote: "Every organization in AWS Organizations has a management account that pays the charges of all the member accounts.", Source: "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html", Read: "2026-12-20"},
-		}),
-	},
-}
+const standaloneText = `
+aws:cloudtrail: trails in this account
+awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-org-trails This service linked role is used for supporting organization trails and organization event data stores.
+awscloudtrail/latest/userguide/creating-trail-organization You must sign in with the management account or a delegated administrator account associated with an organization to create an organization trail.
+aws:context.cloudtrail: event data stores in this account
+awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-context-management This service linked role is used for managing CloudTrail Event Context and EventBridge rules.
+awscloudtrail/latest/userguide/cloudtrail-lake-organizations You can create an organization event data store by using either the management account or the delegated administrator account.
+aws:member.org.stacksets.cloudformation: stacks in this account
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access With trusted access activated, the management account and delegated administrator accounts can create and manage service-managed StackSets for their organization.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-delegated-admin To be registered as a delegated administrator for your organization, your member account must be in the organization.
+aws:resource-explorer-2: searches of this account
+resource-explorer/latest/userguide/security_iam_service-linked-roles This role grants permissions to the Resource Explorer service to view resources and AWS CloudTrail events in your AWS account on your behalf and to index those resources to support searching.
+resource-explorer/latest/userguide/manage-service-multi-account With multi-account search, you can search for resources across accounts with active indexes in your AWS Organizations or organizational unit (OU).
+aws:servicequotas: quotas in this account
+organizations/latest/userguide/services-that-can-integrate-servicequotas The following service-linked role is automatically created in your organization's management account when you enable trusted access.
+servicequotas/latest/userguide/organization-templates You can only use quota request templates with AWS accounts that are members of an organization managed by AWS Organizations.
+aws:stacksets.cloudformation: stacks in this account
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access This action allows CloudFormation to create a service-linked role in the management account.
+AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access With only consolidated billing features enabled, you can't create a StackSet with service-managed permissions.
+trustedadvisor: checks of this account
+awssupport/latest/user/using-service-linked-roles-ta Trusted Advisor uses this role to check your usage across AWS and to provide recommendations to improve your AWS environment.
+awssupport/latest/user/organizational-view Your accounts must be members of an AWS Organizations.
+awssupport/latest/user/trusted-advisor-priority Your account must be part of an organization that has enabled all features in AWS Organizations.
+awsaccountbilling/latest/aboutv2/consolidated-billing Every organization in AWS Organizations has a management account that pays the charges of all the member accounts.
+`
 
-// standaloneSentences are a standalone workload row's sentences: the
-// service's own, AWS's answer that the account is in no Organization and
-// what the service's cross-account features need, then IAM's on
-// service-linked roles and Organizations' on trusted access, as a linked
-// workload row's.
-func standaloneSentences(own []Citation) []Citation { return linkedSentences(own) }
+// standaloneWorkloads are the rows standaloneText holds, each resting, after
+// its service's own sentences, on AWS's answer that the account is in no
+// Organization, then on those of linkedSentences.
+var standaloneWorkloads = sync.OnceValue(func() []Workload {
+	return rowsIn(standaloneText, linkedSentences([]Citation{notInAnOrganization}))
+})
 
 // StandaloneWorkloads is the whole table of standalone workload services,
 // in its order.
-func StandaloneWorkloads() []Workload { return slices.Clone(standaloneWorkloads) }
+func StandaloneWorkloads() []Workload { return slices.Clone(standaloneWorkloads()) }
 
 // StandaloneWorkloadOf is the row of the service a Service principal
 // names, found as WorkloadOf finds one.
 func StandaloneWorkloadOf(service string) (Workload, bool) {
-	return rowOf(standaloneWorkloads, service)
+	return rowOf(standaloneWorkloads(), service)
 }
 
 // ServiceLinkedWorkloadOf is the row whose words a service acting through

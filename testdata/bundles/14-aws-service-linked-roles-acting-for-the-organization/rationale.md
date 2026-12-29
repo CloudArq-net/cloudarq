@@ -30,9 +30,13 @@ Each trust admits its service and nothing else, in the form of case 01's three.
   the grant's caption says so of the grant. The fix says the service acts for the Organization
   through the role, that only the service can change its trust policy, and that the engine proves
   no change to it. `"rcpsDoNotApply": "service-linked-role"`, as in case 01.
-- `AWSServiceRoleForAmazonEKS`, `AWSServiceRoleForAmazonGuardDuty` and `AWSServiceRoleForConfig`
-  read *"<service> can assume this role."*, placed `service`, **unknown**, on basis
-  `service-principal`, with the caption true of every service AWS made a role for.
+- `AWSServiceRoleForAmazonGuardDuty` and `AWSServiceRoleForConfig` read *"<service> can assume this
+  role."*, placed `service`, **unknown**, on basis `service-principal`, with the caption true of
+  every service AWS made a role for.
+- `AWSServiceRoleForAmazonEKS` reads *"eks.amazonaws.com can assume this role."*, placed `service`,
+  **unknown**, on basis `service-account-workload` and ground `service-linked`, as case 12's roles
+  are. Its caption says that the service acts for clusters in this account, and that the trusted
+  access AWS Organizations can give it is for its dashboard, which acts through another role.
 - `sso-automation` is a role this account made: IAM Identity Center's name in its trust is not
   AWS's role for it, and it is placed as every service is, `service`, **unknown**.
 
@@ -90,8 +94,8 @@ of another service principal, and EKS's own role is for the account's clusters:
 > "The role allows Amazon EKS to manage clusters in your account." —
 > https://docs.aws.amazon.com/eks/latest/userguide/using-service-linked-roles-eks.html · read 2026-12-19
 
-Nothing read lets the Organization make `eks.amazonaws.com` act through `AWSServiceRoleForAmazonEKS`,
-so the role is placed as every service is.
+So its own role acts for this account's clusters, whatever the Organization gives the service, and
+it is placed as case 12's are.
 
 **Why only in an Organization.** The bundle holds the account a member of `o-exampleorgid` (case
 04). A bundle of an account in no Organization, or whose Organization was not read, holds no

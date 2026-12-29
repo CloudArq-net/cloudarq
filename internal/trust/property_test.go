@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -88,4 +89,36 @@ func TestNormaliseIssuerIsIdempotentAndCaseInsensitiveOnTheHost(t *testing.T) {
 			t.Fatalf("NormaliseIssuer is not idempotent: %q -> %q", want, again)
 		}
 	})
+}
+
+// TestAKeyIsTheKeyOfItself: whatever a name is drawn from, the key it is
+// given is its own key, since the registry reads a key again; and a name that
+// is not one plain host and path, after one scheme at its start and one slash
+// at its end, keeps what makes it so, and is no key a plain name is given.
+// What is plain is a pattern of this test's own, not the code's.
+func TestAKeyIsTheKeyOfItself(t *testing.T) {
+	plain := regexp.MustCompile(`^(?:[Hh][Tt][Tt][Pp][Ss]?://)?([a-z0-9-]+(?:\.[a-z0-9-]+)*(?:/[A-Za-z0-9._~-]+)*)/?$`)
+	parts := []string{"token.actions.githubusercontent.com", "idp.example.com", "org", "x", "/", "/", "//", "://", "https://", "HTTP://", "ai", "ftp://", "?", "#", "@", ":", ":443", ".", "%2F", "\u212a", " ", "\xff"}
+	seen := map[bool]int{}
+	rapid.Check(t, func(t *rapid.T) {
+		raw := strings.Join(rapid.SliceOfN(rapid.SampledFrom(parts), 1, 6).Draw(t, "parts"), "")
+		key, ok := NormaliseIssuer(raw)
+		if !ok {
+			return
+		}
+		if again, ok := NormaliseIssuer(string(key)); !ok || again != key {
+			t.Fatalf("the key of %+q is %+q, whose own key is (%+q, %v)", raw, key, again, ok)
+		}
+		name := plain.FindStringSubmatch(raw)
+		seen[name != nil]++
+		if name != nil && key != IssuerRef("https://"+name[1]) {
+			t.Fatalf("the key of the plain name %+q is %+q", raw, key)
+		}
+		if name == nil && plain.MatchString(string(key)) {
+			t.Fatalf("%+q is not plain, and its key is the plain name's %+q", raw, key)
+		}
+	})
+	if seen[true] == 0 || seen[false] == 0 {
+		t.Fatalf("drew %d plain names and %d others", seen[true], seen[false])
+	}
 }

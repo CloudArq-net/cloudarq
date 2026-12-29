@@ -4,12 +4,12 @@
 # In order: vet, the registry's tests built by TinyGo for wasip1 and run under
 # Node's WASI, the TinyGo build and wasm-opt, the module's size against its
 # budget, that it links the census's tenancy data and not the census whole,
-# the loader's own tests, the differential that holds every answer to the
-# native engine's byte for byte, the entry's refusal of depth, where the heap
-# settles, the loader's replacement of an instance past its memory bound and
-# after a trap, and what -opt=s would cost. Every step prints what it
-# measured; a step that cannot run fails the build rather than printing a
-# pass.
+# that it carries none of fmt, the loader's own tests, the differential that
+# holds every answer to the native engine's byte for byte, the entry's refusal
+# of depth, where the heap settles, the loader's replacement of an instance
+# past its memory bound and after a trap, and what -opt=s would cost. Every
+# step prints what it measured; a step that cannot run fails the build rather
+# than printing a pass.
 #
 # It needs Go, TinyGo 0.42.0, Binaryen's wasm-opt, brotli and a Node that runs
 # TypeScript by stripping its types. It was last run with Go 1.27.1, TinyGo
@@ -103,6 +103,7 @@ fi
 echo "census: none of the $checked keys only the census whole carries is in the engine; it links the tenancy data alone ($census_dir)"
 
 hold_to_budget "$br"
+holds_no_fmt "$work/cloudarq.wasm"
 
 echo
 echo "── custom sections ──"

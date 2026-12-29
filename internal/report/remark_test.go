@@ -1888,10 +1888,10 @@ func (n *recognisedRemarks) hold(t fataler, r *remarks, name string, policy, pla
 }
 
 // recognising are the findings' answers for a policy read from account, by
-// the declaration they are given.
+// the declaration they are given: of a role on the account's own path, since
+// a scan that reads an account reads each role's path.
 func recognising(policy []byte, account string) *answers {
-	recognised := Bundle{Account: account}.recognised()
-	return answersBy(policy, func(owners []byte) []byte { return admitsWith(nil, policy, owners, account, recognised) })
+	return answersBy(policy, func(owners []byte) []byte { return listedOn(ring.AccountsPath, policy, owners, account, "") })
 }
 
 // TestRemarkKeepsTheAccountRecognisedOverTheCorpus is the property that a
@@ -2086,17 +2086,20 @@ func TestRemarkDeclinesHeldWordsItDidNotPlace(t *testing.T) {
 			}
 		}
 		// the how line kept half edited: the held clause written in beside
-		// the words that say no condition narrows it, or taken out leaving
-		// the words that follow it
+		// the words that say whose resources are not known, or taken out
+		// leaving the words that follow it; or an account written there
+		// that the conditions kept do not name
 		halves := []struct {
 			name string
 			kept []byte
 		}{
-			{"the held clause written into a how line that says no condition narrows it", howEdited(t, takenFrom(t, elsewhere, held, []string{"basis", "unread", "fix", "notes"}), func(spans []any) []any {
-				at := slices.IndexFunc(spans, func(s any) bool {
-					return s.(map[string]any)["text"] == ", and no condition it writes is read as narrowing it"
-				})
+			{"the held clause written into a how line that says it is not known", howEdited(t, takenFrom(t, elsewhere, held, []string{"basis", "unread", "fix", "notes"}), func(spans []any) []any {
+				at := slices.IndexFunc(spans, func(s any) bool { return s.(map[string]any)["text"] == ", and " })
 				return slices.Insert(spans, at, heldClause(t, held)...)
+			})},
+			{"another account written into a how line than its conditions name", howEdited(t, elsewhere, func(spans []any) []any {
+				at := slices.IndexFunc(spans, func(s any) bool { return s.(map[string]any)["text"] == "444455556666" })
+				return slices.Concat(spans[:at], []any{map[string]any{"text": "777788889999", "mark": "exact"}}, spans[at+1:])
 			})},
 			{"the held clause taken out of a how line, the words after it left", howEdited(t, takenFrom(t, held, elsewhere, []string{"basis", "unread", "fix", "notes"}), func(spans []any) []any {
 				clause := heldClause(t, held)

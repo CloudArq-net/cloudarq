@@ -234,7 +234,7 @@ func (r *reading) narrow(i, j int, n Narrowing, p *placing) *Fix {
 	if !ok {
 		return refuse(checkGrants, spans(Span{Text: "with the condition added, grant " + strconv.Itoa(i+1) + " is not read again, once, from the principal it is read from now."}))
 	}
-	again.callers = r.callers
+	again.callers, again.path = r.callers, r.path
 	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	if why, ok := r.othersAlike(i, again, k, placedAgain, p); !ok {
 		return refuse(checkGrants, why)
@@ -662,7 +662,7 @@ func writtenSub(sub string) bool {
 // before the id alone.
 func withoutID(part string) string {
 	name, id, found := strings.Cut(part, "@")
-	if found && name != "" && id != "" && strings.Trim(id, "0123456789") == "" {
+	if found && name != "" && id != "" && madeOf(id, "0123456789") {
 		return name
 	}
 	return part
@@ -717,7 +717,7 @@ type ghSubject struct {
 func readSubject(p piece) (ghSubject, bool) {
 	rest, found := strings.CutPrefix(p.text, "repo:")
 	part := func(s string) bool {
-		return s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.@") == ""
+		return s != "" && madeOf(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.@")
 	}
 	if !found {
 		return ghSubject{}, false
@@ -1411,18 +1411,26 @@ func anyRun(runs iter.Seq[run], f func(run) bool) bool {
 }
 
 // mayApply reports whether grant q may apply to the tokens of grant i's
-// issuer: one of the issuer's own, or one that names no issuer, the face
-// of "*" for every identity or a principal the parser does not read, as
-// Federated "*" and NotPrincipal are, unless its statement's actions are
-// ones no token is presented through (assumesWithoutAToken), as admits
-// --token reads it. An Allow that may apply counts as one of the issuer's
-// does, in what still lets a run in and what is not proven not to.
+// issuer: one of the issuer's own, or of one that may be it (aws.MayBeOne),
+// or one that names no issuer, the face of "*" for every identity or a
+// principal the parser does not read, as Federated "*" and NotPrincipal
+// are, unless its statement's actions are ones no token is presented
+// through (assumesWithoutAToken), as admits --token reads it. An Allow that
+// may apply counts as one of the issuer's does, in what still lets a run in
+// and what is not proven not to.
 func (r *reading) mayApply(i, q int) bool {
 	o := r.grants[q]
-	if o.Issuer == r.grants[i].Issuer {
+	if aws.MayBeOne(o.Issuer, r.grants[i].Issuer) {
 		return true
 	}
 	return o.Issuer == "" && !assumesWithoutAToken(o, r.doc.Statements[r.statements[q]])
+}
+
+// surelyApplies reports whether a grant that may apply to issuer's tokens
+// (mayApply) does whether or not AWS reads two names as one provider's: one
+// of issuer itself, or one that names no issuer.
+func surelyApplies(o trust.Grant, issuer trust.IssuerRef) bool {
+	return o.Issuer == issuer || o.Issuer == ""
 }
 
 // mayDeny reports whether grant q is a Deny that may apply to the tokens
@@ -1512,7 +1520,7 @@ func (r *reading) notProvenShut(i int, narrowed trust.Grant, tries pool, m *meet
 		if q == i || o.Effect != trust.Allow || !r.mayApply(i, q) {
 			continue
 		}
-		if tries.whole[i] && tries.whole[q] && deniesWhole {
+		if tries.whole[i] && tries.whole[q] && deniesWhole && surelyApplies(o, g.Issuer) {
 			continue
 		}
 		for _, gt := range g.Admits.Terms() {
@@ -1596,7 +1604,7 @@ func repositoriesOf(term eval.Term) []string {
 func isRepository(name string) bool {
 	owner, repo, found := strings.Cut(name, "/")
 	part := func(p string) bool {
-		return p != "" && strings.Trim(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == ""
+		return p != "" && madeOf(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 	}
 	return found && part(owner) && part(repo)
 }
@@ -2189,7 +2197,7 @@ func (r *reading) stillLetIn(i int, x run, admits *judge) []int {
 	}
 	var out []int
 	for q, o := range r.grants {
-		if q != i && o.Effect == trust.Allow && r.mayApply(i, q) && o.Exact() && admits.decide(q, x) == eval.Inside {
+		if q != i && o.Effect == trust.Allow && surelyApplies(o, issuer) && r.mayApply(i, q) && o.Exact() && admits.decide(q, x) == eval.Inside {
 			out = append(out, q+1)
 		}
 	}

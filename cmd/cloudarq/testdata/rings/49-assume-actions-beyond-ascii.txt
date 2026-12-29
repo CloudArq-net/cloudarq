@@ -10,7 +10,7 @@ A named outsider can assume this role; SAML and cloud services can; others could
   Your people       exact                    No grant trusts a SAML provider declared as yours.
   ──
   SAML sign-ins     unknown  grant 3         People VendorSSO signs in can assume this role; who they are is set in VendorSSO.
-  Cloud services    unknown  grant 4         ec2.amazonaws.com can assume this role for instances in this account; which ones, and who can make them act, is not read.
+  Cloud services    unknown  grant 4         ec2.amazonaws.com can assume this role; for whom, and who can make it act, a policy alone does not say.
 
 Grants 6 and 7 admit nobody, so they are in no ring.
 Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies, this account's identity providers, the identity providers of each identity pool's account and the settings of each audience this role accepts from cognito-identity.amazonaws.com.

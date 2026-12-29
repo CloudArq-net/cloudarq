@@ -626,6 +626,17 @@ func TestWhatEachRingSays(t *testing.T) {
 		// no one in, so the subject is still the one way in
 		{"27-deny-for-anyone", "Only tokens whose subject begins repo:acme/ can assume this role.", nil},
 		{"28-no-assume-action", "Nothing outside your company can assume this role.", nil},
+		// nor does a Deny of every owner but the ones it names leave anyone
+		// on the platform, where one of every person but one does
+		{"91-deny-for-every-owner-but-one", "Not ruled out: the GitHub owners this policy does not refuse.", []row{
+			{"platform", "Anyone on GitHub", "unknown", "The GitHub owners this policy does not refuse could assume this role; whether they can is not proven."},
+		}},
+		{"92-deny-for-every-organization-but-one", "Not ruled out: the HCP Terraform owners this policy does not refuse.", []row{
+			{"platform", "Anyone on HCP Terraform", "unknown", "The HCP Terraform owners this policy does not refuse could assume this role; whether they can is not proven."},
+		}},
+		{"93-deny-for-every-person-but-one", "Anyone on GitHub can assume this role.", []row{
+			{"platform", "Anyone on GitHub", "exact", "Anyone on GitHub can assume this role; no condition confines its tokens to one owner."},
+		}},
 		{"29-unsurveyed-issuer", "Not ruled out: anyone.", []row{
 			{"anyone", "Anyone", "unknown", "Anyone could assume this role: whether ci.example.com requires an account was not surveyed."},
 		}},
@@ -1119,7 +1130,7 @@ func TestTheReadingOfAWSIsCited(t *testing.T) {
 		"07-anyone-on-web-identity":           faceOfAnyone,
 		"09-anyone-on-every-sts-action":       faceOfAnyone,
 		"66-roles-anywhere-documented-policy": sentencesOf("rolesanywhere.amazonaws.com"),
-		"72-ec2-and-ssm-in-one-statement":     sentencesOf("ssm.amazonaws.com", "ec2.amazonaws.com"),
+		"72-ec2-and-ssm-in-one-statement":     sentencesOf("ssm.amazonaws.com"),
 		// in the order of the line's grants, which is the engine's
 		"73-five-services-acting-for-identities-outside-iam": sentencesOf("credentials.iot.amazonaws.com", "pods.eks.amazonaws.com", "rolesanywhere.amazonaws.com", "ssm.amazonaws.com", "transfer.amazonaws.com"),
 	} {
@@ -1219,7 +1230,7 @@ func TestTheLineOfCloudServicesSaysForWhom(t *testing.T) {
 		{"Transfer Family", policyOf(service("A", `"transfer.amazonaws.com"`)), "transfer.amazonaws.com can assume this role; who can make it act is not read.", sentencesOf("transfer.amazonaws.com")},
 		{"written in another case", policyOf(service("A", `"RolesAnywhere.amazonaws.com"`)), "rolesanywhere.amazonaws.com can assume this role for workloads holding a certificate; who they are is not read.", sentencesOf("rolesanywhere.amazonaws.com")},
 		{"one service twice", policyOf(service("A", `"pods.eks.amazonaws.com"`), service("B", `"Pods.EKS.amazonaws.com"`)), "pods.eks.amazonaws.com can assume this role for pods of EKS clusters; who they are is not read.", sentencesOf("pods.eks.amazonaws.com")},
-		{"another service beside one", policyOf(service("A", `["ec2.amazonaws.com", "ssm.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("ssm.amazonaws.com", "ec2.amazonaws.com")},
+		{"another service beside one", policyOf(service("A", `["ec2.amazonaws.com", "ssm.amazonaws.com"]`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("ssm.amazonaws.com")},
 		// the engine orders grants by what they mean, and the line cites
 		// its services in the order of its grants
 		{"two beside each other", policyOf(service("A", `"transfer.amazonaws.com"`), service("B", `"rolesanywhere.amazonaws.com"`)), "2 cloud services can assume this role; who can make them act is not read.", sentencesOf("rolesanywhere.amazonaws.com", "transfer.amazonaws.com")},
@@ -1415,10 +1426,10 @@ func TestAnAccountBesideAnOrganizationDeclaredIsNotKnown(t *testing.T) {
 		{"an account beside an Organization declared", account("111122223333"), "aws:o-a1b2c3d4e5",
 			[][]string{{"outsider unknown"}}, taken + "grant 1 is pinned to aws:111122223333" + unread},
 		{"an Organization beside an account declared", org("o-a1b2c3d4e5"), "aws:111122223333",
-			[][]string{{"service unknown"}, {"outsider unknown"}}, taken + "grant 2 is pinned to aws:o-a1b2c3d4e5" + unread},
+			[][]string{{"outsider unknown"}}, taken + "grant 1 is pinned to aws:o-a1b2c3d4e5" + unread},
 		{"two Organizations beside an account declared", org("o-a1b2c3d4e5") + "," + org("o-exampleorgid"), "aws:111122223333",
-			[][]string{{"service unknown"}, {"service unknown"}, {"outsider unknown"}, {"outsider unknown"}},
-			taken + "grant 3 is pinned to aws:o-a1b2c3d4e5 and grant 4 is pinned to aws:o-exampleorgid" + unreads},
+			[][]string{{"outsider unknown"}, {"outsider unknown"}},
+			taken + "grant 1 is pinned to aws:o-a1b2c3d4e5 and grant 2 is pinned to aws:o-exampleorgid" + unreads},
 	} {
 		doc := []byte(`{"Version":"2012-10-17","Statement":[` + c.statements + `]}`)
 		a := AnswerFor(doc, []byte(c.owner))
@@ -1452,9 +1463,10 @@ func TestAnAccountBesideAnOrganizationDeclaredIsNotKnown(t *testing.T) {
 // the user's own, or to none. A pattern that runs through the account's
 // closing colon stays a named outsider; declared, it is the user's own
 // account, whose principals it lets in and whose callers are not read, so
-// anyone is not known.
+// anyone is not known. The services "*" names stand beside each, but for a
+// condition on the organisation, which no service's request meets.
 func TestAPatternThatSettlesNoAccountIsNotKnown(t *testing.T) {
-	const notKnown = "Not ruled out: anyone on AWS; cloud services can assume it."
+	const notKnown = "Not ruled out: anyone on AWS"
 	onStar := func(operator, key, value string) []byte {
 		return policyOf(`{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Condition":{"` + operator + `":{"` + key + `":"` + value + `"}}}`)
 	}
@@ -1472,13 +1484,17 @@ func TestAPatternThatSettlesNoAccountIsNotKnown(t *testing.T) {
 		{"StringEquals", "aws:PrincipalOrgID", "o-a1b2*"},
 	}
 	for _, c := range unsettled {
+		want, headline := [][]string{{"service unknown"}, {"platform unknown"}}, notKnown+"; cloud services can assume it."
+		if c.key == "aws:PrincipalOrgID" {
+			want, headline = want[1:], notKnown+"."
+		}
 		for _, owner := range []string{"", "aws:111122223333", "aws:o-a1b2c3d4e5"} {
 			a := AnswerFor(onStar(c.operator, c.key, c.value), []byte(owner))
-			if got, want := placesStated(a), [][]string{{"service unknown"}, {"platform unknown"}}; !slices.EqualFunc(got, want, slices.Equal) {
+			if got := placesStated(a); !slices.EqualFunc(got, want, slices.Equal) {
 				t.Errorf("%s %s %q, owners %q: placed %v, want %v", c.operator, c.key, c.value, owner, got, want)
 			}
-			if a.Headline == nil || a.Headline.Sentence != notKnown {
-				t.Errorf("%s %s %q, owners %q: the headline is %+v, want %q", c.operator, c.key, c.value, owner, a.Headline, notKnown)
+			if a.Headline == nil || a.Headline.Sentence != headline {
+				t.Errorf("%s %s %q, owners %q: the headline is %+v, want %q", c.operator, c.key, c.value, owner, a.Headline, headline)
 			}
 		}
 	}
@@ -1492,6 +1508,156 @@ func TestAPatternThatSettlesNoAccountIsNotKnown(t *testing.T) {
 		if got, want := placesStated(a), [][]string{{"service unknown"}, {c.place}}; !slices.EqualFunc(got, want, slices.Equal) {
 			t.Errorf("an ARN pattern through the account's colon, owners %q: placed %v, want %v", c.owner, got, want)
 		}
+	}
+}
+
+// TestAProviderNotNamedPlainlyIsNotRuledOut: the headline of a role whose
+// condition is on a key that may be of the principal's provider or of
+// another, since one of the two names is not a plain host and path. The key
+// may name nothing, and then the condition refuses every token, so neither
+// "Nothing outside your company" nor "Anyone on GitHub can" is said: anyone
+// on GitHub is not ruled out, for the audience as for the subject, for one
+// condition as for two that no token meets. No finding, no headline and no
+// ring is surer than that. Only a role held to an owner declared as the
+// reader's says "Nothing outside your company" still: whichever key it is,
+// nobody outside gets in.
+func TestAProviderNotNamedPlainlyIsNotRuledOut(t *testing.T) {
+	const host = "token.actions.githubusercontent.com"
+	const subject = "repo:acme/app:ref:refs/heads/main"
+	policy := func(provider, condition string) []byte {
+		return policyOf(`{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + provider + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":` + condition + `}`)
+	}
+	two := func(key string) string {
+		return `{"StringEquals":{"` + key + `":"one"},"StringLike":{"` + key + `":"two*"}}`
+	}
+	type stated struct{ provider, condition, owners, headline, place string }
+	check := func(name string, c stated) {
+		t.Helper()
+		doc := policy(c.provider, c.condition)
+		read := AdmitsFor(doc, []byte(c.owners))
+		kept := remarkNow(AdmitsFor(doc, nil), c.owners)
+		scanned := findingsOf(t, bundleOf(t, nil, testRole{"deploy", string(doc)}), c.owners).Roles[0].Answer
+		for reading, b := range map[string][]byte{"read": read, "marked again": kept, "scanned": scanned} {
+			a := answerOf(t, b)
+			if a.Headline == nil || a.Headline.Sentence != c.headline {
+				t.Errorf("%s, %s: the headline is %+v, want %q", name, reading, a.Headline, c.headline)
+			}
+			want := [][]string{nil}
+			if c.place != "" {
+				want = [][]string{{c.place}}
+			}
+			if got := placesStated(a); !slices.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("%s, %s: placed %v, want %v", name, reading, got, want)
+			}
+			if strings.HasPrefix(c.headline, "Not ruled out") {
+				for id, w := range rulesRead(t, b) {
+					if w.rule != "-" {
+						t.Errorf("%s, %s: the way in %s meets %s, surer than the headline", name, reading, id, w.rule)
+					}
+				}
+			}
+		}
+	}
+	const notRuledOut, platform = "Not ruled out: anyone on GitHub.", "platform unknown"
+	for spelling, c := range map[string]struct{ provider, key string }{
+		"a slash on the principal":        {host + "/", host},
+		"a slash on the key":              {host, host + "/"},
+		"two slashes on the key":          {host, host + "//"},
+		"a scheme on the principal":       {"https://" + host, host},
+		"a slash, the host in other case": {strings.ToUpper(host) + "/", host},
+		"a dot on the key":                {host, host + "."},
+		"two dots on the key":             {host, host + ".."},
+		"a port on the key":               {host, host + ":443"},
+		"a port against a slash":          {host + "/", host + ":443"},
+		"a path of one dot on the key":    {host, host + "/."},
+		"a letter escaped on the key":     {host, "%74" + host[1:]},
+		"a slash against a dot":           {host + "/", host + "."},
+		"a query on the key":              {host, host + "?q"},
+		"a fragment on the key":           {host, host + "#f"},
+		"a user's name on the key":        {host, "me@" + host},
+		"a password on the key":           {host, "me:pw@" + host},
+		"a space on the key":              {host, host + " "},
+		"a no-break space on the key":     {host, host + "\u00a0"},
+		"an escape escaped on the key":    {host, "%2574" + host[1:]},
+		"a scheme on the key":             {host, "https://" + host},
+	} {
+		for form, condition := range map[string]string{
+			"aud alone":              `{"StringEquals":{"` + c.key + `:aud":"sts.amazonaws.com"}}`,
+			"aud twice":              two(c.key + ":aud"),
+			"aud, an absent key met": `{"StringEqualsIfExists":{"` + c.key + `:aud":"sts.amazonaws.com"}}`,
+			"sub alone":              `{"StringEquals":{"` + c.key + `:sub":"` + subject + `"}}`,
+			"sub twice":              two(c.key + ":sub"),
+			"sub with aud":           `{"StringEquals":{"` + c.key + `:sub":"` + subject + `","` + c.key + `:aud":"sts.amazonaws.com"}}`,
+		} {
+			check(spelling+", "+form, stated{c.provider, condition, "", notRuledOut, platform})
+			check(spelling+", "+form+", acme declared", stated{c.provider, condition, "github:acme", notRuledOut, platform})
+		}
+	}
+	const nobody, anyone = "Nothing outside your company can assume this role.", "Anyone on GitHub can assume this role."
+	own := `"` + host + `/:sub":"` + subject + `"`
+	for name, c := range map[string]stated{
+		// a subject on the provider's own key pins, and an audience beside it
+		// on another spelling may still refuse every token
+		"the own subject beside aud otherwise":              {host + "/", `{"StringEquals":{` + own + `,"` + host + `:aud":"one"}}`, "", "Not ruled out: a named outsider.", "outsider unknown"},
+		"the own subject beside aud otherwise, twice":       {host + "/", `{"StringEquals":{` + own + `,"` + host + `:aud":"one"},"StringLike":{"` + host + `:aud":"two*"}}`, "", "Not ruled out: a named outsider.", "outsider unknown"},
+		"the same, its owner declared":                      {host + "/", `{"StringEquals":{` + own + `,"` + host + `:aud":"one"},"StringLike":{"` + host + `:aud":"two*"}}`, "github:acme", nobody, "yours exact"},
+		"a subject pattern of the owner declared":           {host, `{"StringLike":{"` + host + `:sub":"repo:acme/*"},"StringEquals":{"` + host + `/:aud":"one"}}`, "github:acme", nobody, "yours exact"},
+		"a cluster of the reader's, its audience otherwise": {"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE", `{"StringEquals":{"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE.:aud":"one"}}`, "issuer:https://oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE", nobody, "yours exact"},
+		"a cluster's audience otherwise, twice":             {"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE/", two("oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud"), "", "Not ruled out: a named outsider.", "outsider unknown"},
+		"an issuer nobody surveyed, twice":                  {"idp.example.com/", two("idp.example.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"the own audience, twice, a slash on both":          {host + "/", two(host + "/:aud"), "", nobody, ""},
+		"the own audience, twice, a slash on neither":       {host, two(host + ":aud"), "", nobody, ""},
+		"the own audience twice beside sub otherwise":       {host + "/", `{"StringEquals":{"` + host + `/:aud":"one","` + host + `:sub":"x"},"StringLike":{"` + host + `/:aud":"two*"}}`, "", nobody, ""},
+		"the own audience, a slash on both":                 {host + "/", `{"StringEquals":{"` + host + `/:aud":"one"}}`, "", anyone, "platform exact"},
+		"the own audience under operators nobody reads":     {host, `{"StringEqualsIgnoreCase":{"` + host + `:aud":"one"},"StringNotEqualsIgnoreCase":{"` + host + `:aud":"one"}}`, "", anyone, "platform exact"},
+		"another host's audience, twice":                    {host, two("actions.githubusercontent.com:aud"), "", nobody, ""},
+		"another host's audience, twice, beside a slash":    {host + "/", two("actions.githubusercontent.com:aud"), "", nobody, ""},
+		"another host's audience, twice, beside a dot":      {host + ".", two("actions.githubusercontent.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"another host's audience, twice, beside a port":     {host + ":443", two("actions.githubusercontent.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"an address the request comes from":                 {host, `{"IpAddress":{"aws:SourceIp":"203.0.113.7"}}`, "", notRuledOut, platform},
+		"a query on the principal, twice":                   {"idp.example.com/a?q", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a fragment on the principal, twice":                {"idp.example.com/a#f", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a user's name on the principal, twice":             {"me@idp.example.com", two("idp.example.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a no-break space on the principal, twice":          {"idp.example.com/a\u00a0", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"an escape escaped on the principal, twice":         {"idp.example.com/%2561", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a dot after a middle segment, twice":               {"idp.example.com/a./b", two("idp.example.com/a/b:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a dot after a middle segment on the key, twice":    {"idp.example.com/a/b", two("idp.example.com/a./b:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		// a port on one side alone, with a path and without
+		"a port on the principal, twice":               {"idp.example.com:8443", two("idp.example.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a port on the key, twice":                     {"idp.example.com", two("idp.example.com:8443:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a port before a path on the principal, twice": {"idp.example.com:8443/a", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a port before a path on the key, twice":       {"idp.example.com/a", two("idp.example.com:8443/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"another port, twice":                          {"idp.example.com:8443", two("idp.example.com:9443:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a path of one dot, twice":                     {"idp.example.com", two("idp.example.com/.:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a segment of one dot, twice":                  {"idp.example.com/a/./b", two("idp.example.com/a/b:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a letter escaped, twice":                      {"idp.example.com/%61", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"two dots after the host, twice":               {"idp.example.com..", two("idp.example.com:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a dot at the end of the path, twice":          {"idp.example.com/a.", two("idp.example.com/a:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		// the census knows no provider by a name with a dot, a port or a slash
+		// doubled, and one it may be is placed no nearer than one nobody knows
+		"GitHub's name with a dot":                 {host + ".", `{"StringEquals":{"` + host + `:aud":"one"}}`, "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with two slashes":           {host + "//", `{"StringEquals":{"` + host + `:aud":"one"}}`, "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with two slashes, twice":    {host + "//", two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a dot, twice":          {host + ".", two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a dot, acme declared":  {host + ".", `{"StringEquals":{"` + host + `:aud":"one"}}`, "github:acme", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a dot and a slash":     {host + "./", two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a dot against a slash": {host + ".", two(host + "/:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a port":                {host + ":443", two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a path of one dot":     {host + "/.", two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"GitHub's name with a letter escaped":      {"%74" + host[1:], two(host + ":aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		// the census writes no dot at the end of a host, so what a key of
+		// that provider's own may name is not known either
+		"the own subject beside aud, a dot on both but one":  {host + ".", `{"StringEquals":{"` + host + `.:sub":"` + subject + `","` + host + `:aud":"one"}}`, "", "Not ruled out: anyone.", "anyone unknown"},
+		"the own audience, a dot on both":                    {host + ".", `{"StringEquals":{"` + host + `.:aud":"one"}}`, "", "Not ruled out: anyone.", "anyone unknown"},
+		"a slash doubled on a cluster's principal":           {"oidc.eks.us-east-1.amazonaws.com/id//EXAMPLED539D4633E53DE1B71EXAMPLE", `{"StringEquals":{"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud":"one"}}`, "", "Not ruled out: anyone.", "anyone unknown"},
+		"a slash doubled on a cluster's principal, twice":    {"oidc.eks.us-east-1.amazonaws.com/id//EXAMPLED539D4633E53DE1B71EXAMPLE", two("oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a slash doubled on a cluster's key":                 {"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE", `{"StringEquals":{"oidc.eks.us-east-1.amazonaws.com/id//EXAMPLED539D4633E53DE1B71EXAMPLE:aud":"one"}}`, "", "Not ruled out: a named outsider.", "outsider unknown"},
+		"a slash doubled on a cluster's key, twice":          {"oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE", two("oidc.eks.us-east-1.amazonaws.com/id//EXAMPLED539D4633E53DE1B71EXAMPLE:aud"), "", "Not ruled out: a named outsider.", "outsider unknown"},
+		"a slash doubled in an enterprise's GitHub, twice":   {host + "//acme", two(host + "/acme:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a slash doubled in a path nobody surveyed, twice":   {"idp.example.com/a//b", two("idp.example.com/a/b:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+		"a slash doubled in the key of the same path, twice": {"idp.example.com/a/b", two("idp.example.com/a//b:aud"), "", "Not ruled out: anyone.", "anyone unknown"},
+	} {
+		check(name, c)
 	}
 }
 
@@ -2289,7 +2455,7 @@ func TestAHeldServiceActsForTheAccountReadOnlyWhereTheTrustHoldsIt(t *testing.T)
 	account := func(a string) string { return `"StringEquals":{"aws:SourceAccount":"` + a + `"}` }
 	recorder := func(a string) string { return `"ArnLike":{"aws:SourceArn":"arn:aws:config:*:` + a + `:*"}` }
 	cited := func(service string) []Citation {
-		row, ok := aws.HeldWorkloadOf(service)
+		row, ok := ring.Facts{}.Held(service)
 		if !ok {
 			t.Fatalf("%s is not a held workload row", service)
 		}
@@ -2326,7 +2492,7 @@ func TestAHeldServiceActsForTheAccountReadOnlyWhereTheTrustHoldsIt(t *testing.T)
 		{"ECS tasks held to the account read", trustOf("ecs-tasks.amazonaws.com", account(own)), own, "service-account-workload", "ecs-tasks.amazonaws.com can assume this role for tasks in this account, among other uses; who can make it act is not read.", cited("ecs-tasks.amazonaws.com"), "ecs-tasks.amazonaws.com acts for this account's tasks by this statement, as its condition on aws:SourceAccount or aws:SourceArn holds it, and for the other uses AWS documents; the engine reads neither which ones nor who can make them act, and proves no change to this policy that narrows it."},
 		{"ECS tasks read with no account", trustOf("ecs-tasks.amazonaws.com", account(own)), "", "service-principal", "ecs-tasks.amazonaws.com can assume this role; who can make it act is not read.", nil, "No account was read with this policy, so whether the statement's condition on aws:SourceAccount or aws:SourceArn holds ecs-tasks.amazonaws.com to this account's own resources is not proven."},
 		{"ECS tasks bare", policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}`), own, "service-account-workload", ecsPassedSentence, ecsPassed, "ecs-tasks.amazonaws.com acts for this account's tasks given this role, which whoever may pass it (iam:PassRole) chooses, and for the other uses AWS documents; the engine reads neither and proves no change to this policy that narrows it."},
-		{"EventBridge held to the account read", trustOf("events.amazonaws.com", account(own)), own, "service-principal", "events.amazonaws.com can assume this role; who can make it act is not read.", nil, "which the engine reads only for the services it lists as acting for the account named there"},
+		{"CodeBuild held to the account read", trustOf("codebuild.amazonaws.com", account(own)), own, "service-principal", "codebuild.amazonaws.com can assume this role; who can make it act is not read.", nil, "which the engine reads only for the services it lists as acting for the account named there"},
 	} {
 		var recognised []ring.Declaration
 		if c.read != "" {
@@ -2382,7 +2548,8 @@ func TestAHeldServiceActsForTheAccountReadOnlyWhereTheTrustHoldsIt(t *testing.T)
 // or on aws:SourceArn with the account written whole. A bare trust, a pin
 // under ForAllValues or IfExists alone, a pin naming another account beside
 // it, an ARN naming no account, and a second statement letting the service
-// in with no condition each read as every service does. CloudTrail is not
+// in with no condition each read as every service does; but Glue is handed
+// its role, so a bare trust of it acts for the account too. CloudTrail is not
 // in the table, so even a trust pinned to the account read reads as every
 // service does, and so do Redshift and QuickSight with no condition.
 func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
@@ -2403,7 +2570,7 @@ func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
 		return service + " can assume this role for " + actsFor + "; which ones, and who can make them act, is not read."
 	}
 	cited := func(service string) []Citation {
-		row, ok := aws.HeldWorkloadOf(service)
+		row, ok := ring.Facts{}.Held(service)
 		if !ok {
 			return []Citation{{Quote: service + " is not a held workload row"}}
 		}
@@ -2413,6 +2580,7 @@ func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
 		}
 		return out
 	}
+	handed := handedLine(glue)
 	recognised := Bundle{Account: own}.recognised()
 	for _, c := range []struct {
 		name     string
@@ -2421,11 +2589,11 @@ func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
 		sentence string
 		cited    []Citation
 	}{
-		{"Glue held to the account read", trustOf(glue, account(own)), "service-account-workload", held(glue, "resources in this account"), cited(glue)},
-		{"Glue held by its table's ARN", trustOf(glue, `"ArnEquals":{"aws:SourceArn":"arn:aws:glue:us-east-1:`+own+`:table/sales/orders"}`), "service-account-workload", held(glue, "resources in this account"), cited(glue)},
-		{"Glue bare", trustOf(glue, ""), "service-principal", bare(glue), nil},
+		{"Glue held to the account read", trustOf(glue, account(own)), "service-account-workload", handed, cited(glue)},
+		{"Glue held by its table's ARN", trustOf(glue, `"ArnEquals":{"aws:SourceArn":"arn:aws:glue:us-east-1:`+own+`:table/sales/orders"}`), "service-account-workload", handed, cited(glue)},
+		{"Glue bare", trustOf(glue, ""), "service-account-workload", handed, cited(glue)},
 		{"Glue held by ForAllValues", trustOf(glue, `"ForAllValues:StringEquals":{"aws:SourceAccount":"`+own+`"}`), "service-principal", bare(glue), nil},
-		{"Glue held by IfExists", trustOf(glue, `"StringEqualsIfExists":{"aws:SourceAccount":"`+own+`"}`), "service-principal", bare(glue), nil},
+		{"Glue held by IfExists", trustOf(glue, `"StringEqualsIfExists":{"aws:SourceAccount":"`+own+`"}`), "service-account-workload", handed, cited(glue)},
 		{"Glue held to the account or another", trustOf(glue, `"StringEquals":{"aws:SourceAccount":["`+own+`","`+other+`"]}`), "service-principal", bare(glue), nil},
 		{"Glue held to another account", trustOf(glue, account(other)), "service-principal", bare(glue), nil},
 		{"Glue held by an ARN naming no account", trustOf(glue, `"ArnLike":{"aws:SourceArn":"arn:aws:glue:us-east-1::table/*"}`), "service-principal", bare(glue), nil},
@@ -2453,9 +2621,9 @@ func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
 			t.Errorf("%s: the line says %q citing %q\nwant %q citing %q", c.name, line.Sentence, line.Citations, c.sentence, c.cited)
 		}
 	}
-	// a second statement letting Glue in with no condition is a way in
+	// a second statement letting SageMaker in with no condition is a way in
 	// that no pin holds, so the line says what is true of every service
-	two := policyOf(statement("A", glue, account(own)), statement("B", glue, ""))
+	two := policyOf(statement("A", sagemaker, account(own)), statement("B", sagemaker, ""))
 	answer, _ := answerPlaced(two, nil, own, "", recognised, "")
 	var bases []string
 	for _, g := range answer.Grants {
@@ -2464,11 +2632,11 @@ func TestAServiceHeldOnItsOwnPageActsForTheAccountOnlyByAPinRead(t *testing.T) {
 		}
 	}
 	if !slices.Contains(bases, "service-principal") {
-		t.Errorf("a pinned and a bare statement for Glue are placed on %v, want one on service-principal", bases)
+		t.Errorf("a pinned and a bare statement for SageMaker are placed on %v, want one on service-principal", bases)
 	}
 	a := ringsOf(t, admitsWith(nil, two, nil, own, recognised))
-	if i := slices.IndexFunc(a.Beside, func(r Row) bool { return r.Place == "service" }); i < 0 || a.Beside[i].Sentence != bare(glue) {
-		t.Errorf("a pinned and a bare statement for Glue: the lines are %+v, want one saying %q", a.Beside, bare(glue))
+	if i := slices.IndexFunc(a.Beside, func(r Row) bool { return r.Place == "service" }); i < 0 || a.Beside[i].Sentence != bare(sagemaker) {
+		t.Errorf("a pinned and a bare statement for SageMaker: the lines are %+v, want one saying %q", a.Beside, bare(sagemaker))
 	}
 }
 
@@ -2907,6 +3075,15 @@ func TestADenyWithNoConditionTakesOutWhatItRefusesWhole(t *testing.T) {
 	}
 }
 
+// withoutAccount is a principal's text or, of an OIDC provider's ARN, what
+// follows the account.
+func withoutAccount(text string) string {
+	if _, provider, ok := strings.Cut(text, ":oidc-provider/"); ok {
+		return "oidc-provider/" + provider
+	}
+	return text
+}
+
 // TestADenyRefusesOnlyThePrincipalItNamesAsWritten: a Deny takes a
 // population of an Allow out of the rings only where it names the Allow's
 // principal as IAM compares it, the text written, or a form AWS documents
@@ -2991,8 +3168,15 @@ func TestADenyRefusesOnlyThePrincipalItNamesAsWritten(t *testing.T) {
 		notApplied := slices.ContainsFunc(deny.Notes, func(n Note) bool {
 			return strings.Contains(n.Message, "could not be fully evaluated, so it is not applied")
 		})
+		// A provider is named without its ARN, which holds an account's number,
+		// and where two names are one, what differs stands before it.
+		denied, allowed := withoutAccount(c.deny), withoutAccount(c.allow)
+		said := strconv.QuoteToASCII(denied) + " is written otherwise than " + strconv.QuoteToASCII(allowed) + ", which "
+		if denied == allowed {
+			said = "the " + c.member + " principal " + strconv.QuoteToASCII(denied) + " is written otherwise than the one of that name which statement[0] allows, in what stands before the name, and "
+		}
 		writtenOtherwise := slices.ContainsFunc(deny.Notes, func(n Note) bool {
-			return strings.Contains(n.Message, strconv.QuoteToASCII(c.deny)+" is written otherwise than "+strconv.QuoteToASCII(c.allow))
+			return strings.Contains(n.Message, said) && (c.member != "Federated" || !strings.Contains(n.Message, "111122223333") && !strings.Contains(n.Message, "999988887777"))
 		})
 		if c.documented {
 			want := "Grant " + strconv.Itoa(deny.Number) + " refuses every request this grant admits: an explicit Deny overrides an Allow, so nobody gets in through it."

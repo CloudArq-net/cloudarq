@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -1005,8 +1006,8 @@ func TestDeterminism(t *testing.T) {
 			t.Errorf("%s rendered no grants; the comparison examined nothing", e.Name())
 		}
 	}
-	if examined != 29 {
-		t.Fatalf("examined %d golden documents, want the 29 under testdata/policies", examined)
+	if examined != 31 {
+		t.Fatalf("examined %d golden documents, want the 31 under testdata/policies", examined)
 	}
 	t.Logf("examined %d golden documents twice each", examined)
 }
@@ -1082,8 +1083,12 @@ func TestEveryAnomalyKindHasASentence(t *testing.T) {
 			"lambda.amazonaws.com can assume a role for functions in this account, among other uses; who can make it act, or receives its session, is not read"},
 		{NotAnAssumeAction, "Action", statement(`"Effect": "Allow", "Principal": {"Federated": "` + githubProvider + `"}, "Action": "sts:GetCallerIdentity"`),
 			"the actions do not include sts:AssumeRoleWithWebIdentity, so this statement lets nobody assume the role through this principal"},
+		{NeverMet, "aws:PrincipalOrgID", statement(`"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:PrincipalOrgID": "o-a1b2c3d4e5"}}`),
+			`an AWS service's request never carries "aws:PrincipalOrgID", and the condition on it fails without it, so this statement lets nobody assume the role through this principal`},
 		{VariableIsLiteral, "${aws:username}", `{"Statement": [{"Effect": "Allow", "Principal": {"Federated": "` + githubProvider + `"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {"` + gh("sub") + `": "${aws:username}"}}}]}`,
 			`the value "${aws:username}" on sub holds "${aws:username}", which is literal text because this document's Version does not resolve policy variables; if a variable was meant, the condition does not do what it looks like it does`},
+		{EmptyAudience, "StringEquals", github(`{"StringEquals": {"` + gh("aud") + `": ""}}`),
+			`the value "" on aud matches no token AWS accepts: a token's audience must match a client ID of the role's OpenID Connect provider, and AWS gives a client ID as 1 to 255 characters long, so the value matches nothing`},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {
@@ -1105,7 +1110,7 @@ func TestEveryAnomalyKindHasASentence(t *testing.T) {
 			t.Errorf("%s: the sentence is printed inside a larger one and must not end with a full stop: %q", c.kind, a.Message)
 		}
 	}
-	for _, kind := range []string{trust.Unmodelled, DuplicateKey, Malformed, AnyPrincipal, ServicePrincipal, NotAnAssumeAction, VariableIsLiteral} {
+	for _, kind := range []string{trust.Unmodelled, DuplicateKey, Malformed, AnyPrincipal, ServicePrincipal, NotAnAssumeAction, NeverMet, VariableIsLiteral, EmptyAudience} {
 		if !seen[kind] {
 			t.Errorf("kind %s has no sentence pinned here", kind)
 		}
@@ -1228,6 +1233,25 @@ func TestSentencesQuoteNonASCIIVisibly(t *testing.T) {
 			if r > 0x7e {
 				t.Errorf("sentence carries a raw non-ASCII rune %q: %q", r, a.Message)
 			}
+		}
+	}
+}
+
+// TestACharacterIsNamedAsUnicodeNamesIt: codePoint is fmt's %U.
+func TestACharacterIsNamedAsUnicodeNamesIt(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if got, want := codePoint(r), fmt.Sprintf("%U", r); got != want {
+			t.Fatalf("codePoint(%d) = %q, fmt says %q", r, got, want)
+		}
+	}
+}
+
+// TestAControlCharacterIsEscapedByItsNumber: the JSON the edits write escapes
+// each control character as \u and four digits.
+func TestAControlCharacterIsEscapedByItsNumber(t *testing.T) {
+	for r := rune(0); r < 0x20; r++ {
+		if got, want := jsonString(string(r)), fmt.Sprintf(`"\u%04x"`, r); got != want {
+			t.Errorf("jsonString(%q) = %s, want %s", r, got, want)
 		}
 	}
 }

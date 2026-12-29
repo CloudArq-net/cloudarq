@@ -2,12 +2,12 @@ package aws
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -32,10 +32,18 @@ const (
 	// NotAnAssumeAction marks a statement whose actions let a principal of
 	// the grant's kind assume nothing, whatever else it says.
 	NotAnAssumeAction = "not-an-assume-action"
+	// NeverMet marks a grant whose statement holds a condition, or two, that
+	// no request of its principal meets, whatever else it says, since it
+	// needs a key such a request never carries.
+	NeverMet = "condition-never-met"
 	// VariableIsLiteral marks a "${...}" that AWS reads as literal text
 	// because the document's Version does not resolve policy variables: the
 	// set is exact, and the condition may not do what it looks like it does.
 	VariableIsLiteral = "variable-is-literal"
+	// EmptyAudience marks a value of "" on aud that no token AWS accepts
+	// carries, left out of the set: the set is exact, and the note says the
+	// AWS fact it rests on.
+	EmptyAudience = "empty-audience"
 	// WildcardIsLiteral marks a * or a ? a StringEquals value on sub writes
 	// itself, which AWS compares as the character: the set is exact, and the
 	// condition may not do what it looks like it does.
@@ -151,14 +159,14 @@ const (
 // WebAssembly engine's runtime rounds to the next power of two.
 func ParseTrustPolicy(raw []byte) (Document, error) {
 	if r, at, found := refusedCharacter(raw); found {
-		return Document{}, fmt.Errorf("parse trust policy: %U at byte %d is a character AWS refuses in a policy document, which may hold only tab, line feed, carriage return and U+0020 to U+00FF", r, at)
+		return Document{}, errorf.Errorf("parse trust policy: %s at byte %d is a character AWS refuses in a policy document, which may hold only tab, line feed, carriage return and U+0020 to U+00FF", codePoint(r), at)
 	}
 	root, err := parseTree(append(make([]byte, 0, len(raw)), raw...))
 	if err != nil {
-		return Document{}, fmt.Errorf("parse trust policy: %w", err)
+		return Document{}, errorf.Errorf("parse trust policy: %w", err)
 	}
 	if root.kind != kindObject {
-		return Document{}, fmt.Errorf("parse trust policy: the document is %s, not an object", root.kind)
+		return Document{}, errorf.Errorf("parse trust policy: the document is %s, not an object", root.kind.String())
 	}
 	return parseDocument(root), nil
 }
@@ -649,4 +657,16 @@ func excerpt(raw []byte) string {
 		}
 	}
 	return string(collapsed)
+}
+
+// codePoint writes a character by its number, as Unicode does: U+ and four
+// hexadecimal digits, or as many more as the number has.
+func codePoint(r rune) string {
+	out := []byte("U+")
+	for shift := 20; shift >= 0; shift -= 4 {
+		if r>>shift != 0 || shift <= 12 {
+			out = append(out, "0123456789ABCDEF"[r>>shift&0xF])
+		}
+	}
+	return string(out)
 }

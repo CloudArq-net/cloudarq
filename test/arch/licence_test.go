@@ -89,6 +89,9 @@ var reviewed = map[string][]string{
 	"internal/parse/aws/intermediary.go": {
 		"Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.",
 	},
+	"testdata/aws-services/cited.json": {
+		"Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.",
+	},
 	"README.md": {
 		"From v0.4.0, CloudArq is source available under the Functional Source License, Version 1.1, with the Apache License 2.0 as its future licence (FSL-1.1-ALv2); see [LICENSE](LICENSE).",
 		"each version becomes available under the Apache License 2.0 on the second anniversary of the day it was made available.",

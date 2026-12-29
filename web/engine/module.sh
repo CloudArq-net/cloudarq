@@ -22,7 +22,11 @@ stamp=(-ldflags "-X main.version=$version")
 # stack in place of the toolchain's 64 KB: the readers recurse once per
 # nesting level, the entry refuses a document at 1000 levels and a token at
 # 500 (internal/report/nesting.go states the trap depths those sit under),
-# and the small stack overflowed at 125.
+# and the small stack overflowed at 125. And it starts at 255 pages of memory
+# in place of 20: the runtime asks for more by doubling what it has, and 255
+# doubled ends at 4,080 MB of the 4,096 a browser may give, where 20 ended at
+# 2,560 (web/engine/test/memory.test.ts). Not 256, whose last doubling is the
+# whole of 2³² bytes, an end the heap's addresses cannot say.
 #
 # -opt=z and wasm-opt -Oz rather than s. With its findings, the engine built
 # at s is past the budget above, and z keeps the whole engine within it. z is the slower of the two, and a caller that re-reads a
@@ -75,4 +79,23 @@ hold_to_budget() {
     exit 1
   fi
   echo "size: $1 bytes brotli is within the budget of $budget_brotli"
+}
+
+# holds_no_fmt FILE fails on a module that carries fmt, by whatever road it
+# came: a call into a package that imports it brings it, with no import of the
+# engine's own to show it. Each of these words is written in fmt's print.go and
+# nowhere in the engine.
+holds_no_fmt() {
+  local word
+  for word in '(BADINDEX)' '(BADPREC)' '(NOVERB)' '<nil>'; do
+    if ! grep -q -F "$word" "$(go env GOROOT)/src/fmt/print.go"; then
+      echo "FAIL: $word is not one of fmt's words, so its absence would prove nothing"
+      exit 1
+    fi
+    if grep -a -q -F "$word" "$1"; then
+      echo "FAIL: the module carries $word, one of fmt's words: fmt is linked into it"
+      exit 1
+    fi
+  done
+  echo "fmt: none of its words is in the module"
 }

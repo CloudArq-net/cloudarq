@@ -8,6 +8,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
+	"github.com/CloudArq-net/cloudarq/internal/replace"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
@@ -152,12 +153,17 @@ func enumerate(items []string) string {
 // reads in a Deny.
 //
 // It leaves in w the Term, without aws:PrincipalArn for a Deny, and what the
-// block alone asks of that key.
-func (b ConditionBlock) project(w *writtenGrant, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, run *pass) (eval.AdmittedSet, []trust.Anomaly, []outcome) {
+// block alone asks of that key. The constraints at the places never holds
+// are read already, as ones no request of the principal meets, and say
+// nothing here.
+func (b ConditionBlock) project(w *writtenGrant, effect trust.Effect, vocabulary ClaimVocabulary, variables variableMode, src string, never []int, run *pass) (eval.AdmittedSet, []trust.Anomaly, []outcome) {
 	outcomes := b.read(w, effect, vocabulary, variables, src, run)
 	var caveats []eval.Caveat
 	var anomalies []trust.Anomaly
-	for _, o := range outcomes {
+	for i, o := range outcomes {
+		if slices.Contains(never, i) {
+			continue
+		}
 		for _, a := range o.anomalies {
 			anomalies = append(anomalies, a)
 			caveats = append(caveats, eval.Caveat{Claim: o.claim, Reason: a.Message, Source: src})
@@ -345,6 +351,7 @@ const (
 	identityClaim                   // an AWS principal key on an AWS principal: a claim of the pseudo-issuer
 	requestContext                  // an AWS service's key: it describes the request, not the identity
 	foreignKey                      // another provider's key: kept as written; no token of this issuer carries it, and a session of an AWS principal may (sessionReading)
+	untoldKey                       // the principal's own provider's or another's, which is not known (mayNameProvider)
 	unknownProvider                 // a provider's key under the anonymous principal: which provider is not known
 	noPrefix                        // no colon at all: not the shape of a context key
 	notAName                        // the claim part is not a claim name
@@ -388,6 +395,8 @@ func (p principal) scope(key string) (trust.ClaimKey, keyScope) {
 	switch {
 	case !strings.Contains(folded, ":"):
 		return trust.ClaimKey(folded), noPrefix
+	case p.mayNameProvider(key):
+		return trust.ClaimKey(folded), untoldKey
 	case IsServiceKey(trust.ClaimKey(folded)):
 		if p.awsIdentity() && slices.Contains(identityKeys, folded) {
 			return trust.ClaimKey(folded), identityClaim
@@ -417,7 +426,8 @@ func IsServiceKey(key trust.ClaimKey) bool {
 // caveat says only that a constraint went unread, and a reader asking which
 // claim it was on needs the parser's rules for keys, which are these: the
 // key is the claim, or spells it under the widest folding AWS could apply,
-// or is issuer's own key for it spelled so.
+// or is a key for it, spelled so, of a provider that may be issuer
+// (MayBeOne), which has lost a lone slash at its end.
 func MayName(key trust.ClaimKey, issuer trust.IssuerRef, claim trust.ClaimKey) bool {
 	k := string(key)
 	if _, variable := variableReference(k); variable {
@@ -435,13 +445,37 @@ func MayName(key trust.ClaimKey, issuer trust.IssuerRef, claim trust.ClaimKey) b
 	if canon(k) == wanted {
 		return true
 	}
-	provider := canon(strings.TrimSuffix(strings.TrimPrefix(string(issuer), "https://"), "/"))
-	for i := 0; i < len(k); i++ {
-		if k[i] == ':' && canon(strings.TrimSuffix(k[:i], "/")) == provider && canon(k[i+1:]) == wanted {
-			return true
-		}
-	}
-	return false
+	name, found := strings.CutSuffix(canon(k), ":"+wanted)
+	return found && !ofService(k) && MayBeOne(trust.IssuerRef("https://"+strings.TrimSuffix(name, "/")), trust.IssuerRef(canon(string(issuer))))
+}
+
+// providerNotToldWords ends the sentence about a condition key whose provider
+// may be the principal's or another (principal.mayNameProvider), and no
+// other. AWS forms a provider's keys from its name: "Define condition keys
+// using the name of the OIDC provider (token.actions.githubusercontent.com)
+// followed by a claim (:aud)"; and of iam:RequestIdentityProviderIssuers,
+// whose value is "the same as the resource name in the provider ARN, the
+// part after oidc-provider/", it says "The value is not normalized: letter
+// case and any trailing slash are kept exactly as they appear in the
+// provider URL." Both are on
+// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html,
+// read 2026-12-22. Neither that page nor those on creating a provider
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html)
+// and on the Condition element
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition.html),
+// read the same day, says what a key does that writes the name otherwise: it
+// may name the provider's claim, or another's, or nothing, and then the
+// condition refuses every token.
+const providerNotToldWords = `, so whether the key is of the principal's provider is not known and the claim is not constrained`
+
+// ProviderNotTold reports whether a caveat this parser filed is that of a
+// condition on a key of which it is not known whether it is the principal's
+// provider's. Such a key may name nothing a request carries, and the
+// condition then refuses every token, so a grant that carries the caveat may
+// admit nobody, whatever claim the key is of. It is told by how its sentence
+// ends, as no other caveat's does.
+func ProviderNotTold(c eval.Caveat) bool {
+	return strings.HasSuffix(c.Reason, providerNotToldWords)
 }
 
 // evaluate decides what one constraint means for one principal. The key,
@@ -490,6 +524,8 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 			break
 		}
 		facts = append(facts, fact{string(claim), trust.Unmodelled, c.key, "the condition key " + quotedKey + " is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained"})
+	case untoldKey:
+		facts = append(facts, p.notTold(c.key))
 	case foreignKey:
 		if p.awsIdentity() {
 			values, issuer = sessionReading(c.key, vocabulary)
@@ -505,10 +541,14 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 		if vocabulary != nil {
 			name, reading = vocabulary(p.issuer, string(claim))
 		}
-		switch reading {
-		case ClaimRead, MultivaluedRead, MultiValuedClaimRead:
+		switch {
+		case reading == ClaimRead || reading == MultivaluedRead || reading == MultiValuedClaimRead:
 			claim, values = name, reading
-		case KeyNotDocumented:
+		case !keyNotKnown && mayBePort(string(claim)):
+			// the principal's name, and then what may be the port of a
+			// longer one
+			claim, facts = trust.ClaimKey(fold(c.key)), append(facts, p.notTold(c.key))
+		case reading == KeyNotDocumented:
 			if !keyNotKnown {
 				facts = append(facts, fact{"key not documented", trust.Unmodelled, c.key, "the condition key " + quotedKey + " is not one AWS documents for the tokens of " + strconv.QuoteToASCII(string(p.issuer)) + ", so whether a request carries it is not known and the claim is not constrained"})
 			}
@@ -580,9 +620,15 @@ func (c constraint) evaluate(p principal, effect trust.Effect, vocabulary ClaimV
 	case len(texts) == 0:
 		facts = append(facts, fact{c.operator, trust.Unmodelled, c.operator, on + " lists no values; AWS documents no meaning for an empty list, so the claim is not constrained"})
 	case modelled:
+		kept, emptyNotes := withoutEmptyAudience(texts, p.issuer, claim, op, c.operator, src)
+		notes = append(notes, emptyNotes...)
+		if len(kept) == 0 {
+			// Every value was "" on aud: the claim admits no token.
+			break
+		}
 		var valueFacts []fact
 		var valueNotes []trust.Anomaly
-		set, valueFacts, valueNotes = run.valueSet(c, texts, claim, op.base == "StringLike", op.base == "StringEqualsIgnoreCase", variables, src)
+		set, valueFacts, valueNotes = run.valueSet(c, kept, claim, op.base == "StringLike", op.base == "StringEqualsIgnoreCase", variables, src)
 		facts = append(facts, valueFacts...)
 		notes = append(notes, valueNotes...)
 	}
@@ -751,7 +797,7 @@ const subjectClaim trust.ClaimKey = "sub"
 func literalWildcards(texts []string, operator string, claim trust.ClaimKey, src string) []trust.Anomaly {
 	var notes []trust.Anomaly
 	for _, text := range texts {
-		written := strings.NewReplacer("${*}", "", "${?}", "").Replace(text)
+		written := replace.All(text, [2]string{"${*}", ""}, [2]string{"${?}", ""})
 		var held []string
 		for _, w := range []string{"*", "?"} {
 			if strings.Contains(written, w) {
@@ -811,6 +857,63 @@ func (c constraint) valueSet(texts []string, claim trust.ClaimKey, like, ignoreC
 		return nil, []fact{{c.operator, trust.Unmodelled, c.operator, presenceSentence(c.operator, claim)}}, notes
 	}
 	return set, nil, notes
+}
+
+// audienceClaim is the claim a web identity token names its audience by.
+const audienceClaim trust.ClaimKey = "aud"
+
+// The built-in providers AWS reads without an IAM OpenID Connect provider,
+// normalised: "If you are using an OIDC identity provider from either
+// Google, Facebook, or Amazon Cognito, do not create a separate IAM
+// identity provider"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html),
+// and Login with Amazon is the fourth built-in provider.
+const (
+	poolIssuer      trust.IssuerRef = "https://cognito-identity.amazonaws.com"
+	googleBuiltIn   trust.IssuerRef = "https://accounts.google.com"
+	facebookBuiltIn trust.IssuerRef = "https://graph.facebook.com"
+	amazonBuiltIn   trust.IssuerRef = "https://www.amazon.com"
+)
+
+// emptyAudience is why AWS accepts no token of issuer whose audience is
+// "", or "" when no AWS page read says so. For an issuer read through an
+// IAM OpenID Connect provider, a token's audience must match one of the
+// provider's client IDs, and the ClientIDList of
+// CreateOpenIDConnectProvider, in the IAM API reference, gives each as 1
+// to 255 characters long. For an identity pool's token, aud is the pool's
+// ID, which Cognito's GetId API reference gives as "Minimum length of 1.
+// Maximum length of 55. Pattern: [\w-]+:[0-9a-f-]+". Google, Facebook and
+// Amazon have no client ID list in IAM, and no AWS page read rules out an
+// empty audience for them, so there "" stays a value. This rests on the
+// documented lengths. A provider with no client ID at all can be made:
+// tried on AWS with GitHub's tokens on 2026-12-25, it let none of them in.
+func emptyAudience(issuer trust.IssuerRef) string {
+	switch {
+	case issuer == poolIssuer:
+		return `an identity pool's token carries the pool's ID as its audience, and AWS gives an IdentityPoolId as 1 to 55 characters matching [\w-]+:[0-9a-f-]+`
+	case !strings.HasPrefix(string(issuer), "https://"), issuer == googleBuiltIn, issuer == facebookBuiltIn, issuer == amazonBuiltIn:
+		return ""
+	}
+	return "a token's audience must match a client ID of the role's OpenID Connect provider, and AWS gives a client ID as 1 to 255 characters long"
+}
+
+// withoutEmptyAudience is texts without "", and a note that says why, when
+// they are the values a plain StringEquals or StringLike lists on aud for
+// an issuer whose every audience emptyAudience shows to be at least one
+// character long: "" matches no token AWS accepts, so beside other values
+// it is left out, and alone it admits nothing, read exactly. Every other
+// operator, a set prefix or IfExists, and every other claim, oaud and sub
+// among them, keep "" as a value or say why they are not evaluated.
+func withoutEmptyAudience(texts []string, issuer trust.IssuerRef, claim trust.ClaimKey, op operator, operatorText, src string) ([]string, []trust.Anomaly) {
+	if claim != audienceClaim || op.setPrefix != "" || op.ifExists || (op.base != "StringEquals" && op.base != "StringLike") || !slices.Contains(texts, "") {
+		return texts, nil
+	}
+	why := emptyAudience(issuer)
+	if why == "" {
+		return texts, nil
+	}
+	kept := slices.DeleteFunc(slices.Clone(texts), func(t string) bool { return t == "" })
+	return kept, []trust.Anomaly{{Kind: EmptyAudience, Claim: claim, Construct: operatorText, Message: `the value "" on ` + spellClaim(claim) + " matches no token AWS accepts: " + why + ", so the value matches nothing", Source: src}}
 }
 
 // presenceSentence is what this parser says of a pattern list on claim that

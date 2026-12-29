@@ -1,0 +1,98 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TwoConditionsNoTokenMeetsOnAKeyWithoutTheSlash",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/idp.example.com/"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "idp.example.com:aud": "one"
+        },
+        "StringLike": {
+          "idp.example.com:aud": "two*"
+        }
+      }
+    },
+    {
+      "Sid": "TwoConditionsNoTokenMeetsOnTheProvidersOwnKey",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com/"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com/:aud": "one"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com/:aud": "two*"
+        }
+      }
+    },
+    {
+      "Sid": "GitHubsAudienceOnAKeyWithoutTheSlash",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com/"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "TwoConditionsNoTokenMeetsOnAKeyWithoutTheDot",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com."
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "one"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:aud": "two*"
+        }
+      }
+    },
+    {
+      "Sid": "TwoConditionsNoTokenMeetsOnAKeyThatDoublesASlash",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/idp.example.com/one/two"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "idp.example.com/one//two:aud": "one"
+        },
+        "StringLike": {
+          "idp.example.com/one//two:aud": "two*"
+        }
+      }
+    },
+    {
+      "Sid": "TwoConditionsNoTokenMeetsOnAKeyWithoutThePort",
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/idp.example.com:8443"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "idp.example.com:aud": "one"
+        },
+        "StringLike": {
+          "idp.example.com:aud": "two*"
+        }
+      }
+    }
+  ]
+}

@@ -279,7 +279,7 @@ func doorPlatformWords(r row, d door) []Span {
 	s := spans(who, Span{Text: " " + verb + " " + d.enter()})
 	pops := r.populations()
 	if _, first, shared, _ := reason(pops); shared && len(lead) == 1 {
-		if why := unconfinedOf(pops[0].Population, first.issuer); why != "" {
+		if why := unconfinedOf(pops[0].Population, first); why != "" {
 			s = append(s, Span{Text: "; " + why})
 		}
 	}

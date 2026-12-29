@@ -3,6 +3,7 @@ package ring
 import (
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -54,6 +55,10 @@ type Facts struct {
 	// statement's bytes. Nil reads none, as for a grant re-placed from an
 	// answer kept.
 	Sources *aws.SourceReading
+	// Besides is what the statement writes beside those conditions, which
+	// bears on whose resource a service handed its role acts for
+	// (aws.Workload.Handed).
+	Besides Besides
 	// Account is the account read: the AWS account whose role the trust
 	// policy is, where the caller read it from the account, as a scan's
 	// bundle does, and "" where nobody said.
@@ -75,12 +80,24 @@ type Facts struct {
 	// policy carries no path, so the zero value says nothing of the role,
 	// as for a policy read alone.
 	ServiceLinked bool
+	// Path is whose path of IAM's the role is on, as the caller reads it
+	// from the role's ARN.
+	Path RolePath
+	// Partition is the partition of AWS the role is in, as the caller read
+	// it with the account: what was read of AWS's services for others alone
+	// says nothing there (aws.Workload.MainAlone, aws.NeverSends). "" where
+	// nobody said, as for a policy read alone, which is read as aws.
+	Partition string
 	// Organisation is the AWS Organization the account read is in, as the
 	// caller read it with the account: a scan's bundle holds the account a
 	// member of it, read whole in the one answer AWS gave (HeldMember).
 	// "" where nobody said, as for a policy read alone, and for an account
 	// read in no Organization or whose Organization was not read.
 	Organisation string
+	// ManagedBy is the account that manages Organisation, where it is
+	// another than the account read, as the memberships say (ManagedBy).
+	// "" where it is the account read, and where nobody said.
+	ManagedBy string
 	// InNoOrganisation is whether AWS answered the scan that read the
 	// account that it is in no AWS Organization, as the caller read it
 	// with the account: a scan's bundle says not-a-member. False where
@@ -102,8 +119,16 @@ type Facts struct {
 	// as NotPrincipal; or one read exactly by patterns that may match every
 	// account but a few (aws.LeavesEveryOtherAccount). So an alternative
 	// nothing else pins is not known to be anyone on AWS, as one under a
-	// condition of its own that was not read is not (decide).
+	// condition of its own that was not read is not (decide). For a grant of
+	// a shared issuer's tokens, it is whether a Deny of the policy refuses
+	// every token but those of the owners it names (SparesOwners), and those
+	// owners are not read as one.
 	DeniedUnread bool
+	// OwnersUnnamed is whether every such Deny of a grant of a shared
+	// issuer's tokens leaves them by the number of an enterprise or of a
+	// repository, and so names no owner. The classifier reads nothing of it:
+	// the words said of the Deny turn on it.
+	OwnersUnnamed bool
 }
 
 // Spared is one Deny of a policy that spares AWS principals by
@@ -116,19 +141,130 @@ type Spared struct {
 	Alternatives []aws.Spare
 }
 
+// RolePath is whose path of IAM's a role is on. The zero value is
+// PathNotRead.
+type RolePath int
+
+const (
+	// PathNotRead: nobody said, as for a policy read alone.
+	PathNotRead RolePath = iota
+	// AccountsPath: a path the account chose, where a role is one it made.
+	AccountsPath
+	// AWSsPath: a path IAM keeps for the roles AWS makes.
+	AWSsPath
+)
+
+// Besides is what a statement's conditions on keys other than
+// aws:SourceAccount and aws:SourceArn say of whose resource a service acts
+// for. The conditions of a statement hold together and only narrow, so one
+// that holds the service to the Organization does so whatever else is
+// written.
+type Besides int
+
+const (
+	// NothingBesides: the statement writes none.
+	NothingBesides Besides = iota
+	// OwnOrganisation: one on aws:SourceOrgID holds every request to a
+	// resource of the Organization the account read is in.
+	OwnOrganisation
+	// BesidesNotRead: none does, and one is written, which may be there
+	// because the service acts for somebody else.
+	BesidesNotRead
+)
+
+// Elsewhere reports whether the role is in another partition of AWS than
+// aws, as China's or the US government's.
+func (f Facts) Elsewhere() bool { return f.Partition != "" && f.Partition != "aws" }
+
+// beyond reports whether a row was not read for the partition the role is
+// in (Elsewhere), whose service is then one no row lists.
+func (f Facts) beyond(w aws.Workload) bool { return f.Elsewhere() && w.MainAlone }
+
+// Handed is the row of a service a role is handed to
+// (aws.HandedWorkloadOf), where it was read for the role's partition.
+func (f Facts) Handed(service string) (aws.Workload, bool) {
+	if w, ok := aws.HandedWorkloadOf(service); ok && !f.beyond(w) {
+		return w, true
+	}
+	return aws.Workload{}, false
+}
+
+// Held is the row by which a statement's conditions on aws:SourceAccount
+// and aws:SourceArn may hold service to the account: a handed service's
+// (Handed), or else that of the table of held workloads.
+func (f Facts) Held(service string) (aws.Workload, bool) {
+	if w, ok := f.Handed(service); ok {
+		return w, true
+	}
+	return aws.HeldWorkloadOf(service)
+}
+
+// SourceKeys is what is known of how the requests of service carry
+// aws:SourceAccount and aws:SourceArn, as conditions on them are then read
+// (aws.ReadTogether): that they name the role's own account
+// (aws.Workload.NamesAccount), or that they never carry either
+// (aws.NeverSends).
+func (f Facts) SourceKeys(service string) aws.SourceKeys {
+	switch w, _ := f.Handed(service); {
+	case w.NamesAccount:
+		return aws.SourceKeysNameTheAccount
+	case aws.NeverSends(service, f.Partition):
+		return aws.SourceKeysNeverSent
+	}
+	return aws.SourceKeysNotKnown
+}
+
 // ActsForTheAccountAlone reports whether issuer is a service that acts
 // for the account's own resources alone, whatever the trust's conditions
-// say: one a row records the role as passed to (aws.Passed), Lambda, EC2
-// and ECS tasks, since IAM lets only the role's own account pass it; or
-// one the table of linked workloads lists, where the role is the
-// service-linked role AWS made for it (linked). Its requests carry this
-// account in aws:SourceAccount, so the conditions on that key and
-// aws:SourceArn are read against the account read (ShutOut, PinsUnread):
-// by the classifier, and by whoever tells it them, through this one
-// predicate.
+// say: Lambda, EC2 and ECS tasks where the role was passed to them
+// (passed), since IAM lets only the role's own account pass it; or one the
+// table of linked workloads lists, where the role is the service-linked
+// role AWS made for it (linked). Its requests carry this account in
+// aws:SourceAccount, so the conditions on that key and aws:SourceArn are
+// read against the account read (ShutOut, PinsUnread): by the classifier,
+// and by whoever tells it them, through this one predicate. A service
+// whose row is Handed is one only where its page shows its requests naming
+// the role's account in those keys (aws.Workload.NamesAccount).
 func (f Facts) ActsForTheAccountAlone(issuer trust.IssuerRef) bool {
 	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
-	return ok && (aws.Passed(name) || f.linked(name))
+	w, _ := f.Held(name)
+	return ok && (f.passed(name) && (!w.Handed || w.NamesAccount) || f.linked(name))
+}
+
+// passed reports whether the role was given to service by passing it: a
+// row records so (aws.Passed), and the role is one the account made. A
+// role AWS made was passed to nobody; and where the path was not read, a
+// service AWS makes such a role for with the same trust, serving more than
+// the account, may be let in by either (aws.PathFirst).
+func (f Facts) passed(service string) bool {
+	if w, ok := aws.HandedWorkloadOf(service); ok && f.beyond(w) {
+		return false
+	}
+	return aws.Passed(service) && !f.ServiceLinked && f.Path != AWSsPath && (f.Path == AccountsPath || !aws.PathFirst(service))
+}
+
+// actsForTheAccount reports whether the service named acts for the
+// account's own resources, as far as was read: the statement holds it to
+// them, where the table of held workloads lists it; or it acts for them
+// alone, and no condition pins accounts where nobody said which was read;
+// or it was handed the role, and no condition of the statement names
+// anybody else. One that was handed it needs every condition on another
+// key read, since one may be there because the service acts for somebody
+// else; and one held to the whole Organization acts for that
+// (ActsForTheOrganisation), unless its requests name the role's account.
+func (f Facts) actsForTheAccount(service string) bool {
+	w, held := f.Held(service)
+	switch alone := f.ActsForTheAccountAlone(trust.IssuerRef(aws.ServiceIssuerPrefix + service)); {
+	case held && f.HeldByStatement():
+		return true
+	case !w.Handed || f.linked(service):
+		return alone && !f.PinsUnread()
+	case f.Besides == BesidesNotRead || !f.passed(service):
+		return false
+	case alone:
+		return !f.PinsUnread()
+	}
+	return f.Besides == NothingBesides && (f.Sources == nil || f.Sources.NamesOnly(f.Account))
 }
 
 // linked reports whether the role is the service-linked role AWS made for
@@ -141,31 +277,52 @@ func (f Facts) ActsForTheAccountAlone(issuer trust.IssuerRef) bool {
 // role the account made that trusts one of those services at any other
 // path, is a service like any other.
 func (f Facts) linked(service string) bool {
-	_, ok := aws.LinkedWorkloadOf(service)
-	if _, alone := aws.StandaloneWorkloadOf(service); alone && f.InNoOrganisation && f.Organisation == "" {
-		ok = true
+	w, ok := aws.LinkedWorkloadOf(service)
+	if f.InNoOrganisation && f.Organisation == "" && !ok {
+		w, ok = aws.StandaloneWorkloadOf(service)
 	}
-	return ok && f.ServiceLinked
+	return ok && !f.beyond(w) && f.ServiceLinked
 }
 
-// ActsForTheOrganisation reports whether issuer is a service that acts
-// through its own role for the AWS Organization the account read is in
-// (Organisation): one the table of organisation workloads lists, where the
-// role is the service-linked role AWS made for it (ServiceLinked), in an
-// account read in an Organization. Whoever makes it act through the role
-// is in that Organization: the account itself, the Organization's
+// ActsForTheOrganisation reports whether issuer is a service that acts for
+// the AWS Organization the account read is in (Organisation): one the
+// table of organisation workloads lists, where the role is the
+// service-linked role AWS made for it (ServiceLinked), in an account read
+// in an Organization; or one handed a role the account made, whose
+// statement holds it to that Organization (OwnOrganisation) and not to the
+// account, unless its requests name the role's account
+// (aws.Workload.NamesAccount). Whoever makes the first act through its
+// role is in that Organization: the account itself, the Organization's
 // management account, or a member account registered as the service's
-// delegated administrator. The classifier places such a service's callers
-// with that Organization, and whoever tells them reads it through this one
-// predicate. The same role in an account read in no Organization, or
-// where nobody said which, is a service like any other.
+// delegated administrator. The condition holding the second says whose
+// resource it acts for and not who makes it act, which EventBridge for one
+// lets another account do, so the classifier places the first with that
+// Organization alone, and the second with it and as a service beside it.
+// Whoever tells either reads it through this one predicate. The same role
+// in an account read in no Organization, or where nobody said which, is a
+// service like any other.
 func (f Facts) ActsForTheOrganisation(issuer trust.IssuerRef) bool {
 	name, ok := strings.CutPrefix(string(issuer), aws.ServiceIssuerPrefix)
-	if !ok || !f.ServiceLinked || f.Organisation == "" {
+	if !ok || f.Organisation == "" {
 		return false
 	}
-	_, listed := aws.OrganisationWorkloadOf(name)
-	return listed
+	if f.ServiceLinked {
+		w, listed := aws.OrganisationWorkloadOf(name)
+		return listed && !f.beyond(w)
+	}
+	w, _ := f.Handed(name)
+	return w.Handed && !w.NamesAccount && f.passed(name) && f.Besides == OwnOrganisation && !f.HeldByStatement()
+}
+
+// OrganisationRole is the row of the service whose role, made by AWS in the
+// account that manages Organisation (ManagedBy), a term of AWS principals
+// holds every caller to (aws.OrganisationRoleOf), where the row was read
+// for the partition of the role read; nil where there is none.
+func (f Facts) OrganisationRole(term eval.Term) *aws.Workload {
+	if w := aws.OrganisationRoleOf(term, f.ManagedBy); w != nil && !f.beyond(*w) {
+		return w
+	}
+	return nil
 }
 
 // HeldByStatement reports whether the conditions on aws:SourceAccount and

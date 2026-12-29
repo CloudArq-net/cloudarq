@@ -212,6 +212,132 @@ func TestADenyOfTheUsersAnAccountIsHeldToPassesNoGate(t *testing.T) {
 	}
 }
 
+// TestAProviderNotNamedPlainlyMeetsTheGatesAsCould: a condition on a key
+// that may be of the principal's provider or of another, since one of the
+// two names is not a plain host and path, leaves GitHub's users not ruled
+// out: every such role meets --fail-on-unknown and each ring up to the
+// platform, for one condition as for two that no token meets, and not the
+// ring of anyone, which is further out. A provider nobody surveyed meets
+// that one too, and so does a principal that writes GitHub's name with a
+// dot or a port, which the census does not know by it. The same two
+// conditions on the provider's own key, or on another provider's, both
+// named plainly, keep everyone out and meet no gate.
+func TestAProviderNotNamedPlainlyMeetsTheGatesAsCould(t *testing.T) {
+	const host, notGitHub = "token.actions.githubusercontent.com", "idp.example.com/a/b"
+	one := func(key string) string { return `{"StringEquals":{"` + key + `:aud":"one"}}` }
+	two := func(key string) string {
+		return `{"StringEquals":{"` + key + `:aud":"one"},"StringLike":{"` + key + `:aud":"two*"}}`
+	}
+	const onGitHub, anyone, nobody = "Not ruled out: anyone on GitHub.", "Not ruled out: anyone.", "Nothing outside your company can assume this role."
+	// nobody outside gets into a role held to its declared owner by the
+	// provider's own key, whatever a key beside it names
+	held := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + host + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringLike":{"` + host + `:sub":"repo:acme/*"},"StringEquals":{"` + host + `/:aud":"one"}}}]}`
+	if got := admitsGate(t, held, "--owner", "github:acme", "--fail-on-unknown"); got.code != 0 || !strings.Contains(got.stdout, "\n"+nobody+"\n") {
+		t.Errorf("held to its declared owner: exit %d, want 0 and the headline %q:\n%s", got.code, nobody, got.stdout)
+	}
+	for _, c := range []struct{ name, provider, condition, headline string }{
+		{"a slash on the principal", host + "/", one(host), onGitHub},
+		{"a slash on the principal, twice", host + "/", two(host), onGitHub},
+		{"a slash on the key, twice", host, two(host + "/"), onGitHub},
+		{"a dot on the principal", host + ".", one(host), anyone},
+		{"a dot on the principal, twice", host + ".", two(host), anyone},
+		{"a port on the principal", host + ":443", one(host), anyone},
+		{"a port on the principal, twice", host + ":443", two(host), anyone},
+		{"a port on the key, twice", host, two(host + ":443"), onGitHub},
+		{"a port on the principal nobody surveyed, twice", "idp.example.com:8443", two("idp.example.com"), anyone},
+		{"a port on the key nobody surveyed, twice", "idp.example.com", two("idp.example.com:8443"), anyone},
+		{"a dot on the key", host, one(host + "."), onGitHub},
+		{"a dot on the key, twice", host, two(host + "."), onGitHub},
+		{"a dot against a slash, twice", host + ".", two(host + "/"), anyone},
+		{"a slash doubled on the principal, twice", "idp.example.com/a//b", two(notGitHub), anyone},
+		{"a slash doubled on the key, twice", notGitHub, two("idp.example.com/a//b"), anyone},
+		{"the own key, twice", host + "/", two(host + "/"), nobody},
+		{"another path beside a slash doubled, twice", "idp.example.com/a//b", two("idp.example.com/a/c"), anyone},
+		{"another path, twice", notGitHub, two("idp.example.com/a/c"), nobody},
+		{"a query on the key, twice", host, two(host + "?q"), onGitHub},
+		{"a fragment on the key, twice", host, two(host + "#f"), onGitHub},
+		{"a user's name on the key, twice", host, two("me@" + host), onGitHub},
+		{"a space on the key, twice", host, two(host + " "), onGitHub},
+		{"an escape escaped on the key, twice", host, two("%2574" + host[1:]), onGitHub},
+		{"a dot after a middle segment, twice", notGitHub, two("idp.example.com/a./b"), anyone},
+	} {
+		policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + c.provider + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":` + c.condition + `}]}`
+		if got := admitsGate(t, policy); got.code != 0 || !strings.Contains(got.stdout, "\n"+c.headline+"\n") {
+			t.Errorf("%s: exit %d, want 0 and the headline %q:\n%s", c.name, got.code, c.headline, got.stdout)
+		}
+		could := map[bool]int{true: 3}
+		for _, gate := range []struct {
+			flags []string
+			code  int
+		}{
+			{[]string{"--fail-on-unknown"}, could[c.headline != nobody]},
+			{[]string{"--fail-on", "outsider"}, could[c.headline != nobody]},
+			{[]string{"--fail-on", "platform"}, could[c.headline != nobody]},
+			{[]string{"--fail-on", "anyone"}, could[c.headline == anyone]},
+		} {
+			if got := admitsGate(t, policy, gate.flags...); got.code != gate.code {
+				t.Errorf("%s, %v: exit %d, want %d", c.name, gate.flags, got.code, gate.code)
+			}
+		}
+	}
+}
+
+// TestADenyPassesTheGateOnlyWhereItSurelyRefusesTheAllow: a Deny on a
+// provider that is not named plainly keeps its users out, and passes the
+// gates, where it names the provider in the bytes the Allow does, denies the
+// action the Allow lets in by, and surely covers every token the Allow
+// admits. Where any one of the three is not so, or not known, the Deny is not
+// applied to that Allow, and the run still fails.
+func TestADenyPassesTheGateOnlyWhereItSurelyRefusesTheAllow(t *testing.T) {
+	const (
+		github = "token.actions.githubusercontent.com"
+		dotted = github + "."
+		here   = "arn:aws:iam::111122223333:oidc-provider/"
+		web    = `"Action":"sts:AssumeRoleWithWebIdentity"`
+	)
+	allow := func(provider string) string {
+		return `{"Effect":"Allow","Principal":{"Federated":"` + here + provider + `"},` + web + `}`
+	}
+	deny := func(principal, rest string) string {
+		return `{"Effect":"Deny","Principal":{"Federated":"` + principal + `"},` + rest + `}`
+	}
+	for _, c := range []struct {
+		name, statements string
+		anyone, platform int
+	}{
+		{"all three", allow(dotted) + "," + deny(here+dotted, web), 0, 0},
+		{"all three, by a pattern of actions", allow(dotted) + "," + deny(here+dotted, `"Action":"sts:AssumeRoleWith*"`), 0, 0},
+
+		{"the name without the dot", allow(dotted) + "," + deny(here+github, web), 3, 3},
+		{"the name with a slash", allow(dotted) + "," + deny(here+dotted+"/", web), 3, 3},
+		{"the name in capitals", allow(dotted) + "," + deny(here+strings.ToUpper(dotted), web), 3, 3},
+		{"the name in another account", allow(dotted) + "," + deny("arn:aws:iam::444455556666:oidc-provider/"+dotted, web), 3, 3},
+
+		{"another action", allow(dotted) + "," + deny(here+dotted, `"Action":"sts:AssumeRole"`), 3, 3},
+		{"every action but one", allow(dotted) + "," + deny(here+dotted, `"NotAction":"sts:AssumeRole"`), 3, 3},
+
+		{"a condition on the request", allow(dotted) + "," + deny(here+dotted, web+`,"Condition":{"IpAddress":{"aws:SourceIp":"203.0.113.0/24"}}`), 3, 3},
+		{"a condition on a key that may be another's", allow(dotted) + "," + deny(here+dotted, web+`,"Condition":{"StringLike":{"`+github+`:aud":"*"}}`), 3, 3},
+		{"a condition on a claim nobody surveyed", allow(dotted) + "," + deny(here+dotted, web+`,"Condition":{"StringLike":{"`+dotted+`:aud":"*"}}`), 3, 3},
+		{"a condition some tokens do not meet", allow(github) + "," + deny(here+github, web+`,"Condition":{"StringEquals":{"`+github+`:aud":"one"}}`), 0, 3},
+
+		// the Deny is surely of the first Allow and may be of the second,
+		// which stays open as it is beside no Deny
+		{"a second Allow that may be the one denied", allow(dotted) + "," + deny(here+dotted, web) + "," + allow(github), 0, 3},
+		{"a second Allow that may be the one denied, not plain", allow(github) + "," + deny(here+github, web) + "," + allow(dotted), 3, 3},
+	} {
+		policy := `{"Version":"2012-10-17","Statement":[` + c.statements + `]}`
+		for _, gate := range []struct {
+			place string
+			code  int
+		}{{"anyone", c.anyone}, {"platform", c.platform}} {
+			if got := admitsGate(t, policy, "--fail-on", gate.place); got.code != gate.code {
+				t.Errorf("%s, --fail-on %s: exit %d, want %d:\n%s", c.name, gate.place, got.code, gate.code, got.stdout)
+			}
+		}
+	}
+}
+
 // TestASAMLLineCountsAsTheWidestRing: a SAML provider nobody declared
 // holds no ring the document writes, and who it signs in is not read, so
 // it meets even --fail-on anyone.
@@ -643,8 +769,8 @@ func TestASAMLProviderAnsweredNoStillCountsAsAnyone(t *testing.T) {
 // that Organization is read. It says the Organization is another
 // company's and answers for none of its accounts: each door alone meets
 // every gate with the No as it does without, the door of anyone in the
-// Organization still meeting --fail-on anyone through the cloud services
-// "*" admits, and the account's own door pinned to the Organization still
+// Organization meeting --fail-on outsider and never --fail-on anyone, since
+// no cloud service meets its condition, and the account's own door pinned to the Organization still
 // the reader's, meeting no ring past yours.
 func TestANoAboutTheOrganizationOfTheAccountReadMovesNoGate(t *testing.T) {
 	path, _ := bundleCase(t, "04-member-account")
@@ -661,8 +787,8 @@ func TestANoAboutTheOrganizationOfTheAccountReadMovesNoGate(t *testing.T) {
 		if got := gateCodes(t, "", []string{"--bundle", bundle, "--owner", "not:aws:o-exampleorgid"}, gates...); !slices.Equal(got, want) {
 			t.Errorf("%s in o-exampleorgid, the Organization answered no, under --fail-on anyone, outsider, yours, people, --fail-on-unknown: exits %v, want %v, as unanswered", principal, got, want)
 		}
-		if principal == "*" && want[0] != 3 {
-			t.Errorf("anyone in o-exampleorgid under --fail-on anyone: exit %d, want 3", want[0])
+		if principal == "*" && (want[0] != 0 || want[1] != 3) {
+			t.Errorf("anyone in o-exampleorgid under --fail-on anyone, outsider: exits %d, want 0 and 3", want[:2])
 		}
 	}
 }

@@ -19,7 +19,9 @@ the provider identifier goes.
   `the condition key "token.actions.githubusercontent.com:${aws:username}" holds the policy variable ${aws:username}; AWS documents variables in condition values and the Resource element, not in keys, so which key it names is not known and the claim is not constrained`.
   A token with `aud` alone is admitted.
 - `VariableInTheProviderPosition`: everything, inexact, the same shape of
-  anomaly on the claim `${aws:principaltag/provider}:sub`.
+  anomaly on the claim `${aws:principaltag/provider}:sub`, and case 32's beside it: the
+  key holds two colons, so where the provider's name ends in it cannot be
+  told, nor whether the key is of the principal's provider.
 
 ## Why
 

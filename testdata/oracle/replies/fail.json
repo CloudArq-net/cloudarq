@@ -1,0 +1,10 @@
+{
+    "result": "FAIL",
+    "message": "The modified permissions grant new access compared to your existing policy.",
+    "reasons": [
+        {
+            "description": "New access in the statement with index: 0.",
+            "statementIndex": 0
+        }
+    ]
+}

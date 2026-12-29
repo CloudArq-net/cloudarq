@@ -97,7 +97,7 @@ func (p *placed) whoOf(j int) (*Sentence, []Question) {
 // finding that follow from the way and the grant.
 func (r *reading) ways(i int, p *placed, g *Grant, d *Document) {
 	at := r.lay.statements[r.statements[i]]
-	p.ways(g, d.Statements[r.statements[i]], at.principalLeaves(r.written[i]), len(at.keys))
+	p.ways(g, d.Statements[r.statements[i]], at.principalLeaves(r.written[i]), at.keys)
 	// the Denies a population was read beside, which the statement that
 	// lets it in does not say (sparedHow). Those of a user only another name
 	// lets in spare no name its grant holds, and are not said
@@ -149,9 +149,14 @@ func throughOf(w *Way) *string {
 
 // ways sets the way of every population of a grant the answer placed: who
 // from where it lands, and how from the statement it was read from, where
-// the principal is written and how many condition keys the statement
-// writes.
-func (p *placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys int) {
+// the principal is written and the condition keys the statement writes.
+func (p *placed) ways(g *Grant, st Statement, principal []Leaf, keys []conditionKey) {
+	written := func(key string) string {
+		if at := slices.IndexFunc(keys, func(k conditionKey) bool { return fold(k.key) == key }); at >= 0 {
+			return keys[at].key
+		}
+		return key
+	}
 	for j := range g.Populations {
 		who, questions := p.whoOf(j)
 		var term []Claim
@@ -161,7 +166,7 @@ func (p *placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys in
 		g.Populations[j].Way = &Way{
 			Principal: principal,
 			Who:       who,
-			How:       sentence(howWords(g, st, term, principal, conditionKeys, p.heldByStatement())),
+			How:       sentence(howWords(g, st, term, principal, len(keys), p.whoseHow(g.Populations[j].Basis, g.Unread, written))),
 			Questions: questions,
 		}
 	}
@@ -172,11 +177,11 @@ func (p *placed) ways(g *Grant, st Statement, principal []Leaf, conditionKeys in
 // the term reads of it; and the conditions the term holds, in the words
 // the grant's sentence says them in. A statement whose conditions the term
 // holds none of says that none is read as narrowing it, and one that writes
-// none says so; a grant whose set is an upper bound says that too. A held
-// workload service its statement's conditions hold to the account read
-// (placed.heldByStatement) says its condition on aws:SourceAccount or
-// aws:SourceArn is read so, which the classifier reads apart from the set.
-func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionKeys int, held bool) []Span {
+// none says so; a grant whose set is an upper bound says that too. Of a
+// service whose place turns on its conditions, whose is what they say of
+// whose resources it acts for (placed.whoseHow), which the classifier
+// reads apart from the set.
+func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionKeys int, whose whoseHow) []Span {
 	s := statementRef(g.Statement, st)
 	s = append(s, Span{Text: " names "})
 	s = append(s, namedPrincipal(trust.IssuerRef(g.Issuer), term, principal)...)
@@ -193,11 +198,9 @@ func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionK
 		}
 		conditions = append(conditions, c)
 	}
-	if held {
-		s = append(s, heldHow()...)
-		if len(conditions) == 0 {
-			s = append(s, Span{Text: heldNoOther})
-		}
+	s = append(s, whose.clause...)
+	if whose.holds && len(conditions) == 0 {
+		s = append(s, Span{Text: heldNoOther})
 	}
 	switch {
 	case len(conditions) > 0:
@@ -211,7 +214,7 @@ func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionK
 			}
 			s = append(s, c...)
 		}
-	case held:
+	case whose.clause != nil:
 	case conditionKeys > 0:
 		s = append(s, Span{Text: ", and no condition it writes is read as narrowing it"})
 	default:
@@ -223,16 +226,9 @@ func howWords(g *Grant, st Statement, term []Claim, principal []Leaf, conditionK
 	return append(s, Span{Text: "."})
 }
 
-// heldHow is what the how line of a held workload service placed as acting
-// for the account's own resources says after the principal it names: that
-// its condition on aws:SourceAccount or aws:SourceArn is read so. heldNoOther
-// follows it where the term holds no condition, and ", on condition that "
-// where it holds one. A re-mark holds the how line it keeps to them
-// (heldWordsAgain).
-func heldHow() []Span {
-	return spans(Span{Text: ", and its condition on "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " or "}, Span{Text: "aws:SourceArn", Mark: "code"}, Span{Text: " is read as holding it to this account's own resources"})
-}
-
+// heldNoOther follows the clause of a how line that says a condition holds
+// a service to someone (whoseHow), where the term holds no condition, and
+// ", on condition that " where it holds one.
 const heldNoOther = "; no other condition it writes is read as narrowing it"
 
 // statementRef names a statement in a sentence: by its number, counted

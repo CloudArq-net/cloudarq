@@ -15,8 +15,13 @@ import (
 // A Decoder reads JSON tokens from a byte slice.
 type Decoder struct{ *json.Decoder }
 
-// NewDecoder returns a decoder of data.
-func NewDecoder(data []byte) *Decoder { return &Decoder{json.NewDecoder(bytes.NewReader(data))} }
+// NewDecoder returns a decoder of data, which gives a number as it is
+// written.
+func NewDecoder(data []byte) *Decoder {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	return &Decoder{dec}
+}
 
 // Decode reads the next value whole into raw.
 func (d *Decoder) Decode(raw *json.RawMessage) error { return d.Decoder.Decode(raw) }

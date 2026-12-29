@@ -1,0 +1,150 @@
+read as an aws trust policy · version 2012-10-17 · 2199 bytes · 85 lines · 7 statements
+sha256 7c7273ea8acc1a14c7f32f74e9298f9dbb19dfecc83a1eedf7109dd3e2eabd1b
+
+A named outsider can assume this role; SAML and cloud services can; others could.
+
+  Anyone                unknown  grant 5            Anyone could assume this role: nothing read shows GitLab.com requires an account.
+  Anyone on a platform  exact                       No grant is placed at a whole platform.
+  A named outsider      exact    grants 3, 4, 6, 7  4 named outsiders can assume this role; none is declared as yours.
+  Your pipelines        exact                       No grant is confined to owners declared as yours.
+  Your people           exact                       No grant trusts a SAML provider declared as yours.
+  ──
+  SAML sign-ins         unknown  grant 1            People Okta signs in can assume this role; who they are is set in Okta.
+  Cloud services        unknown  grant 2            s3.amazonaws.com can assume this role, for this account's own resources. Who can make it act is not read, and it could be somebody outside this account.
+
+terraform:acme: its name may pass to another owner.
+github:acme: its name may pass to another owner.
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies, each caller's own policies and this account's identity providers.
+
+aws-account/no-external-id · aws:111122223333 can assume this role and is not declared as yours.
+
+grant 1 of 7 · statement[5] · Allow · arn:aws:iam::123456789012:saml-provider/Okta · saml · unknown
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/Okta" is not modelled by this parser, so which identities it admits is not known.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
+     caveat · saml:aud · statement[5].Condition
+  2  SAML federation through "arn:aws:iam::123456789012:saml-provider/Okta" is not modelled by this parser, so which identities it admits is not known
+     caveat · statement[5].Principal
+  3  same as note 2
+     anomaly · unmodelled-construct · SAML · statement[5].Principal
+  4  same as note 1
+     anomaly · unmodelled-construct · saml:aud · SAML:aud · statement[5].Condition
+
+statement[5] · offset 1596 · 259 bytes · lines 59-70 · issuer at line 62 Principal.Federated · sha256 75672fffbf2d87abed21fe0c3458a8dc2a9ba5b1aa1ffa35c1c6d38e224c5ebf
+
+grant 2 of 7 · statement[4] · Allow · aws:service:s3.amazonaws.com · service · unknown
+This role admits s3.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
+Who can make the service act, or receives its session, is not read: who gets in through it is not known.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  s3.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[4].Principal
+
+statement[4] · offset 1477 · 115 bytes · lines 52-58 · issuer at line 54 Principal · sha256 72d228890ab725b13d1e1b44b3339379b19ea7b83ed553c1dd3c6e60f35906a0
+
+grant 3 of 7 · statement[2] · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose aws:principalarn is arn:aws:iam::111122223333:role/reader.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                                   IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"                           exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::111122223333:role/reader"  exactly this value · from Principal
+any other claim       any                                      unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333",
+    "aws:principalarn": "arn:aws:iam::111122223333:role/reader"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[2] · offset 842 · 132 bytes · lines 32-38 · issuer at line 34 Principal · sha256 110d8c95d01605801beac565adbe8c5394ae600f62815c222c0ba1a8060f68a0
+
+grant 4 of 7 · statement[1] · Allow · https://app.terraform.io · outsider · exact
+This role admits any token from app.terraform.io whose aud is aws.workload.identity and whose sub matches organization:acme:project:web:workspace:prod:run_phase:*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                                                           IN WORDS · AS WRITTEN
+aud              "aws.workload.identity"                                          exactly this audience · line 25 StringEquals
+sub              like:"organization:acme:project:web:workspace:prod:run_phase:*"  any subject beginning organization:acme:project:web:workspace:prod:run_phase: · line 28 StringLike
+any other claim  any                                                              unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://app.terraform.io",
+    "aud": "aws.workload.identity",
+    "sub": "organization:acme:project:web:workspace:prod:run_phase:"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[1] · offset 446 · 392 bytes · lines 17-31 · issuer at line 20 Principal.Federated · sha256 faf7f0476d9d4d36f1d72e722e755158d4fc4b73e531f8791ec9cef885b7af83
+
+grant 5 of 7 · statement[6] · Allow · https://gitlab.com · anyone · unknown
+Who this statement admits is not known: the claim vocabulary of "https://gitlab.com" is not known to this parser, so the spelling "aud" of the condition key "gitlab.com:aud" cannot be reconciled with the token's and the claim is not constrained; the claim vocabulary of "https://gitlab.com" is not known to this parser, so the spelling "sub" of the condition key "gitlab.com:sub" cannot be reconciled with the token's and the claim is not constrained.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the claim vocabulary of "https://gitlab.com" is not known to this parser, so the spelling "aud" of the condition key "gitlab.com:aud" cannot be reconciled with the token's and the claim is not constrained
+     caveat · aud · statement[6].Condition
+  2  the claim vocabulary of "https://gitlab.com" is not known to this parser, so the spelling "sub" of the condition key "gitlab.com:sub" cannot be reconciled with the token's and the claim is not constrained
+     caveat · sub · statement[6].Condition
+  3  same as note 1
+     anomaly · unmodelled-construct · aud · gitlab.com:aud · statement[6].Condition
+  4  same as note 2
+     anomaly · unmodelled-construct · sub · gitlab.com:sub · statement[6].Condition
+
+statement[6] · offset 1859 · 335 bytes · lines 71-83 · issuer at line 74 Principal.Federated · sha256 cc94512c5f94a58dc5a4881108f17ef847b3420e54f2139a32e9c06c425a23bf
+
+grant 6 of 7 · statement[3] · Allow · https://oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE · outsider · exact
+This role admits any token from oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE whose aud was not evaluated and whose sub is system:serviceaccount:shop:orders, so the set shown is an upper bound.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              ?("multi-valued claim")              not evaluated · note 1 · line 47 StringEquals
+sub              "system:serviceaccount:shop:orders"  exactly this subject · line 48 StringEquals
+any other claim  any                                  unconstrained · no condition names it
+
+notes
+  1  StringEquals on aud has no set prefix, and a token of "https://oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE" may carry several values in the claim AWS reads the condition key "oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud" from; how many of them AWS compares, and what an operator without a set prefix does on them, AWS does not document, so the claim is not constrained
+     caveat · aud · statement[3].Condition
+  2  same as note 1
+     anomaly · unmodelled-construct · aud · oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud · statement[3].Condition
+
+a token this grant admits
+  {
+    "iss": "https://oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE",
+    "sub": "system:serviceaccount:shop:orders"
+  }
+The decoded payload. A claim not shown and not named by the grant is unconstrained; aud is not shown because it was not evaluated, so whether it excludes a token is not decided here.
+
+statement[3] · offset 978 · 495 bytes · lines 39-51 · issuer at line 42 Principal.Federated · sha256 aebf31127d0efae9317e3c0d5e6d569dfa3c71c178b0212c37c4a478df9820fe
+
+grant 7 of 7 · statement[0] · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub is repo:acme/app:ref:refs/heads/main.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS                               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"                  exactly this audience · line 12 StringEquals
+sub              "repo:acme/app:ref:refs/heads/main"  exactly this subject · line 13 StringEquals
+any other claim  any                                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/app:ref:refs/heads/main"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 46 · 396 bytes · lines 4-16 · issuer at line 7 Principal.Federated · sha256 02f8a9f450239fafa73a5e4dc2cbcbad8ad63dc638a3bfcfdc8106a31ddfe3eb

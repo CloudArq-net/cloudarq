@@ -151,6 +151,8 @@ cloudarq admits --dialect azure <file|-> [--owner <o>]... [--owners <f>]... [--j
 cloudarq admits --dialect gcp <file|-> [--owner <o>]... [--owners <f>]... [--json] [--explain]
 cloudarq admits --bundle <file|-> [--owner <o>]... [--owners <f>]... [--json]
 cloudarq admits <any form above> [--fail-on <ring>] [--fail-on-unknown]
+cloudarq oracle write <directory> --out <file> [--max-calls <n>]
+cloudarq oracle score <calls> <replies>
 cloudarq version
 ```
 
@@ -340,13 +342,19 @@ of its own, whose proven `edit` has `removes` empty and `adds` what it writes: `
 key the edit writes with its `value`, in the order the edit writes them, under `operator`, with
 the `offset`, `length` and `text` that make the narrowed policy from your own file.
 
-A grant's `notes` hold its caveats and its anomalies, each anomaly named by its `anomaly`. Two of
-the values, as of v0.7.0:
+A grant's `notes` hold its caveats and its anomalies, each anomaly named by its `anomaly`. Three
+of the values:
 
 - `wildcard-is-literal`: a value on `sub` under `StringEquals`, with or without a set prefix or
   `IfExists`, writes a `*` or a `?`, which AWS compares as the character, not as a wildcard, so
   only a subject that is exactly that text matches; `StringLike` is the operator that reads them
   as wildcards. A `${*}` or a `${?}` writes the character on purpose and is not noted.
+- `empty-audience`: a value of `""` on `aud` under `StringEquals` or `StringLike`, which no token
+  AWS accepts carries, since a token's audience must match a client ID of the role's OpenID
+  Connect provider, which AWS gives as 1 to 255 characters long, or, for an identity pool, the
+  pool's ID. The value is left out of what the grant admits; alone it admits nobody. The note is
+  given only for an issuer read through an IAM OpenID Connect provider and for an identity pool;
+  Google, Facebook and Amazon keep `""` as a value, with no note.
 - `no-identity-provider-control`: an Allow on GitHub's issuer whose statement tests neither `sub`
   nor `job_workflow_ref`, or has no condition. IAM refuses to create or update such a trust policy
   and does not check one that already existed, so the statement is one IAM would not save today.
@@ -581,7 +589,16 @@ A rule's id is never renamed and never given to another rule. A `finding` holds:
   of a repository it names is let in, as `repo:acme/app:*` or `repo:acme/*` lets one in,
   `branch-pattern` where one on a branch the policy does not write is, and `not-known` where
   neither is shown, which never says the refs are narrow, and `not-read` for every other rule;
-  `reach` and `used`, `not-read`; and `registrableName` and `danglingIssuer`, `not-checked`.
+  `used`, whether the way in was used, from when AWS last recorded its role used, read from a
+  bundle written with `--last-use`: `no` where the role went unused in the 90 days that end four
+  hours before the read, in every Region its account has enabled now, all of which AWS tracks;
+  `not-known` where the role was used, since which way in was used needs the account's CloudTrail
+  events, which are not read, and where no use recorded cannot say 90 days passed unused, as for
+  a role made since, a bundle that holds no last-accessed job that ended, an account whose Regions
+  were not read or include one AWS does not track, or,
+  with no use on record within the 90 days, two facts of the bundle that cannot both be true;
+  and `not-read` where the role's use was not read, and for a policy read alone; `reach`,
+  `not-read`; and `registrableName` and `danglingIssuer`, `not-checked`.
 
 ## A whole AWS account
 
@@ -595,7 +612,7 @@ cloudarq admits --bundle estate.json
 
 Each release attaches `cloudarq-collect`, and from v0.3.0 the `cloudarq` command as well, built
 for macOS and Linux, on Intel and ARM, as `cloudarq-collect_<os>_<arch>` and
-`cloudarq_<os>_<arch>`, and from the release after v0.8.0 for Windows too, as
+`cloudarq_<os>_<arch>`, and from v0.8.1 for Windows too, as
 `cloudarq-collect_windows_<arch>.exe` and `cloudarq_windows_<arch>.exe`, with `SHA256SUMS`
 beside the files. `SHA256SUMS` shows a download is whole, not who built it; the attestation
 does that. From v0.3.0, GitHub Actions builds each file from the tagged source and attests where
@@ -624,7 +641,7 @@ gh attestation verify cloudarq_linux_amd64 -R CloudArq-net/cloudarq \
 gh release verify-asset v0.5.0 cloudarq_linux_amd64 -R CloudArq-net/cloudarq
 ```
 
-From the release after v0.8.0, one line installs the command for the release it comes from,
+From v0.8.1, one line installs the command for the release it comes from,
 checking the binary's SHA-256 against `SHA256SUMS` and installing nothing when they differ;
 neither needs administrator rights:
 
@@ -668,8 +685,97 @@ With `CLOUDARQ_INSTALL_DIR`, put that folder in the verify line above. The relea
 give the Go version and the command that built them, so the files can be rebuilt from the tag and
 compared.
 
-`cloudarq-collect aws` only reads, with your own credentials from AWS's standard chain: `sts:GetCallerIdentity`, `iam:ListAccountAliases`,
-`organizations:DescribeOrganization` and `iam:ListRoles`, which is all the permission it needs.
+From the first release whose workflow run holds the Apple signing secrets, the four macOS files
+are signed with a Developer ID, with the hardened runtime, and notarised by Apple; those four are
+then not the bytes a rebuild from the tag writes, and the attestation above names them as signed
+by the same workflow from the same tag. A command line binary is not an app and carries no
+stapled ticket, so macOS asks Apple online the first time a downloaded copy runs. The Windows
+files are not signed: Windows may warn about a `cloudarq.exe` downloaded by hand, and
+`SHA256SUMS` and the attestation are how to check it.
+
+From the first release the release workflow publishes to PyPI, by trusted publishing and with
+attestations naming CloudArq-net/cloudarq, `pip install cloudarq` installs the same binary, byte
+for byte, as the line above: one wheel for each system and processor, holding the binary and
+nothing else, and `cloudarq --version` prints the release.
+
+`cloudarq-collect aws` only reads, with your own credentials from AWS's standard chain:
+`sts:GetCallerIdentity`, `iam:ListAccountAliases`, `organizations:DescribeOrganization`,
+`iam:ListRoles`, `iam:ListSAMLProviders` and `iam:GetSAMLProvider`, which is all the permission it needs.
+Of each SAML sign-in provider's metadata it keeps, in `saml_providers`, the entity ID, the host people
+sign in at where there is one, and a SHA-256 fingerprint of every public key in it: in `keys` those it
+names for signing people in, in `other_keys` the rest, each behind the place it stands in. It never keeps
+the document, which names its contact people. Metadata it cannot read whole gives no key, nor does
+metadata that names two keys as the one that signs and not which, or whose entity ID holds an `@`, or a
+`%40`, which stands for one, as a person's address does, and the provider carries `keys_not_read`, which says why. The findings pass these on, and no answer is read from them. The same
+keys in the same places say that whoever signs people in to one account's provider can to the other's,
+never who that is. With `--last-use` it also asks `iam:GetRole` of
+each role, one call per role, and keeps beside the role when AWS last recorded it used, by anyone, and in
+which Region, for the trailing 400 days it reports: an empty answer is no use recorded in that period,
+never a role never used, and a role GetRole did not answer for, or answered with another role made since
+under its name, carries `last_use_not_read` in its place, a member of the collector's own that says why.
+It keeps the role's permissions boundary from the same answer, whatever became of the last use. It also runs
+IAM's service last-accessed job for each role (`iam:GenerateServiceLastAccessedDetails`, then
+`iam:GetServiceLastAccessedDetails` until the job completes) and keeps beside the role every service its
+policies allow, with when AWS last recorded the role used with it and in which Region, for at least the last
+400 days, or since AWS began to track the Region where that is less; a role whose job was refused, failed or
+did not finish carries `services_not_read` in its place. A call AWS refused, or that the run's time cut, is
+a line in `refused` too, and the run exits 3; after ten refusals of one in a row, or once the time is out,
+it is asked no more, and each role left says so. What AWS did not refuse, as a role deleted since it was
+listed or a job that failed, leaves the read whole. A job can name uses of other roles than its own. Where a
+use that a job names, of whichever role, shows that the role's old last use is not its latest, that last use
+can be left out, and `last_use_not_read` says why. A last use that is kept is the one `iam:GetRole` gave,
+and a job may have recorded a later one. A job AWS names for two roles may be read for neither, and a use
+that only it names is then not seen. Nothing of last use is a line in `limits`, since it says nothing of who
+can get in: standard error counts the roles whose last use, and whose services, were not read. Where the
+services are what makes the bundle larger than the 64 MB `cloudarq` reads, it is written without any role's,
+each role saying so. Each keeps its permissions boundary, always, and its last use: that goes only where the
+services recorded a later one, and then the role says that. A bundle still larger than that is written as a
+run without `--last-use` writes it, byte for byte, with none of the last uses, boundaries, services or
+reasons and no line in `refused` of their calls: one line on standard error says so, and the run exits as
+that one does.
+
+From a bundle written with `--last-use`, each role's entry in the findings says when AWS last recorded the
+role used, in `use`, and which services, in `services`, each with a sentence, or, in the bundle's words,
+`last_use_not_read` and `services_not_read`. A role is said unused for 90 days only where the bundle's
+`regions`, what `account:ListRegions` answers, holds every Region the account has enabled and AWS lists
+each as tracking a role's use for the whole 90 days
+(https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_last-accessed.html#last-accessed_tracking-period),
+and the 90 days end four hours before the read, the time AWS says a use usually takes to appear. The read
+is when the bundle says it began, or when AWS ended the first of its last-accessed jobs where that is
+earlier, which shows a clock ahead of AWS's: every count of days before the read is from then, and each
+sentence that counts says so. A clock behind AWS's is not made up for: by one up to a day behind, a role
+last used up to a day before the 90 days is said used within them. Where no job of the bundle ended, only
+the bundle's own time says when it was read, so no role is said unused, and a role said used within the
+90 days says that this time may be wrong. The call says how a Region stands at the read, so the
+sentence names each Region disabled now that AWS does not track: it may have been enabled in those days,
+and a use there leaves no record. Nor may a role that was assumed and tried no service: AWS records a
+role's attempts to use one (https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_manage_delete.html),
+and the sentence says so. Where the bundle has no `regions` or the call was refused, whether the role went
+unused is not known, and the sentence says why.
+
+Where two facts of a bundle cannot both be true, one is wrong and nothing says which, so a role is never
+said unused over them. Where they are of the role itself or of the time of the read, whether it went
+unused is not known, and the sentence names both: a role used, or used with a service, before it was made;
+a role listed under no ID, or under the ID or the name of another; an answer the collector says it did not
+read; and, which leaves the time of the read not known for every role, a role made or a use recorded more
+than a day after the read, or a last-accessed job that ended more than a day from it. Where they are of
+what AWS recorded, a use on record within the 90 days is a use whichever fact is wrong, so the answer is
+that the role was used, and with none it is not known, and the sentence names both: a service used after
+the role's last use by more than the four hours AWS says one usually takes to appear, or beside no use
+recorded in the same 400 days; a use in a Region of another partition, or in one AWS did not track then; a
+last-accessed job AWS answered as completed and with an error; and a list of Regions that is not the
+account's whole one. A list of Regions that lacks one AWS documents or one a use is recorded in, or that
+holds another partition's, is not the account's whole one, for every role; AWS documents those of `aws`,
+`aws-us-gov` and `aws-cn`, and a list of any other partition's is not taken as whole.
+
+A role said unused also carries a `removal`, unless its trust already lets no one in or IAM no longer
+held the role: the policy that lets no one in, to replace its whole trust policy, proven by reading it
+again, with a sentence that says, in the words of `use`, what was not read or may have left no record,
+then what the change stops and how to put the trust back. What is proven is that with the change nobody
+can assume the role, not that nothing needs it; or, where the engine cannot prove that policy,
+`unproven` and why. It is offered, never applied, and stays apart from the fixes that narrow a way in.
+The collector does not read `regions` yet: the call needs a module it does not take in this release, so
+no role in a bundle it writes is said unused for 90 days, and none is offered its trust removed.
 It contacts AWS alone, and whatever your AWS settings name for your credentials, such as IAM
 Identity Center. `--explain` names each call on standard error before it is made, and a call AWS
 refuses is written into the bundle in AWS's own words rather than dropped, but for the person who

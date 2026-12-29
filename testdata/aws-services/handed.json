@@ -1,0 +1,308 @@
+{
+ "lists": {
+  "https://docs.aws.amazon.com/ram/latest/userguide/shareable.html": "AWS Glue",
+  "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html": "AWS Glue"
+ },
+ "services": [
+  {
+   "service": "apigateway.amazonaws.com",
+   "otherAccounts": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "Amazon API Gateway resource policies are JSON policy documents that you attach to an API to control whether a specified principal (typically an IAM role or group) can invoke the API.",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-resource-policies.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "Valid values are NONE for open access, AWS_IAM for using AWS IAM permissions,",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/api/API_Method.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "For AWS integrations, you must also configure credentials to allow API Gateway to call the integrated actions.",
+      "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/integration-request-basic-setup.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "API Gateway",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "batch.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "Resource-based policies | No",
+      "source": "https://docs.aws.amazon.com/batch/latest/userguide/security_iam_service-with-iam.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "AWS Batch",
+      "source": "https://docs.aws.amazon.com/ram/latest/userguide/shareable.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "not said",
+    "readings": [
+     {
+      "absent": "AWS Batch",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "batchoperations.s3.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "The same entity that creates the job must also have the iam:PassRole permission to pass the AWS Identity and Access Management (IAM) role that's specified for the job to Batch Operations.",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops-iam-role-policies.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "Batch Operations",
+      "source": "https://docs.aws.amazon.com/ram/latest/userguide/shareable.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "not said",
+    "readings": [
+     {
+      "absent": "Batch Operations",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "codebuild.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "A consumer cannot edit or run a project.",
+      "source": "https://docs.aws.amazon.com/codebuild/latest/userguide/project-sharing.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "chooses what runs",
+    "readings": [
+     {
+      "quote": "You may not want to automatically build pull requests from unknown users until their changes can be reviewed.",
+      "source": "https://docs.aws.amazon.com/codebuild/latest/userguide/pull-request-build-policy.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "events.amazonaws.com",
+   "otherAccounts": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "With a resource-based policy, you can allow PutEvents, PutRule, and PutTargets API calls from another account.",
+      "source": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-event-bus-perms.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "This execution role must be in the same account as the event bus.",
+      "source": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-service-cross-account.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "The service then checks whether that user has the iam:PassRole permission.",
+      "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "With Webhook Events, you receive events from an external system, such as a software-as-a-service (SaaS) provider or your own application, that sends them to your Custom Event Bus over HTTPS.",
+      "source": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-webhook-sources.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "EventBridge",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "glue.amazonaws.com",
+   "otherAccounts": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "For cross-account integrations, both the user creating the integration role policy and catalog resource policy need to allow glue:CreateInboundIntegration on the resource.",
+      "source": "https://docs.aws.amazon.com/glue/latest/dg/zero-etl-target.html",
+      "read": "2026-12-28"
+     },
+     {
+      "quote": "Add the following trust policy to allow the AWS Glue service to assume the role:",
+      "source": "https://docs.aws.amazon.com/glue/latest/dg/zero-etl-target.html",
+      "read": "2026-12-28"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "the account's own people",
+    "readings": [
+     {
+      "quote": "Users reach AWS Glue through one of two identity sources: IAM Identity Center, or IAM federation with a SAML or OIDC identity provider.",
+      "source": "https://docs.aws.amazon.com/glue/latest/dg/security-trusted-identity-propagation.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "This role must have iam:PassRole access to the execution role that you would pass to the interactive sessions API, such as CreateSession.",
+      "source": "https://docs.aws.amazon.com/glue/latest/dg/glue-is-security.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "monitoring.rds.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "Supports resource-based policies: No",
+      "source": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/security_iam_service-with-iam.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "RDS uses this role for the specified DB instance, read replica, or Multi-AZ DB cluster.",
+      "source": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Monitoring.OS.Enabling.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "not said",
+    "readings": [
+     {
+      "absent": "RDS",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "s3.amazonaws.com",
+   "otherAccounts": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "Live replication copies newly created objects and object updates from a source bucket to a destination bucket or buckets.",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-walkthrough-2.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "Supports resource-based policies: Yes",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/security_iam_service-with-iam.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "sets going",
+    "readings": [
+     {
+      "quote": "However, users can modify bucket policies, access point policies, or object permissions to allow public access.",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+      "read": "2026-12-27"
+     },
+     {
+      "quote": "access-grants.s3.amazonaws.com",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-grants-location-register.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "scheduler.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "Supports resource-based policies: No",
+      "source": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/security_iam_service-with-iam.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "Scheduler",
+      "source": "https://docs.aws.amazon.com/ram/latest/userguide/shareable.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "not said",
+    "readings": [
+     {
+      "absent": "Scheduler",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  },
+  {
+   "service": "states.amazonaws.com",
+   "otherAccounts": {
+    "reach": "nobody",
+    "readings": [
+     {
+      "quote": "Supports resource-based policies: No",
+      "source": "https://docs.aws.amazon.com/step-functions/latest/dg/security_iam_service-with-iam.html",
+      "read": "2026-12-27"
+     },
+     {
+      "absent": "Step Functions",
+      "source": "https://docs.aws.amazon.com/ram/latest/userguide/shareable.html",
+      "read": "2026-12-27"
+     }
+    ]
+   },
+   "peopleAndStrangers": {
+    "reach": "not said",
+    "readings": [
+     {
+      "absent": "Step Functions",
+      "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/awsapps-that-work-with-identity-center.html",
+      "read": "2026-12-27"
+     }
+    ]
+   }
+  }
+ ]
+}

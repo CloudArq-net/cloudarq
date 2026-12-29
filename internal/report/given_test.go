@@ -63,6 +63,9 @@ var givenCases = []givenCase{
 	{file: "36-url-encoded-then-json.txt", refused: `This begins as a URL-encoded policy does, with %7B, but is not URL-encoded throughout: the '"' at byte 3 is written as it is, where URL encoding writes an escape. It is not decoded, and none of it is read.`},
 	{file: "37-s3-bucket-policy.json", refused: "This is the shape aws s3api get-bucket-policy, aws kms get-key-policy and aws lambda get-policy print: a resource policy, written as text in its Policy member. It says who can use a bucket, a key or a function, not who can assume a role."},
 	{file: "38-kms-key-policy.json", refused: "This is the shape aws s3api get-bucket-policy, aws kms get-key-policy and aws lambda get-policy print: a resource policy, written as text in its Policy member."},
+	{file: "40-permissions-policy.json", refused: "This is a permissions policy. It says what the role can do, not who can get in. Paste the output of aws iam get-role --role-name <name> instead."},
+	{file: "41-permissions-policy-one-statement.json", refused: "This is a permissions policy. It says what the role can do, not who can get in. Paste the output of aws iam get-role --role-name <name> instead."},
+	{file: "42-url-encoded-permissions-policy.txt", refused: "This is a permissions policy. It says what the role can do, not who can get in. Paste the output of aws iam get-role --role-name <name> instead."},
 }
 
 func readGiven(t *testing.T, name string) []byte {
@@ -122,6 +125,48 @@ func TestAPolicyGivenInsideAWrapperIsAnsweredAsThePolicy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A policy is named a permissions policy only where every statement is one:
+// it names a resource, no principal, and nothing else IAM does not define.
+// Any other is read as the trust policy it may be meant for, and lets in
+// whom it does.
+func TestAPolicyThatMayBeATrustPolicyIsRead(t *testing.T) {
+	const permissions = `{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}`
+	for name, statements := range map[string]string{
+		"a principal beside a resource":                 `[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole","Resource":"*"}]`,
+		"no principal and no resource":                  `[{"Effect":"Allow","Action":"sts:AssumeRole"}]`,
+		"one of two names a principal":                  `[` + permissions + `,{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}]`,
+		"one of two names those let in by NotPrincipal": `[` + permissions + `,{"Effect":"Allow","NotPrincipal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}]`,
+		"one of two names no resource":                  `[` + permissions + `,{"Effect":"Allow","Action":"sts:AssumeRole"}]`,
+		"a principal misspelled":                        `[{"Effect":"Allow","Principle":{"AWS":"*"},"Action":"sts:AssumeRole","Resource":"*"}]`,
+		"a principal in lower case":                     `[{"Effect":"Allow","principal":{"AWS":"*"},"Action":"sts:AssumeRole","Resource":"*"}]`,
+		"the statements written twice":                  `[` + permissions + `],"Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}]`,
+		"the trust statements first of the two":         `[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}],"Statement":[` + permissions + `]`,
+		"a principal beside the statement":              `[` + permissions + `],"Principal":{"AWS":"*"}`,
+		"a NotPrincipal beside the statement":           `[` + permissions + `],"NotPrincipal":{"AWS":"*"}`,
+		"no statement in the list":                      `[]`,
+		"a statement that is no object":                 `[` + permissions + `,"s3"]`,
+	} {
+		a := AnswerOf([]byte(`{"Version":"2012-10-17","Statement":` + statements + `}`))
+		if strings.Contains(a.Error, "permissions policy") {
+			t.Errorf("%s: named a permissions policy, and no grant of it is read", name)
+		}
+	}
+}
+
+// A permissions policy that holds what the policy reader refuses, a byte
+// that is not UTF-8 here, is refused in the reader's words, which say where
+// it is, and not named as one.
+func TestAPermissionsPolicyTheReaderRefusesIsRefusedInItsWords(t *testing.T) {
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::acme` + "\xff" + `"}]}`
+	_, err := readPolicy([]byte(policy))
+	if err == nil {
+		t.Fatal("the reader takes the policy, so this is not the case it says it is")
+	}
+	if a := AnswerOf([]byte(policy)); a.Error != err.Error() {
+		t.Errorf("refused as %q, want the reader's own %q", a.Error, err)
 	}
 }
 

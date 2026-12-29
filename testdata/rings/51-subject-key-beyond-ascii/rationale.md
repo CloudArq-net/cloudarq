@@ -14,7 +14,8 @@ U+00FF as itself.
 The long s folds to `s` and upper-cases to `S`, so under the widest folding AWS could apply the
 first key is GitHub's `sub` and the second is GitHub's `repository_owner`; nothing read says
 whether AWS folds it. The parser reads neither key as the claim, declares the constraint unread, and files the caveat
-under the key as written. Each constraint names `acme` and would pin the grant to it if AWS reads
+under the key as written. Of the second it says besides that whether the key is of the principal's
+provider is not known, since a provider's name with such a letter is not a plain host and path. Each constraint names `acme` and would pin the grant to it if AWS reads
 the key as the claim, so the grant is the platform with its state unknown. Read as a key of its own
 spelling, the grant would be a clean *anyone on GitHub*, which asserts a reading of the key the
 engine does not have.

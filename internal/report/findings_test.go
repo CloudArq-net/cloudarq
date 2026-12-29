@@ -179,13 +179,13 @@ func hexOf(b []byte) string {
 func TestEachRoleIsAnsweredAsAdmitsForAnswersItsPolicyAlone(t *testing.T) {
 	rcpsOnly := []byte(`"bounds":{"sentence":"This can narrow the rings and was not read: the organisation's resource control policies.","items":[{"bound":"resource-control-policies","sentence":"The organisation's resource control policies can narrow who assumes this role, and were not read."}]}`)
 	bundle := bundleOf(t, nil, testRole{"deploy", githubTrust}, testRole{"worker", serviceTrust}, testRole{"broken", "not json"},
-		testRole{"aws-service-role/lambda.amazonaws.com/AWSServiceRoleForLambda", serviceTrust})
+		testRole{"aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty", serviceLinkedTrust("guardduty.amazonaws.com")})
 	for _, owners := range []string{"", "github:acme"} {
 		f := findingsOf(t, bundle, owners)
 		if f.Format != "cloudarq.findings/v1" || f.Error != "" || len(f.Roles) != 4 {
 			t.Fatalf("owners %+q: format %s, error %s, %d roles", owners, f.Format, f.Error, len(f.Roles))
 		}
-		for i, document := range []string{githubTrust, serviceTrust, "not json", serviceTrust} {
+		for i, document := range []string{githubTrust, serviceTrust, "not json", serviceLinkedTrust("guardduty.amazonaws.com")} {
 			role := f.Roles[i]
 			want := AdmitsFor([]byte(document), []byte(owners))
 			if i == 3 {
@@ -219,6 +219,16 @@ func TestTheFindingsCarryTheBundlesFactsAndItsHash(t *testing.T) {
 	}
 	if f.Roles[0].Arn != "arn:aws:iam::"+bundleAccount+":role/deploy" || f.Roles[0].Name != "deploy" {
 		t.Fatalf("role %+v", f.Roles[0])
+	}
+}
+
+// A limit is said without the people it names, as a refusal is: a collector
+// that never shipped wrote AWS's words into one.
+func TestALimitNamesNoPerson(t *testing.T) {
+	const why = "iam:GetRole was refused: User: arn:aws:sts::123456789012:assumed-role/Admin/jane.doe@example.com is not authorized"
+	f := findingsOf(t, bundleOf(t, func(b map[string]any) { b["limits"] = []any{why, "iam:ListRoles stopped at 100 pages"} }, testRole{"deploy", githubTrust}), "")
+	if want := []string{withoutPeople(why), "iam:ListRoles stopped at 100 pages"}; !slices.Equal(f.Limits, want) || strings.Contains(strings.Join(f.Limits, ""), "jane") {
+		t.Errorf("the limits are %q, want %q", f.Limits, want)
 	}
 }
 
@@ -314,7 +324,7 @@ func TestABundleThisDoesNotReadIsRefusedInWordsAndAnswersNothing(t *testing.T) {
 			`the role "arn:aws:iam::123456789012:role/team/deploy" is listed with the path "/", and its ARN names the path "/team/"`},
 		{"a path that only begins the ARN's", at("/team/", "team/build/deploy"),
 			`the role "arn:aws:iam::123456789012:role/team/build/deploy" is listed with the path "/team/", and its ARN names the path "/team/build/"`},
-		{"too large", append(bundleOf(t, nil), bytes.Repeat([]byte(" "), MaxBundleBytes)...), "larger than 64 MB"},
+		{"too large", append(bundleOf(t, nil), bytes.Repeat([]byte(" "), MaxBundleBytes)...), "this file is larger than 64 MB, the most the engine reads of a bundle"},
 	}
 	for _, c := range cases {
 		f := findingsOf(t, c.bundle, "")
@@ -329,7 +339,7 @@ func TestMoreRolesThanIAMHoldsIsNotOneAccount(t *testing.T) {
 	for i := range roles {
 		roles[i] = testRole{name: "r" + strconv.Itoa(i), document: serviceTrust}
 	}
-	if f := findingsOf(t, bundleOf(t, nil, roles...), ""); !strings.Contains(f.Error, "holds 5001 roles, more than the 5000 IAM holds") {
+	if f := findingsOf(t, bundleOf(t, nil, roles...), ""); !strings.Contains(f.Error, "holds 10001 roles, more than the 10000 IAM holds") {
 		t.Fatalf("error %q", f.Error)
 	}
 }
@@ -545,8 +555,8 @@ func TestARoleNotPinnedToTheAccountIsAnsweredAsItsPolicyAlone(t *testing.T) {
 			}
 			if document == orgTrust && owners == "aws:444455556666" {
 				alone := placesStated(answerOf(t, AdmitsFor([]byte(document), []byte(owners))))
-				if bundled := placesStated(answerOf(t, got)); !slices.EqualFunc(bundled, [][]string{{"service unknown"}, {"outsider exact"}}, slices.Equal) ||
-					!slices.EqualFunc(alone, [][]string{{"service unknown"}, {"outsider unknown"}}, slices.Equal) {
+				if bundled := placesStated(answerOf(t, got)); !slices.EqualFunc(bundled, [][]string{{"outsider exact"}}, slices.Equal) ||
+					!slices.EqualFunc(alone, [][]string{{"outsider unknown"}}, slices.Equal) {
 					t.Errorf("owners %+q, %s: lands %v in the bundle and %v alone, want outsider exact and outsider unknown", owners, f.Roles[i].Name, bundled, alone)
 				}
 				continue
@@ -812,7 +822,7 @@ func TestARoleAnAnswerWouldMoveSaysWhatItWouldRead(t *testing.T) {
 	}
 	want := [][]moveShape{
 		movesManaged,
-		{{"aws:" + orgID, organizationQuestion, "If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through aws:o-exampleorgid; cloud services can assume it.", nil}},
+		{{"aws:" + orgID, organizationQuestion, "If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through aws:o-exampleorgid.", nil}},
 		{}, {}, {},
 		movesManagedBesideOwn,
 	}
@@ -858,9 +868,10 @@ func TestARoleAnAnswerWouldMoveSaysWhatItWouldRead(t *testing.T) {
 // of its populations is pinned to. So the findings of a member account
 // whose roles are pinned to neither owner allocate, beyond those of the
 // same roles with no Organization read, only what the questions themselves
-// take: less than one allocation a role.
+// take, the same however many roles there are: less than one allocation a
+// role of these.
 func TestAskingAboutOwnersNoGrantIsPinnedToCostsARoleNothing(t *testing.T) {
-	roles := make([]testRole, 200)
+	roles := make([]testRole, 400)
 	for i := range roles {
 		roles[i] = testRole{"deploy-" + strconv.Itoa(i), githubTrust}
 	}
@@ -1123,7 +1134,7 @@ func holdRecognising(t fataler, policy []byte, account, owners string) (c recogn
 			if (rp.Way == nil) != (dp.Way == nil) {
 				fail("grant %d, population %d: a way recognised %v, declared %v", i+1, j, rp.Way != nil, dp.Way != nil)
 			}
-			if heldService(trust.IssuerRef(rg.Issuer)) && rp.Basis == ring.ServiceAccountWorkload.String() {
+			if heldService(trust.IssuerRef(rg.Issuer), ring.Facts{}) && rp.Basis == ring.ServiceAccountWorkload.String() {
 				c.held++
 			}
 			if rp.Way != nil && rp.Way.Who != nil && dp.Way.Who != nil {
@@ -1275,7 +1286,7 @@ func sourcePinned(raw []byte) []string {
 	}
 	var out []string
 	for _, s := range r.doc.Statements {
-		for _, pin := range aws.SourceAccounts(s.Raw).Pins {
+		for _, pin := range aws.SourceAccounts(s.Raw, aws.SourceKeysNotKnown).Pins {
 			for _, account := range pin {
 				if !slices.Contains(out, account) {
 					out = append(out, account)
@@ -1458,7 +1469,7 @@ func holdSuggesting(t fataler, policy []byte, account, management, id, owners st
 		return ok && (settled > 0 || declaredIn(owners, "aws:"+id) && !pastABound(owners) || bytes.Equal(withoutEcho(t, other), withoutEcho(t, answer)))
 	}
 	answer := f.Roles[0].Answer
-	if !held(owners, answer) || !bytes.Equal(roleUnkeyed(t, g.Roles[0].Answer), admitsWith(nil, policy, []byte(owners), account, Bundle{Account: account}.recognised())) {
+	if !held(owners, answer) || !bytes.Equal(roleUnkeyed(t, g.Roles[0].Answer), listedOn(ring.AccountsPath, policy, []byte(owners), account, "")) {
 		fail("the Organization moved the answer\nnamed %s\n none %s", answer, g.Roles[0].Answer)
 	}
 	if len(g.Suggested) != 0 || len(g.Roles[0].WouldMove) != 0 {
@@ -1897,13 +1908,13 @@ func TestTheMembersABundleReadDecideWhereTheyCan(t *testing.T) {
 	}{
 		{"aws:" + orgID, "OrganizationAccountAccessRole", [][]string{{"anyone unknown"}}, ""},
 		{"aws:o-a1b2c3d4e5", "OrganizationAccountAccessRole", [][]string{{"outsider exact"}}, ""},
-		{"", "organization-reader", [][]string{{"service unknown"}, {"outsider exact"}}, ""},
+		{"", "organization-reader", [][]string{{"outsider exact"}}, ""},
 		{"aws:" + orgID, "partner-audit", [][]string{{"outsider unknown"}},
 			"taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:444455556666" + unread},
 		{"aws:o-a1b2c3d4e5", "partner-audit", [][]string{{"outsider unknown"}},
 			"taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:444455556666" + unread},
-		{"aws:" + management, "organization-reader", [][]string{{"service unknown"}, {"outsider unknown"}},
-			"taken, though no grant that admits is pinned to it: grant 2 is pinned to aws:" + orgID + unread},
+		{"aws:" + management, "organization-reader", [][]string{{"outsider unknown"}},
+			"taken, though no grant that admits is pinned to it: grant 1 is pinned to aws:" + orgID + unread},
 	} {
 		a, _ := roleNamed(t, findingsOf(t, raw, c.owners), c.role)
 		if got := placesStated(a); !slices.EqualFunc(got, c.want, slices.Equal) {
@@ -1918,7 +1929,7 @@ func TestTheMembersABundleReadDecideWhereTheyCan(t *testing.T) {
 		}
 	}
 	f := oneRoleFindings(t, oneRoleBundle(t, []byte(orgTrust), management, management, orgID), "")
-	if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{"service unknown"}, {"outsider unknown"}}, slices.Equal) {
+	if got := placesStated(answerOf(t, f.Roles[0].Answer)); !slices.EqualFunc(got, [][]string{{"outsider unknown"}}, slices.Equal) {
 		t.Errorf("read from the management account, its one member read, organization-reader lands %v, want outsider unknown", got)
 	}
 }
@@ -1946,13 +1957,13 @@ func TestARecognisedAccountBesideItsOrganizationSaysTheMembersWereNotRead(t *tes
 		}
 		a, _ := roleNamed(t, findingsOf(t, raw, c.owners), "organization-reader")
 		i := slices.IndexFunc(a.Rings, func(r Row) bool { return r.Place == "outsider" })
-		if i < 0 || a.Rings[i].Sentence != c.want || !slices.Equal(a.Rings[i].GrantNumbers, []int{2}) {
-			t.Errorf("%s with %q declared: the named outsider's line is %+v, want grant 2, %q", c.bundle, c.owners, a.Rings, c.want)
+		if i < 0 || a.Rings[i].Sentence != c.want || !slices.Equal(a.Rings[i].GrantNumbers, []int{1}) {
+			t.Errorf("%s with %q declared: the named outsider's line is %+v, want grant 1, %q", c.bundle, c.owners, a.Rings, c.want)
 		}
-		if w := a.Grants[1].Populations[0].Way; w == nil || w.Who == nil || w.Who.Sentence != c.want {
-			t.Errorf("%s with %q declared: grant 2's population says %+v, want %q", c.bundle, c.owners, w, c.want)
+		if w := a.Grants[0].Populations[0].Way; w == nil || w.Who == nil || w.Who.Sentence != c.want {
+			t.Errorf("%s with %q declared: grant 1's population says %+v, want %q", c.bundle, c.owners, w, c.want)
 		}
-		if text := a.Text(Options{}); !strings.Contains(text, "grant 2  "+c.want+"\n") {
+		if text := a.Text(Options{}); !strings.Contains(text, "grant 1  "+c.want+"\n") {
 			t.Errorf("%s with %q declared: the text does not say %q:\n%s", c.bundle, c.owners, c.want, text)
 		}
 	}

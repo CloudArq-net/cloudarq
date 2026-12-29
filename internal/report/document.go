@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sort"
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 )
@@ -59,16 +59,16 @@ type conditionKey struct {
 func layoutOf(raw []byte, d aws.Document) (layout, error) {
 	root, err := read(raw)
 	if err != nil {
-		return layout{}, fmt.Errorf("locate the statements: %w", err)
+		return layout{}, errorf.Errorf("locate the statements: %w", err)
 	}
 	nodes, outside := statementNodes(root)
 	lay := layout{newlines: newlinesIn(raw), membersOutsideTheGrammar: outside}
 	if len(nodes) != len(d.Statements) {
-		return layout{}, fmt.Errorf("locate the statements: the document writes %d and the parser read %d", len(nodes), len(d.Statements))
+		return layout{}, errorf.Errorf("locate the statements: the document writes %d and the parser read %d", len(nodes), len(d.Statements))
 	}
 	for i, n := range nodes {
 		if !bytes.Equal(raw[n.start:n.end], d.Statements[i].Raw) {
-			return layout{}, fmt.Errorf("locate the statements: statement[%d] as located differs from the bytes the parser read", i)
+			return layout{}, errorf.Errorf("locate the statements: statement[%d] as located differs from the bytes the parser read", i)
 		}
 		lay.statements = append(lay.statements, lay.statementLayout(n))
 	}
@@ -234,9 +234,7 @@ type reader struct {
 }
 
 func read(raw []byte) (*node, error) {
-	dec := jsonread.NewDecoder(raw)
-	dec.UseNumber()
-	return (&reader{dec, raw}).value()
+	return (&reader{jsonread.NewDecoder(raw), raw}).value()
 }
 
 func (r *reader) next() (tok json.Token, start, end int, err error) {

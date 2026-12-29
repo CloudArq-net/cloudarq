@@ -55,6 +55,9 @@ var givenOnTheCommand = []struct {
 	{file: "36-url-encoded-then-json.txt", refused: "but is not URL-encoded throughout"},
 	{file: "37-s3-bucket-policy.json", refused: "a resource policy, written as text in its Policy member"},
 	{file: "38-kms-key-policy.json", refused: "a resource policy, written as text in its Policy member"},
+	{file: "40-permissions-policy.json", refused: "This is a permissions policy. It says what the role can do, not who can get in."},
+	{file: "41-permissions-policy-one-statement.json", refused: "This is a permissions policy. It says what the role can do, not who can get in."},
+	{file: "42-url-encoded-permissions-policy.txt", refused: "This is a permissions policy. It says what the role can do, not who can get in."},
 }
 
 // A policy the command unwraps is answered as the policy, under one line

@@ -452,34 +452,32 @@ const memoryBound = 1 << 28;
 // the unbounded run replaced nothing is what said so.
 const noCeiling = 2 ** 31;
 // Ceilings and not equalities, because a run that settles lower is a run
-// that cost less. Measured 2026-09-20: the 50-statement policy at 18 MB on
-// twelve of sixteen fresh instances and 36 MB on four — always 18 MB through
-// its 200 admits, the further doubling arriving somewhere in the 200 explain
-// calls — and the largest document, with the ceiling lifted, at 288 MB on two
-// of five and 576 MB on three. The collector grows by doubling, so one
+// that cost less. Measured 2026-12-26, on an engine that starts at 255 pages,
+// 15.9 MB: the 50-statement policy at 15.9 MB on forty of forty fresh
+// instances, after its 200 admits and after its 200 explain calls; the
+// largest document, with the ceiling lifted, at 31.9 MB on fourteen of
+// twenty-four and 63.8 MB on ten. The collector grows by doubling, so one
 // doubling is the unit of the spread, the ceiling is the higher of the two,
 // and a regression is caught when it costs a further doubling. A ceiling set
-// at the lower of the two fails about one run in four on a correct build,
-// which is the nondeterminism this gate was rewritten to remove. Under the
-// default bound the largest document read 144 MB, a quarter of what it asked
-// for, because it is replaced before it gets there: that number measures the
-// glue, not the engine.
+// at the lower of the two fails by chance on a correct build, which is the
+// nondeterminism this gate was rewritten to remove. The 50-statement policy's
+// second ceiling is the exception: it stands one doubling above the only
+// level that policy was seen at, so one further doubling in explain passes it
+// and two do not.
 // admits is the call made on every edit, and it is the half of the 400 calls
-// that does not spread: 18 MB after its 200 calls on sixteen fresh instances
-// of sixteen, 9 MB on one of the runs before them. It carries its own
-// ceiling so that the wider one below cannot hide a doubling in the call
-// made most often.
-const readerAdmitsBytes = 18 * 1048576;
-const readerSettledBytes = 36 * 1048576;
-const largestSettledBytes = 576 * 1048576;
+// whose level is held to no doubling at all. It carries its own ceiling so
+// that the wider one below cannot hide a doubling in the call made most
+// often.
+const readerAdmitsBytes = 16 * 1048576;
+const readerSettledBytes = 32 * 1048576;
+const largestSettledBytes = 64 * 1048576;
 
 // heap runs each phase 200 times on one fresh instance and prints where the
 // heap stood after the first call, the hundredth and the two hundredth.
 // Those levels, the peak and the replacement count are one run's sample and
-// are printed as such: on five runs of the same build the largest document
-// reached its last doubling at call 5 in one and call 84 in another, and its
-// peak read 144 MB in one and 288 in the next. What the gate asserts is
-// underneath them and holds on every run.
+// are printed as such: on one build the largest document settled at 31.9 MB
+// in some runs and 63.8 MB in others. What the gate asserts is underneath
+// them and holds on every run.
 async function heap(label, phasesOf, bound = memoryBound) {
   const instance = await loadEngine(engineModule, { memoryBound: bound });
   const phases = phasesOf(instance);
@@ -539,10 +537,13 @@ console.log(`memory: the largest document settled at ${mb(unbounded.settled)} wi
 
 // The replacement path, proven on a bound the largest document crosses on
 // every run: the instance is replaced past it, and the call after answers
-// as native does. Whether the default bound is crossed depends on where a
-// run's doublings land, so this is what proves the ceiling.
+// as native does. Neither document reaches the default bound, so this block
+// alone proves the replacement. The bound is above where the engine starts
+// and under its first doubling, so a new instance stands under it and one
+// that was counted as replaced and kept stands past it.
 {
-  const small = await loadEngine(engineModule, { memoryBound: 1 << 25 });
+  const crossed = 1 << 24;
+  const small = await loadEngine(engineModule, { memoryBound: crossed });
   let calls = 0;
   while (small.replacements() === 0 && calls < 50) {
     small.explain(largest, tokens["foreign-token.json"]);
@@ -550,9 +551,9 @@ console.log(`memory: the largest document settled at ${mb(unbounded.settled)} wi
   }
   const after = small.admits(readFileSync("testdata/grants/03-whole-organisation/aws.json", "utf8"));
   const same = Buffer.from(after, "utf8").equals(native("admits", "testdata/grants/03-whole-organisation/aws.json"));
-  console.log(`replacement: on a ${mb(1 << 25)} bound the engine was replaced after ${calls} explain ${calls === 1 ? "call" : "calls"} on the largest document (peak ${mb(small.peakMemoryBytes())}, now ${mb(small.memoryBytes())}); the call after ${same ? "answered as native does" : "DID NOT answer as native does"}`);
-  if (small.replacements() === 0) {
-    console.error(`FAIL: on a ${mb(1 << 25)} bound the engine was never replaced over ${calls} explain calls on the largest document, so the ceiling the loader holds memory to is not enforced`);
+  console.log(`replacement: on a ${mb(crossed)} bound the engine was replaced after ${calls} explain ${calls === 1 ? "call" : "calls"} on the largest document (peak ${mb(small.peakMemoryBytes())}, now ${mb(small.memoryBytes())}); the call after ${same ? "answered as native does" : "DID NOT answer as native does"}`);
+  if (small.replacements() === 0 || small.memoryBytes() > crossed) {
+    console.error(`FAIL: on a ${mb(crossed)} bound the engine counted ${small.replacements()} replacement(s) over ${calls} explain calls on the largest document and stands at ${mb(small.memoryBytes())}, so the ceiling the loader holds memory to is not enforced`);
     process.exit(1);
   }
   if (!same) {
@@ -562,9 +563,10 @@ console.log(`memory: the largest document settled at ${mb(unbounded.settled)} wi
 }
 
 // The ceiling that follows from it, read off the two runs under the default
-// bound. This one holds by construction — the instance is replaced past the
-// bound and the collector grows by doubling — so it is here to catch a glue
-// that stopped replacing, which the block above has just proven it does.
+// bound, which neither document reaches today. It holds by construction, as
+// the instance is replaced past the bound and the collector grows by
+// doubling: what it catches is an engine that passes one doubling of the
+// bound on either document.
 for (const [label, measured] of [["the 50-statement policy", reader], ["the largest document", biggest]]) {
   if (measured.peak > 2 * memoryBound) {
     console.error(`FAIL: ${label} reached ${mb(measured.peak)}, past one doubling of the ${mb(memoryBound)} bound`);

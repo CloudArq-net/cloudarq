@@ -5,12 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
@@ -109,7 +109,7 @@ func (t token) kindReads() []kindRead {
 // a signature is not checked here.
 func readToken(text []byte) (token, error) {
 	if len(text) > MaxTokenBytes {
-		return token{}, fmt.Errorf("the token is %d bytes; the engine reads up to %d", len(text), MaxTokenBytes)
+		return token{}, errorf.Errorf("the token is %d bytes; the engine reads up to %d", len(text), MaxTokenBytes)
 	}
 	trimmed := bytes.TrimSpace(text)
 	tok := token{values: map[trust.ClaimKey]string{}, null: map[trust.ClaimKey]bool{}, shapes: map[trust.ClaimKey]string{}, lists: map[trust.ClaimKey][]string{}}
@@ -120,7 +120,6 @@ func readToken(text []byte) (token, error) {
 		return token{}, err
 	}
 	dec := jsonread.NewDecoder(trimmed)
-	dec.UseNumber()
 	open, err := dec.Token()
 	if err != nil || open != json.Delim('{') {
 		return token{}, errors.New("the token is neither a decoded payload, a JSON object, nor a whole token with a payload segment")
@@ -128,11 +127,11 @@ func readToken(text []byte) (token, error) {
 	for dec.More() {
 		name, err := dec.Token()
 		if err != nil {
-			return token{}, fmt.Errorf("read the token's claims: %w", err)
+			return token{}, errorf.Errorf("read the token's claims: %w", err)
 		}
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
-			return token{}, fmt.Errorf("read the token's claims: %w", err)
+			return token{}, errorf.Errorf("read the token's claims: %w", err)
 		}
 		claim := name.(string)
 		if _, seen := tok.values[trust.ClaimKey(claim)]; !seen {
@@ -148,7 +147,7 @@ func readToken(text []byte) (token, error) {
 		}
 	}
 	if _, err := dec.Token(); err != nil {
-		return token{}, fmt.Errorf("read the token's claims: %w", err)
+		return token{}, errorf.Errorf("read the token's claims: %w", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return token{}, errors.New("the token has bytes after its payload")
@@ -163,7 +162,11 @@ func jwtPayload(text []byte) ([]byte, bool) {
 	if len(parts) != 3 || strings.ContainsAny(string(text), " \t\r\n{}") {
 		return nil, false
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	claims := parts[1]
+	for strings.HasSuffix(claims, "=") {
+		claims = claims[:len(claims)-1]
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(claims)
 	if err != nil {
 		return nil, false
 	}
@@ -280,6 +283,16 @@ type keyRead struct {
 	spelled []keyRead
 }
 
+// list is the reading of the key that is a list, where one is.
+func (r keyRead) list() (keyRead, bool) {
+	readings := append([]keyRead{r}, r.spelled...)
+	if r.instead != nil {
+		readings = append(readings, *r.instead)
+	}
+	i := slices.IndexFunc(readings, func(r keyRead) bool { return r.shape == "a list" })
+	return readings[max(i, 0)], i >= 0
+}
+
 // naming is how a name the token carries stands to the name AWS reads.
 type naming int
 
@@ -375,7 +388,8 @@ func (tok token) namedClaim(claim string) keyRead {
 // the key, compared as the registry compares keys. A payload may carry the
 // key twice, in two cases: AWS says of tag keys, which it also reads without
 // regard to case, that a condition "matches both tags, but only one value
-// matches", and not which (the global keys page), so each is a reading.
+// matches", and not which (the condition element's page, above), so each is
+// a reading.
 //
 // Otherwise name is a claim of a token's. A provider's condition key is a
 // context key too, and the parser reads its name without regard to case;

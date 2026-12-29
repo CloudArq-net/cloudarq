@@ -1,0 +1,127 @@
+"stacksets-exec-0123456789abcdef0123456789abcdef"  "arn:aws:iam::123456789012:role/stacksets-exec-0123456789abcdef0123456789abcdef"
+
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Nothing outside your company can assume this role.
+
+read as an aws trust policy · version 2012-10-17 · 241 bytes · 1 line · 1 statement
+sha256 6a276c58dccce3f0b5b0ee6623983cba386d872ee7c5f933a0c185420f78cfb0
+
+A named outsider can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  aws:o-exampleorgid can make stacksets.cloudformation.amazonaws.com assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
+
+aws-account/no-external-id · aws:o-exampleorgid can make stacksets.cloudformation.amazonaws.com assume this role and is not declared as yours. · 1f2e1f83fd8729f5989a5d2d023e1928cbcd542e22fc795a032b627de479b142
+
+grant 1 of 1 · statement[0] · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose aws:principalarn is arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin.
+The service acts for this account's AWS Organization, through a role in the account that manages it. Who in the Organization can make it act is not read.
+
+CLAIM                 ADMITS                                                                                                                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"                                                                                                                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"  exactly this value · from Principal
+any other claim       any                                                                                                                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333",
+    "aws:principalarn": "arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 37 · 202 bytes · line 1 · issuer at line 1 Principal · sha256 7495679683f51ef6f4c0aad703922441c80f2e0473d9a6d1ac4adcdca1f2948b
+
+"stacksets-and-another-account"  "arn:aws:iam::123456789012:role/stacksets-and-another-account"
+
+aws:o-exampleorgid · Is every account in this AWS Organization yours?
+If aws:o-exampleorgid is yours, this role reads: Not ruled out: a named outsider.
+
+read as an aws trust policy · version 2012-10-17 · 276 bytes · 1 line · 1 statement
+sha256 fbf0ab6ff63abb450e04ee849e06460c088e6119abe23a7c4a46aff809387dbb
+
+A named outsider can assume this role.
+
+  Anyone                exact               No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact               No grant is placed at a whole platform.
+  A named outsider      exact  grants 1, 2  aws:o-exampleorgid and aws:999988887777 can get into this role and are not declared as yours.
+  Your pipelines        exact               No grant is confined to owners declared as yours.
+  Your people           exact               No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
+
+aws-account/no-external-id · aws:o-exampleorgid can make stacksets.cloudformation.amazonaws.com assume this role and is not declared as yours. · f8a54c048e637e2aa00888eff6144d208d25ac39b7c414eb14f21b5ace80aa4a
+aws-account/no-external-id · aws:999988887777 can assume this role and is not declared as yours. · 8c06e75001fe37ffc92b7997f81dff0b8d6567cf6283495339621f85b59902bd
+
+grant 1 of 2 · statement[0] · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 111122223333 and whose aws:principalarn is arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin.
+The service acts for this account's AWS Organization, through a role in the account that manages it. Who in the Organization can make it act is not read.
+
+CLAIM                 ADMITS                                                                                                                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "111122223333"                                                                                                                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"  exactly this value · from Principal
+any other claim       any                                                                                                                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "111122223333",
+    "aws:principalarn": "arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 37 · 237 bytes · line 1 · issuer at line 1 Principal · sha256 438774a3cb2f1afeaba745fb9d9e4044ca8b4e20d0f074cafe6b6712ed250e9d
+
+grant 2 of 2 · statement[0] · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 999988887777.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS          IN WORDS · AS WRITTEN
+aws:principalaccount  "999988887777"  exactly this value · from Principal
+any other claim       any             unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "999988887777"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 37 · 237 bytes · line 1 · issuer at line 1 Principal · sha256 438774a3cb2f1afeaba745fb9d9e4044ca8b4e20d0f074cafe6b6712ed250e9d
+
+"stacksets-role-of-another-account"  "arn:aws:iam::123456789012:role/stacksets-role-of-another-account"
+
+read as an aws trust policy · version 2012-10-17 · 241 bytes · 1 line · 1 statement
+sha256 d1d4c7f7e60c995dd739a0cdcabfb42a258803d601afd0e537399616c17f330f
+
+A named outsider can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  aws:999988887777 can assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+Each of these can narrow the rings and was not read: the organisation's resource control policies, the calling accounts' service control policies and each caller's own policies.
+
+aws-account/no-external-id · aws:999988887777 can assume this role and is not declared as yours. · cd9e17b38c6b1a23153a96bfc7f3a786876bf5ecc70f4effe7f822f73841fea9
+
+grant 1 of 1 · statement[0] · Allow · aws:sts · outsider · exact
+This role admits any AWS principal whose aws:principalaccount is 999988887777 and whose aws:principalarn is arn:aws:iam::999988887777:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM                 ADMITS                                                                                                                                     IN WORDS · AS WRITTEN
+aws:principalaccount  "999988887777"                                                                                                                             exactly this value · from Principal
+aws:principalarn      "arn:aws:iam::999988887777:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"  exactly this value · from Principal
+any other claim       any                                                                                                                                        unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "aws:principalaccount": "999988887777",
+    "aws:principalarn": "arn:aws:iam::999988887777:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant.
+
+statement[0] · offset 37 · 202 bytes · line 1 · issuer at line 1 Principal · sha256 4cb2e5db613f6cc610a3d06faad1fd565029915abd8e786dc21f9acd90e4f745

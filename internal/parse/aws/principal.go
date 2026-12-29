@@ -93,6 +93,7 @@ type principal struct {
 	ident      string         // OIDC: the identifier ASCII case-folded, the way every key is compared
 	wideIdent  string         // OIDC: the identifier under the widest folding, when it holds a letter ASCII folding cannot place; "" otherwise
 	account    string         // AWS: the account id, when the text names one
+	unsent     []string       // service: the keys its request never carries, lower-cased, where that is known of the role's partition (Document.sending)
 	undecided  trust.ClaimKey // opaque: the identity claim the text leaves Unknown
 	findings   findings
 }
@@ -259,6 +260,8 @@ func anyone(src string) principal {
 // one of them is an assume action, or one holding a letter outside ASCII
 // may be; a face admitting nobody through an action the statement never
 // names would say nothing, and its sentence names the actions it may.
+// So is a face of AWS services alone whose request a condition of the
+// statement needs a key of that no service's carries (neverMetBy).
 // Every other principal is one face.
 //
 // A Deny on "*" itself that writes no condition, and whose actions are
@@ -306,6 +309,9 @@ func (p principal) faces(s Statement, src string) []principal {
 		whose = "identity providers' tokens"
 	}
 	other := principal{kind: principalAnyIssuer, member: p.member, start: p.start, end: p.end, text: p.text, findings: p.findings.clone()}
+	if len(s.neverMetBy(other)) > 0 {
+		return []principal{p}
+	}
 	if !s.deniesEveryService(p) {
 		other.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: "Principal", Message: "the statement applies to every principal, and which " + whose + " it covers through " + spellActions(granted) + " is not known", Source: src})
 	}
@@ -598,7 +604,8 @@ func federatedPrincipal(text, src string) principal {
 		case !strings.HasPrefix(fields[5], "oidc-provider/"):
 			return unreadable(trust.Unmodelled, "is neither an OIDC nor a SAML provider")
 		}
-		identifier, notAProvider = strings.TrimPrefix(fields[5], "oidc-provider/"), "names no provider"
+		identifier, _ = ProviderName(text)
+		notAProvider = "names no provider"
 	}
 	if foldsIntoASCII(identifier) {
 		return unreadable(trust.Unmodelled, "names a host holding a letter outside ASCII that case folding may turn into ASCII text, and whether AWS reads the host with that letter or with that text is not documented")
@@ -657,7 +664,7 @@ func IsSAMLIssuer(issuer trust.IssuerRef) bool {
 
 // ProviderIssuer is the issuer a provider identifier names, as this parser
 // files a Federated principal's grants under it: a host, with a path or a
-// port when the provider has one, in any case, with or without a scheme.
+// port when the provider has one, in any case, with an http or https scheme or none.
 // It is false for an identifier that names no provider, one that is empty
 // or holds a wildcard or whitespace, and for a host holding a letter
 // outside ASCII that case folding may turn into ASCII text
@@ -671,18 +678,33 @@ func ProviderIssuer(identifier string) (trust.IssuerRef, bool) {
 	return trust.NormaliseIssuer(identifier)
 }
 
+// ProviderName is the name of the OIDC provider a Federated principal
+// written as text names, which AWS forms the provider's condition keys
+// from and this parser reads them by (oidcPrincipal): what follows
+// oidc-provider/ in an IAM provider ARN, slash and case as written, or the
+// text itself, the bare name AWS documents for its built-in providers. It
+// is false for an ARN of anything but an IAM OIDC provider.
+func ProviderName(text string) (string, bool) {
+	if !strings.HasPrefix(text, "arn:") {
+		return text, true
+	}
+	fields, ok := arnFields(text)
+	if !ok || fields[2] != "iam" || !strings.HasPrefix(fields[5], "oidc-provider/") {
+		return "", false
+	}
+	return strings.TrimPrefix(fields[5], "oidc-provider/"), true
+}
+
 // foldsIntoASCII reports whether the host a provider identifier names holds
 // a letter outside ASCII that case folding may turn into ASCII text: a
 // Kelvin sign into k, a long s into s, a dotted or a dotless i into i, a
-// ligature into its letters. The host is the part after any scheme and
-// before the path, and the path keeps its case. Read through such a
+// ligature into its letters. The host is the one trust.NormaliseIssuer
+// reads, and the path keeps its case. Read through such a
 // folding, a host registered to look like GitHub's or an EKS cluster's is
 // theirs, and read without it, it is not; AWS documents neither.
 func foldsIntoASCII(identifier string) bool {
-	if _, rest, found := strings.Cut(identifier, "://"); found {
-		identifier = rest
-	}
-	host, _, _ := strings.Cut(identifier, "/")
+	issuer, _ := trust.NormaliseIssuer(identifier)
+	host, _, _ := strings.Cut(strings.TrimPrefix(string(issuer), "https://"), "/")
 	return strings.ContainsFunc(host, casefold.IntoASCII)
 }
 
@@ -706,21 +728,17 @@ func oidcPrincipal(text, identifier string, issuer trust.IssuerRef) principal {
 
 // ownClaim reports whether key belongs to this OIDC principal, as the
 // name after its identifier and a colon. The identifier may hold a colon
-// of its own, a port, so every colon is a candidate split. The comparison
-// folds ASCII case and nothing else, the folding AWS documents; a key
-// that would match only under a wider folding holds a letter
-// foldsBeyondASCII sees, or is placed by mayOwn, and is Unknown on that
-// account whoever it would belong to.
+// of its own, a port, so the split is where its length ends, which folding
+// ASCII case keeps. The comparison folds that and nothing else, the folding
+// AWS documents; a key that would match only under a wider folding holds a
+// letter foldsBeyondASCII sees, or is placed by mayOwn, and is Unknown on
+// that account whoever it would belong to.
 func (p principal) ownClaim(key string) (string, bool) {
-	if p.kind != principalOIDC {
+	n := len(p.ident)
+	if p.kind != principalOIDC || len(key) <= n || key[n] != ':' || fold(key[:n]) != p.ident {
 		return "", false
 	}
-	for i := 0; i < len(key); i++ {
-		if key[i] == ':' && fold(key[:i]) == p.ident {
-			return fold(key[i+1:]), true
-		}
-	}
-	return "", false
+	return fold(key[n+1:]), true
 }
 
 // mayOwn reports whether key would belong to this OIDC principal under
@@ -738,6 +756,136 @@ func (p principal) mayOwn(key string) bool {
 		}
 	}
 	return false
+}
+
+// mayNameProvider reports whether key, which is not a claim of this OIDC
+// principal's as it is written (ownClaim), may be one all the same. One
+// slash at the end is set aside from the name the key writes and from the
+// principal's, since AWS documents names that end in one; then the two are
+// two providers' only where both are plain (plain) and still differ. Where
+// they are the same after that, or either is not plain, whose the key is is
+// not known. So a name with a slash and an odd spelling together, or with
+// two slashes at its end, is never surely another's. A key writes a plain
+// name only where one colon parts it from the claim: a second colon, digits
+// alone or a slash after digits may each be the provider's port, or a name
+// in front of its host.
+func (p principal) mayNameProvider(key string) bool {
+	name, claim, _ := strings.Cut(key, ":")
+	name, own := strings.TrimSuffix(fold(name), "/"), strings.TrimSuffix(p.ident, "/")
+	return p.kind == principalOIDC && !ofService(key) && (name == own || !(plain(name) && plainClaim(claim) && plain(own)))
+}
+
+// ofService reports whether key begins as AWS writes its own, with a
+// service's name, which has no dot, and a colon, and so is no provider's,
+// whatever name follows. "arn", "http" and "https" begin a provider's ARN or
+// its URL and are no service. Any other word may be a scheme or a user's name
+// in front of a host, where a slash follows it, or an "@" or an escape stands
+// before the next slash or colon.
+func ofService(key string) bool {
+	service, name, _ := strings.Cut(key, ":")
+	switch fold(service) {
+	case "arn", "http", "https":
+		return false
+	}
+	return !strings.Contains(service, ".") && spelledOneWay(service) && !strings.HasPrefix(name, "/") && !strings.ContainsAny(name[:strings.IndexAny(name+":", "/:")], "@%")
+}
+
+// named is p's text or, of an OIDC provider, its name without the ARN, which
+// holds an account's number.
+func (p principal) named() string {
+	if p.kind == principalOIDC && p.identifier != p.text {
+		return "oidc-provider/" + p.identifier
+	}
+	return p.text
+}
+
+// notTold is the fact of a condition on key, of which it is not known
+// whether it is the principal's provider's (mayNameProvider): the name the
+// key writes is not the principal's or, where what follows its first colon
+// may be a part of that name, as a port is, where the name ends is not known.
+func (p principal) notTold(key string) fact {
+	quoted, provider := strconv.QuoteToASCII(key), strconv.QuoteToASCII(p.named())
+	why := "the provider named in the condition key " + quoted + " and the principal's, " + provider + ", are not written alike, and no AWS page read says whether a key written otherwise than a provider's name names it"
+	if _, claim, _ := strings.Cut(key, ":"); !plainClaim(claim) {
+		why = "where the provider's name ends in the condition key " + quoted + " cannot be told, beside the principal's provider " + provider
+	}
+	return fact{"provider " + p.identifier + " or another", trust.Unmodelled, key, why + providerNotToldWords}
+}
+
+// MayBeOne reports whether AWS may read two issuers as one: they are equal,
+// or both are OIDC providers' and one of them is not named plainly (plain).
+// It is mayNameProvider's rule, of names trust.NormaliseIssuer has already
+// taken a lone slash at the end from.
+func MayBeOne(a, b trust.IssuerRef) bool {
+	providers := strings.HasPrefix(string(a), "https://") && strings.HasPrefix(string(b), "https://")
+	return a == b || providers && !(NamedPlainly(a) && NamedPlainly(b))
+}
+
+// NamedPlainly reports whether an issuer is no other name's: an OIDC
+// provider's named plainly (plain), or one that is no OIDC provider's.
+func NamedPlainly(issuer trust.IssuerRef) bool {
+	name, provider := strings.CutPrefix(string(issuer), "https://")
+	return !provider || plain(name)
+}
+
+// plain reports whether name writes a provider in the one way that leaves
+// no other to write it (spelledOneWay), and its host holds a dot and ends in
+// a label that begins with a letter: a first segment without a dot, as
+// "oidc-provider" copied from an ARN, may stand before the host, and numbers
+// write one address in many ways. Two providers named so are two where the
+// names differ, a letter's case aside in the host.
+func plain(name string) bool {
+	host, _, _ := strings.Cut(name, "/")
+	dot := strings.LastIndexByte(host, '.')
+	return dot >= 0 && spelledOneWay(name) && host[dot+1] > '9'
+}
+
+// spelledOneWay reports whether name is a host of letters, digits and hyphens
+// between single dots, and a path, if any, of segments parted by single slashes,
+// each of the characters RFC 3986 calls unreserved, letters, digits and
+// "-", ".", "_" and "~", and none ending in a dot, as "." and ".." do.
+// Those characters mean themselves alone in a URL, which "should not be
+// created by URI producers" escaped
+// (https://www.rfc-editor.org/rfc/rfc3986#section-2.3, read 2026-12-22).
+// No AWS page read says how a name with anything else in it, a port, a slash
+// at its end, an escape, a query or a space, is read beside another, only
+// that "The URL should not contain a port number" and that "query
+// parameters are not" allowed
+// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateOpenIDConnectProvider.html,
+// read 2026-12-22), so such a name may be any other's. The one slash at
+// its end that AWS documents is set aside before a name is given here
+// (mayNameProvider). A letter's case is for the reader to compare: the
+// host's says nothing, and the path's does.
+func spelledOneWay(name string) bool {
+	path, before := false, byte('.')
+	for i := range len(name) {
+		c := name[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '-':
+		case c == '/' && before != '/' && before != '.':
+			path = true
+		case c == '.' && (path || before != '.'), path && (c == '_' || c == '~'):
+		default:
+			return false
+		}
+		before = c
+	}
+	return before != '/' && before != '.'
+}
+
+// plainClaim reports whether what a key writes after its first colon is a
+// claim and no part of the provider: of the characters of a plain path, so
+// without a colon, and not a port.
+func plainClaim(claim string) bool {
+	return !mayBePort(claim) && spelledOneWay("a/"+claim)
+}
+
+// mayBePort reports whether what a key writes after a colon may begin with a
+// port rather than a claim: its first character that is no digit, if it has
+// one, is not one a plain path begins a segment with.
+func mayBePort(claim string) bool {
+	rest := strings.TrimLeft(claim, "0123456789")
+	return rest == "" || !spelledOneWay("a/"+rest[:1])
 }
 
 // servicePrincipal reads a Service principal onto the service's own
@@ -804,6 +952,62 @@ func (p principal) assumeActions() []string {
 		return []string{assumeRole, assumeWithWebIdentity, assumeWithSAML}
 	}
 	return []string{assumeRole}
+}
+
+// assumeActionOf is the action an identity of issuer assumes a role
+// through, lower-cased for matching (AssumeAction), or false for the
+// grant of no issuer.
+func assumeActionOf(issuer trust.IssuerRef) (string, bool) {
+	switch {
+	case issuer == "":
+		return "", false
+	case IsSAMLIssuer(issuer):
+		return assumeWithSAML, true
+	case strings.HasPrefix(string(issuer), "https://"):
+		return assumeWithWebIdentity, true
+	}
+	return assumeRole, true
+}
+
+// AssumeAction is the action an identity of issuer assumes a role through,
+// issuer being a grant's, as AWS spells it: sts:AssumeRole for an AWS
+// principal and for a service, sts:AssumeRoleWithWebIdentity for an OIDC
+// provider's token, whose issuer this parser spells as a URL, and
+// sts:AssumeRoleWithSAML for a SAML provider's sign-in. It is false for
+// the grant of no issuer, a face of "*" or of a principal not read, which
+// may assume through any of the three. A grant carries no action of its
+// own; its issuer implies it, as the principal's kind did
+// (assumeActions).
+func AssumeAction(issuer trust.IssuerRef) (string, bool) {
+	action, ok := assumeActionOf(issuer)
+	if !ok {
+		return "", false
+	}
+	return spellActions([]string{action}), true
+}
+
+// MayGrantOtherAssume reports whether the statement may grant an identity
+// of issuer an assume action other than the one it assumes a role through
+// (AssumeAction): sts:AssumeRole or sts:AssumeRoleWithSAML to an OIDC
+// provider's token, a federated action to an AWS principal or a service.
+// STS takes such a request from no identity of that kind, so the answer
+// has nothing to say of it; a reader that counts such a grant as access,
+// as a prover over the policy's text may, would count wider than the
+// answer for a reason that is not the answer's. Actions not read, and an
+// action holding a letter outside ASCII whose widest reading reaches
+// another assume action, may grant it. The grant of no issuer assumes
+// through all three, so no action is another's for it.
+func (s Statement) MayGrantOtherAssume(issuer trust.IssuerRef) bool {
+	own, ok := assumeActionOf(issuer)
+	if !ok {
+		return false
+	}
+	for _, action := range []string{assumeRole, assumeWithWebIdentity, assumeWithSAML} {
+		if action != own && s.Actions.mayGrant(action) {
+			return true
+		}
+	}
+	return false
 }
 
 // spellActions renders an action list for a sentence: "a", "a or b",

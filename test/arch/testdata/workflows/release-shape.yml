@@ -1,6 +1,7 @@
 # A control, read as release.yml: a release workflow in the shape the checks
-# accept. Nothing is granted at the top; the build job alone holds id-token
-# and attestations; only a tag's push or a run started by hand starts it;
+# accept. Nothing is granted at the top; the build and attest-mac jobs
+# alone hold id-token and attestations, and the pypi job id-token alone;
+# only a tag's push or a run started by hand starts it;
 # every action is pinned to a full SHA; every checkout leaves no token
 # behind; every setup-go installs go.mod's toolchain. Each other fixture
 # read as release.yml changes one thing in this one.
@@ -45,3 +46,26 @@ jobs:
         run: |
           make release VERSION="$GITHUB_REF_NAME"
           cat dist/release/*/SHA256SUMS
+  attest-mac:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - run: echo the signed macOS files are attested here
+  pypi:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+    steps:
+      - run: echo the wheels are published here
+  environments:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - run: echo the environments are looked at here

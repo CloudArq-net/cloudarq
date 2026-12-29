@@ -717,11 +717,12 @@ func TestTheStripLeavesAnswersNamingPeopleAsTheyWere(t *testing.T) {
 	t.Logf("%d policies naming people, by kind %v", examined, d.persons)
 }
 
-// TestNothingButARefusalsMessagePassesThroughTheStrip: a bundle's other
-// text is the account's, or the collector's, and is read as written, a
-// person's ARN in it included: the alias, the collector's name, a limit,
-// a role's ARN, name and path, and its trust policy.
-func TestNothingButARefusalsMessagePassesThroughTheStrip(t *testing.T) {
+// TestWhatIsNoRefusalAndNoLimitIsReadAsWritten: but for a refusal, a limit and
+// why a role's last use or services were not read, a bundle's text is the
+// account's, or the collector's name, and is read as written, a person's ARN in
+// it included: the alias, the collector's name, a role's ARN, name and path, and
+// its trust policy.
+func TestWhatIsNoRefusalAndNoLimitIsReadAsWritten(t *testing.T) {
 	const (
 		person = "arn:aws:iam::123456789012:user/Jane"
 		path   = "/" + person + "/"
@@ -751,8 +752,11 @@ func TestNothingButARefusalsMessagePassesThroughTheStrip(t *testing.T) {
 	if role.Arn != arn || role.Name != "Jane" || role.Path == nil || *role.Path != path || role.DocumentSHA256 != hexOf([]byte(janeTrust)) {
 		t.Errorf("the role reads %s, %s, %v, %s", role.Arn, role.Name, role.Path, role.DocumentSHA256)
 	}
-	if f.Alias == nil || *f.Alias != alias || f.Collector == nil || *f.Collector != collector || !slices.Equal(f.Limits, []string{limit}) {
+	if f.Alias == nil || *f.Alias != alias || f.Collector == nil || *f.Collector != collector || len(f.Limits) != 1 {
 		t.Errorf("alias %v, collector %v, limits %+q", f.Alias, f.Collector, f.Limits)
+	}
+	if want := "the trust policy of arn:aws:iam::123456789012:role/arn:aws:iam::123456789012:user/(removed) was not percent-encoded as IAM sends it, so it is kept as it arrived"; len(f.Limits) == 1 && f.Limits[0] != want {
+		t.Errorf("the limit reads %+q, want %+q", f.Limits[0], want)
 	}
 	want := []BundleRefusal{{Call: "iam:ListAccountAliases", Code: "AccessDenied", Message: "User: arn:aws:iam::123456789012:user/(removed) is not authorized to perform: iam:ListAccountAliases"}}
 	if !slices.Equal(f.Refused, want) {

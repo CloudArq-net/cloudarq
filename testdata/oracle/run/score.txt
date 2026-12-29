@@ -1,0 +1,20 @@
+10 answers of the engine: 4 compared, 6 not
+unsafe: 1 (AWS found access the engine's answer does not show, or could not rule it out)
+  "03-service.json"
+safe over-report: 1 (the engine's answer shows access AWS did not find, or could not settle)
+  "02-account.json"
+not compared: 6 (never a pass)
+  1: AWS refused a call about it: ThrottlingException
+    "04-role.json"
+  1: a call about it has no reply
+    "05-provider-less-a-repository.json"
+  1: it both lets in and refuses AWS accounts, roles or users, and AWS's check was seen not to count a Deny of one user beside an Allow of that user's account
+    "10-account-less-a-user.json"
+  1: it holds a condition on aws:PrincipalOrgID, which AWS says its check cannot compare
+    "07-organization.json"
+  1: the engine did not read a part of the policy, so its answer is not to the whole of it, and none of it is compared
+    "08-operator-not-read.json"
+  1: the engine did not read the policy
+    "09-cut-short.json"
+calls whose answer is certain: 10 of 10 answered so
+This run fails: 1 of the 4 answers compared may show fewer than AWS lets in. AWS was asked only which identities each policy lets in, not whose they are.

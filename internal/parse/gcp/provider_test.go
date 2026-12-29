@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread/jsonreadtest"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -507,9 +508,13 @@ func TestNotAProviderDocument(t *testing.T) {
 // refuses the document in the decoder's own words, as the fault it is,
 // not as an end of input nor as something written after the document.
 func TestAMalformedTokenRefusesTheDocument(t *testing.T) {
+	inMember := "invalid character ']' after object key:value pair"
+	if !jsonreadtest.OverJSONText {
+		inMember = "invalid character ']' looking for beginning of value"
+	}
 	for raw, want := range map[string]string{
 		`]`:                          "invalid character ']' looking for beginning of value",
-		`{"oidc": {"issuerUri": ]}}`: "invalid character ']' after object key:value pair",
+		`{"oidc": {"issuerUri": ]}}`: inMember,
 	} {
 		if v, err := readDocument([]byte(raw)); v != nil || err == nil || err.Error() != want {
 			t.Errorf("%s: read %+v, err %v; want no value and %q", raw, v, err, want)
@@ -1028,7 +1033,22 @@ func TestIssuerForms(t *testing.T) {
 		`"https://"`:                                     {"", MissingIssuer, `issuerUri "https://" names no host, so which identity provider this provider trusts is not stated`},
 		`"https:///path"`:                                {"", MissingIssuer, `issuerUri "https:///path" names no host, so which identity provider this provider trusts is not stated`},
 		`" https://gitlab.com "`:                         {"https://gitlab.com", IssuerWhitespace, `issuerUri " https://gitlab.com " has leading or trailing whitespace; Google says the issuer must be an HTTPS endpoint, and it is read as the issuer it resembles with the whitespace removed`},
-		`"  "`:                                           {"", MissingIssuer, `issuerUri "  " names no host, so which identity provider this provider trusts is not stated`},
+		// A scheme is http or https at the very start, and one slash at the end is
+		// taken off where it is the only one: any other name is kept whole.
+		`"idp.example.com/x://gitlab.com"`:           {"https://idp.example.com/x://gitlab.com", IssuerScheme, `issuerUri "idp.example.com/x://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"idp.example.com://gitlab.com"`:             {"https://idp.example.com://gitlab.com", IssuerScheme, `issuerUri "idp.example.com://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"://gitlab.com"`:                            {"https://://gitlab.com", IssuerScheme, `issuerUri "://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"ai://gitlab.com"`:                          {"https://ai://gitlab.com", IssuerScheme, `issuerUri "ai://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"localhost://gitlab.com"`:                   {"https://localhost://gitlab.com", IssuerScheme, `issuerUri "localhost://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"ftp://gitlab.com"`:                         {"https://ftp://gitlab.com", IssuerScheme, `issuerUri "ftp://gitlab.com" does not begin with https://; Google says the issuer must be an HTTPS endpoint, and the whole of it is read as the issuer's name`},
+		`"https://idp.example.com/x://gitlab.com"`:   {"https://idp.example.com/x://gitlab.com", "", ""},
+		`"https://https://gitlab.com"`:               {"https://https://gitlab.com", "", ""},
+		`"https://gitlab.com//"`:                     {"https://gitlab.com//", "", ""},
+		`"https://gitlab.com///"`:                    {"https://gitlab.com///", "", ""},
+		`"https://oidc.circleci.com/org/2C3F7A0E//"`: {"https://oidc.circleci.com/org/2C3F7A0E//", "", ""},
+		`"//gitlab.com"`:                             {"", MissingIssuer, `issuerUri "//gitlab.com" names no host, so which identity provider this provider trusts is not stated`},
+		`"/x://gitlab.com"`:                          {"", MissingIssuer, `issuerUri "/x://gitlab.com" names no host, so which identity provider this provider trusts is not stated`},
+		`"  "`:                                       {"", MissingIssuer, `issuerUri "  " names no host, so which identity provider this provider trusts is not stated`},
 	}
 	for written, want := range cases {
 		_, g := parseOne(t, []byte(`{"oidc": {"issuerUri": `+written+`, "allowedAudiences": ["x"]}}`))

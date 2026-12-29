@@ -160,7 +160,6 @@ var corpus = []corpusCase{
 		at("AnyAccountWithTheExternalID", sts, Platform, StateExact, Unpinned),
 	}},
 	{"19-organisation-behind-any-principal", []expectation{
-		at("OneOrganisation", "", Service, StateUnknown, AnyService),
 		at("OneOrganisation", sts, Outsider, StateExact, Pinned, awsTenant(ScopeOrganisation, "o-a1b2c3d4e5")),
 	}},
 	{"20-saml-provider-of-a-vendor", []expectation{
@@ -271,7 +270,7 @@ var corpus = []corpusCase{
 		nobody("AnySAMLThroughADotlessI", sts),
 		at("AccountThroughALongS", sts, Outsider, StateExact, Pinned, awsTenant(ScopeAccount, "111122223333")),
 		at("SAMLProviderThroughADotlessI", samlVendor, SAML, StateUnknown, SAMLProvider, samlOwner(samlVendor)),
-		at("ServiceThroughALongS", aws.ServiceIssuerPrefix+"ec2.amazonaws.com", Service, StateUnknown, ServiceAccountWorkload),
+		at("ServiceThroughALongS", aws.ServiceIssuerPrefix+"ec2.amazonaws.com", Service, StateUnknown, ServicePrincipal),
 		at("CognitoThroughADottedCapitalI", cognitoIssuer, Anyone, StateUnknown, TokensWithoutAccount),
 	}},
 	{"50-unread-subject-beside-an-open-one", []expectation{
@@ -345,7 +344,7 @@ var corpus = []corpusCase{
 		at("", serviceIssuer("transfer.amazonaws.com"), Service, StateUnknown, ServiceIntermediary),
 	}},
 	{"72-ec2-and-ssm-in-one-statement", []expectation{
-		at("InstancesAndHybridMachines", serviceIssuer("ec2.amazonaws.com"), Service, StateUnknown, ServiceAccountWorkload),
+		at("InstancesAndHybridMachines", serviceIssuer("ec2.amazonaws.com"), Service, StateUnknown, ServicePrincipal),
 		at("InstancesAndHybridMachines", serviceIssuer("ssm.amazonaws.com"), Service, StateUnknown, ServiceIntermediary),
 	}},
 	{"73-five-services-acting-for-identities-outside-iam", []expectation{
@@ -442,6 +441,42 @@ var corpus = []corpusCase{
 	{"90-aws-account-answered-not-yours", []expectation{
 		at("VendorAccount", sts, Outsider, StateExact, Pinned, answeredNo(awsTenant(ScopeAccount, "999988887777"))),
 		at("UnansweredAccount", sts, Outsider, StateUnknown, Pinned, awsTenant(ScopeAccount, "111122223333")),
+	}},
+	// The Allows of the two Denies of every owner or organization but one, 91
+	// and 92, are placed here by their own conditions alone. The answer reads
+	// the Deny beside them too, by which the place is not known
+	// (Facts.DeniedUnread, internal/report's to set and to test).
+	{"91-deny-for-every-owner-but-one", []expectation{
+		at("AnyRepository", githubIssuer, Platform, StateExact, Unpinned),
+		refused("DenyEveryOtherOwner", githubIssuer),
+	}},
+	{"91-organisation-beside-a-named-service", []expectation{
+		nobody("LambdaOfTheOrganisation", aws.ServiceIssuerPrefix+"lambda.amazonaws.com"),
+	}},
+	{"92-deny-for-every-organization-but-one", []expectation{
+		at("AnyWorkspace", hcpIssuer, Platform, StateExact, Unpinned),
+		refused("DenyEveryOtherOrganization", hcpIssuer),
+	}},
+	{"92-organisation-and-a-key-only-services-carry", []expectation{
+		nobody("OneOrganisationAndOneSourceAccount", sts),
+	}},
+	{"93-api-gateway-held-by-a-key-it-never-sends", []expectation{
+		nobody("GatewayOfThisAccount", aws.ServiceIssuerPrefix+"apigateway.amazonaws.com"),
+	}},
+	{"93-deny-for-every-person-but-one", []expectation{
+		at("AnyRepository", githubIssuer, Platform, StateExact, Unpinned),
+		refused("DenyEveryOtherPerson", githubIssuer),
+	}},
+	// Seven ways of seven kinds into one role: each is placed as it is where
+	// it stands alone, four by who gets in and three as not known.
+	{"94-seven-ways-into-one-role", []expectation{
+		at("", samlOkta, SAML, StateUnknown, SAMLProvider, samlOwner(samlOkta)),
+		at("", serviceIssuer("s3.amazonaws.com"), Service, StateUnknown, ServiceAccountWorkload),
+		at("", sts, Outsider, StateExact, Pinned, awsTenant(ScopeAccount, "111122223333")),
+		at("", hcpIssuer, Outsider, StateExact, Pinned, hcpTerraformName("acme")),
+		at("", gitlabIssuer, Anyone, StateUnknown, AccountNotVerified),
+		at("", eksIreland, Outsider, StateExact, ControlledTenant, tenantOwner(eksIreland, "EXAMPLED539D4633E53DE1B71EXAMPLE", KindID)),
+		at("", githubIssuer, Outsider, StateExact, Pinned, githubName("acme")),
 	}},
 }
 

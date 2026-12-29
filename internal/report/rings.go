@@ -146,6 +146,20 @@ type population struct {
 	ring.Population
 }
 
+// service is the service the population is of: the one its grant names, or
+// the one acting through the role it names (ring.Population.Through); ""
+// for any other.
+func (p population) service() string {
+	if p.Through != nil {
+		return p.Through.Service
+	}
+	name, _ := strings.CutPrefix(string(p.grant.issuer), aws.ServiceIssuerPrefix)
+	if len(name) == len(p.grant.issuer) {
+		return ""
+	}
+	return name
+}
+
 // certain reports whether a grant lets the population in for certain.
 func certain(p population) bool { return p.State == ring.StateExact }
 
@@ -819,7 +833,7 @@ func (r row) saml() (face bool, providers []samlProvider) {
 func (r row) services() (face bool, services []string) {
 	for _, p := range r.populations() {
 		face = face || p.Basis == ring.AnyService
-		if name, ok := strings.CutPrefix(string(p.grant.issuer), aws.ServiceIssuerPrefix); ok && !slices.Contains(services, name) {
+		if name := p.service(); name != "" && !slices.Contains(services, name) {
 			services = append(services, name)
 		}
 	}
@@ -827,12 +841,15 @@ func (r row) services() (face bool, services []string) {
 }
 
 // intermediaries are the services on the row that the parser's table of
-// intermediaries lists, in the order the row names its services.
+// intermediaries lists, where every population of theirs on the row is
+// placed as one (ring.ServiceIntermediary), in the order the row names its
+// services. The role AWS made for such a service is not a role it assumes
+// for anybody else (linked).
 func (r row) intermediaries() []aws.Intermediary {
 	_, services := r.services()
 	var out []aws.Intermediary
 	for _, name := range services {
-		if i, ok := aws.IntermediaryOf(name); ok {
+		if i, ok := aws.IntermediaryOf(name); ok && r.every(name, func(p population) bool { return p.Basis == ring.ServiceIntermediary }) {
 			out = append(out, i)
 		}
 	}
@@ -841,20 +858,25 @@ func (r row) intermediaries() []aws.Intermediary {
 
 // workloads are the services on the row that the parser's table of
 // workloads lists where every population of theirs on the row acts for the
-// account's own resources (ring.ServiceAccountWorkload), and those the
+// account's own resources (ring.ServiceAccountWorkload) by the role being
+// passed to them, not by its being AWS's own (linked), and those the
 // table of held workloads lists where the trust binds every grant of
 // theirs on the row to the account read by a condition of its own
-// (ring.TrustCondition), its statement's or a Deny's, in the order the row
-// names its services. A workload service read with no account under a
+// (ring.TrustCondition), its statement's or a Deny's, or, for a service
+// whose row is Handed, where the role was passed to it, in the order the
+// row names its services. A workload service read with no account under a
 // condition naming one is not proven to act for the account's own
 // resources, and keeps the words true of every service.
 func (r row) workloads() []aws.Workload {
 	_, services := r.services()
 	var out []aws.Workload
 	for _, name := range services {
-		if w, ok := aws.WorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Basis == ring.ServiceAccountWorkload }) {
+		passed := func(p population) bool {
+			return p.Basis == ring.ServiceAccountWorkload && p.Ground != ring.ServiceLinked
+		}
+		if w, ok := aws.WorkloadOf(name); ok && r.every(name, passed) {
 			out = append(out, w)
-		} else if w, ok := aws.HeldWorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Ground == ring.TrustCondition }) {
+		} else if w, ok := r.populations()[0].grant.facts.Held(name); ok && r.every(name, func(p population) bool { return p.Ground == ring.TrustCondition || w.Handed && passed(p) }) {
 			out = append(out, w)
 		}
 	}
@@ -901,16 +923,28 @@ func (r row) linked() []aws.Workload {
 	return out
 }
 
-// organisationWorkloads are the services on the row the table of
-// organisation workloads lists where every population of theirs on the row
-// is placed with the Organization the account read is in, for which it
-// acts through its own role (ring.ServiceOrganisationWorkload), in the
-// order the row names its services.
+// organisationWorkloads are the services on the row whose every population
+// on it is placed with the Organization the account read is in
+// (ring.ServiceOrganisationWorkload), in the order the row names its
+// services: each by the table of organisation workloads, where it acts
+// through its own role, or by the row of a handed service a condition
+// holds to that Organization (aws.HeldToOrganisation); and one acting
+// through the role AWS made for it in the account that manages that
+// Organization by that role's own (ring.Population.Through).
 func (r row) organisationWorkloads() []aws.Workload {
 	_, services := r.services()
 	var out []aws.Workload
 	for _, name := range services {
-		if w, ok := aws.OrganisationWorkloadOf(name); ok && r.every(name, func(p population) bool { return p.Basis == ring.ServiceOrganisationWorkload }) {
+		var w aws.Workload
+		var ok bool
+		if r.every(name, func(p population) bool {
+			if p.Through != nil {
+				w, ok = *p.Through, true
+			} else if w, ok = aws.OrganisationWorkloadOf(name); !ok {
+				w, ok = aws.HeldToOrganisation(name)
+			}
+			return ok && p.Basis == ring.ServiceOrganisationWorkload
+		}) {
 			out = append(out, w)
 		}
 	}
@@ -919,8 +953,8 @@ func (r row) organisationWorkloads() []aws.Workload {
 
 // organisationService is the one service whose populations are every
 // population of the row, each placed with the Organization the account
-// read is in, for which the service acts through its own role
-// (organisationWorkloads); ok is false for any other row.
+// read is in, for which the service acts (organisationWorkloads); ok is
+// false for any other row.
 func (r row) organisationService() (service string, ok bool) {
 	listed := r.organisationWorkloads()
 	if len(listed) != 1 || slices.ContainsFunc(r.populations(), func(p population) bool { return p.Basis != ring.ServiceOrganisationWorkload }) {
@@ -934,7 +968,7 @@ func (r row) organisationService() (service string, ok bool) {
 func (r row) every(name string, is func(population) bool) bool {
 	found := false
 	for _, p := range r.populations() {
-		if string(p.grant.issuer) != aws.ServiceIssuerPrefix+name {
+		if p.service() != name {
 			continue
 		}
 		if !is(p) {

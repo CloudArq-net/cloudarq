@@ -1,0 +1,2 @@
+exit 0
+cloudarq admits: the collector was refused "account:ListRegions": "AccessDeniedException: User: arn:aws:iam::123456789012:user/(removed) is not authorized to perform: account:ListRegions"

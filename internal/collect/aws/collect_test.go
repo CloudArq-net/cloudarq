@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"runtime"
@@ -46,6 +45,19 @@ type stand struct {
 	aliases      func() (int, string)
 	organization func() (int, string)
 	page         func(n int, marker string) (int, string)
+	// providers answers ListSAMLProviders, and provider GetSAMLProvider of
+	// the ARN named (providers_test.go); nil is an account with none.
+	providers func() (int, string)
+	provider  func(arn string) (int, string)
+	// getRole answers GetRole of the role named (use_test.go); nil where
+	// the collector has no reason to ask it.
+	getRole func(name string) (int, string)
+	// generate answers GenerateServiceLastAccessedDetails of the role ARN
+	// named, and details GetServiceLastAccessedDetails of the job named, at
+	// the marker given, the nth time that job is asked (services_test.go);
+	// nil where the collector has no reason to ask them.
+	generate func(arn string) (int, string)
+	details  func(job, marker string, n int) (int, string)
 }
 
 // organizationsTarget prefixes the action an Organizations request names in
@@ -85,6 +97,50 @@ func (s *stand) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/x-amz-json-1.1"
 	case "ListRoles":
 		status, body = s.page(pages, r.PostForm.Get("Marker"))
+	case "ListSAMLProviders":
+		status, body = providersXML()
+		if s.providers != nil {
+			status, body = s.providers()
+		}
+	case "GetSAMLProvider":
+		if s.provider == nil {
+			s.t.Errorf("the collector asked GetSAMLProvider of %+q, which it has no reason to", asked.Get("SAMLProviderArn"))
+			status, body = 400, refusedXML("InvalidAction", "not scripted")
+			break
+		}
+		status, body = s.provider(asked.Get("SAMLProviderArn"))
+	case "GetRole":
+		if s.getRole == nil {
+			s.t.Errorf("the collector asked GetRole of %+q, which it has no reason to", asked.Get("RoleName"))
+			status, body = 400, refusedXML("InvalidAction", "not scripted")
+			break
+		}
+		status, body = s.getRole(asked.Get("RoleName"))
+	case "GenerateServiceLastAccessedDetails":
+		if s.generate == nil {
+			s.t.Errorf("the collector started a last-accessed job for %+q, which it has no reason to", asked.Get("Arn"))
+			status, body = 400, refusedXML("InvalidAction", "not scripted")
+			break
+		}
+		if got := asked.Get("Granularity"); got != "SERVICE_LEVEL" {
+			s.t.Errorf("the job for %+q was started at the granularity %+q, not SERVICE_LEVEL", asked.Get("Arn"), got)
+		}
+		status, body = s.generate(asked.Get("Arn"))
+	case "GetServiceLastAccessedDetails":
+		if s.details == nil {
+			s.t.Errorf("the collector asked for the job %+q, which it has no reason to", asked.Get("JobId"))
+			status, body = 400, refusedXML("InvalidAction", "not scripted")
+			break
+		}
+		job, n := asked.Get("JobId"), 0
+		s.mu.Lock()
+		for _, form := range s.asked {
+			if form.Get("Action") == "GetServiceLastAccessedDetails" && form.Get("JobId") == job {
+				n++
+			}
+		}
+		s.mu.Unlock()
+		status, body = s.details(job, asked.Get("Marker"), n)
 	default:
 		s.t.Errorf("the collector asked for %+q, which it has no reason to", asked.Get("Action"))
 		status, body = 400, refusedXML("InvalidAction", "not scripted")
@@ -181,20 +237,19 @@ func standing(t *testing.T) *stand {
 	}
 }
 
-// reader points real SDK clients at the stand, one attempt each, so what
+// reader gives real SDK clients the stand's answers, one attempt each, so what
 // the collector makes of an answer is what the SDK made of IAM's XML.
-func reader(t *testing.T, s *stand, explain *bytes.Buffer) Reader {
-	server := httptest.NewServer(s)
-	t.Cleanup(server.Close)
+func reader(s *stand, explain *bytes.Buffer) Reader {
 	settings := sdk.Config{
+		HTTPClient:       inProcess{s},
 		Region:           "us-east-1",
 		Credentials:      credentials.NewStaticCredentialsProvider("AKIDEXAMPLE", "secret", ""),
 		RetryMaxAttempts: 1,
 	}
 	r := Reader{
-		STS:           sts.NewFromConfig(settings, func(o *sts.Options) { o.BaseEndpoint = sdk.String(server.URL) }),
-		IAM:           iam.NewFromConfig(settings, func(o *iam.Options) { o.BaseEndpoint = sdk.String(server.URL) }),
-		Organizations: organizations.NewFromConfig(settings, func(o *organizations.Options) { o.BaseEndpoint = sdk.String(server.URL) }),
+		STS:           sts.NewFromConfig(settings),
+		IAM:           iam.NewFromConfig(settings),
+		Organizations: organizations.NewFromConfig(settings),
 		Clock:         func() time.Time { return stamp },
 		Collector:     "cloudarq-collect test",
 	}
@@ -206,7 +261,7 @@ func reader(t *testing.T, s *stand, explain *bytes.Buffer) Reader {
 
 func collected(t *testing.T, s *stand) Bundle {
 	t.Helper()
-	bundle, err := reader(t, s, nil).Collect(context.Background())
+	bundle, err := reader(s, nil).Collect(context.Background())
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
@@ -345,11 +400,77 @@ func TestAMarkerThatNeverEndsStopsAtTheCeilingAndSaysSo(t *testing.T) {
 	s := standing(t)
 	s.page = func(int, string) (int, string) { return pageXML(true, "again", roleXML("loop", githubPolicy)) }
 	bundle := collected(t, s)
-	if len(bundle.Pages) != MaxPages || len(bundle.Limits) != 1 || !strings.Contains(bundle.Limits[0], "still truncated after 100 pages") {
+	// IAM's quota of roles in an account goes up to 10,000
+	if len(bundle.Pages) != MaxPages || len(bundle.Limits) != 1 ||
+		bundle.Limits[0] != "iam:ListRoles was still truncated after 100 pages; IAM holds up to 10,000 roles in an account, so the collector stopped there" {
 		t.Fatalf("%d pages, limits %+q", len(bundle.Pages), bundle.Limits)
 	}
 	if !bundle.Partial() {
 		t.Fatal("a capped read is not partial")
+	}
+}
+
+// "When IsTruncated is true, this element is present", so a page of roles with
+// a marker is not the last one, and one that promises more without a marker
+// gives nothing to ask for it by.
+// https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListRoles.html
+func TestAPageOfRolesIsTheLastOneOnlyWithNeitherAMarkerNorTruncated(t *testing.T) {
+	s := standing(t)
+	s.page = func(_ int, marker string) (int, string) {
+		if marker == "" {
+			return pageXML(false, "m", roleXML("a", githubPolicy))
+		}
+		return pageXML(false, "", roleXML("b", githubPolicy))
+	}
+	if bundle := collected(t, s); bundle.Roles() != 2 || len(bundle.Pages) != 2 || bundle.Partial() {
+		t.Errorf("%d roles in %d pages, partial %v", bundle.Roles(), len(bundle.Pages), bundle.Partial())
+	}
+
+	s = standing(t)
+	s.page = func(int, string) (int, string) { return pageXML(true, "", roleXML("a", githubPolicy)) }
+	bundle := collected(t, s)
+	if want := []string{"iam:ListRoles said that more follows page 1 and gave no marker to ask for it by, so the collector stopped there"}; bundle.Roles() != 1 || !slices.Equal(bundle.Limits, want) {
+		t.Errorf("%d roles, limits %+q, want one and %+q", bundle.Roles(), bundle.Limits, want)
+	}
+}
+
+// The one alias an account can have can come after a page with none: "IAM
+// might return fewer than the MaxItems number of results even when there are
+// more results available".
+// https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListAccountAliases.html
+func TestTheAliasIsReadFromThePageItIsOn(t *testing.T) {
+	aliases := func(truncated bool, marker, alias string) string {
+		return fmt.Sprintf(`<ListAccountAliasesResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><ListAccountAliasesResult>`+
+			`<IsTruncated>%t</IsTruncated>%s<AccountAliases>%s</AccountAliases></ListAccountAliasesResult></ListAccountAliasesResponse>`, truncated, marker, alias)
+	}
+	const next, named = "<Marker>m</Marker>", "<member>production</member>"
+	for _, c := range []struct {
+		name   string
+		pages  []string
+		alias  string
+		limits []string
+	}{
+		{"on the second page", []string{aliases(true, next, ""), aliases(false, "", named)}, "production", nil},
+		{"after a marker alone", []string{aliases(false, next, ""), aliases(false, "", named)}, "production", nil},
+		{"on no page", []string{aliases(true, next, ""), aliases(false, "", "")}, "", nil},
+		{"on a page that is not the last", []string{aliases(true, next, named)}, "production", nil},
+		{"more, and no marker", []string{aliases(true, "", "")}, "",
+			[]string{"iam:ListAccountAliases said that more follows page 1 and gave no marker to ask for it by, so the collector stopped there"}},
+	} {
+		s, asked := standing(t), 0
+		s.aliases = func() (int, string) {
+			asked++
+			return 200, c.pages[min(asked, len(c.pages))-1]
+		}
+		bundle := collected(t, s)
+		if sdk.ToString(bundle.Alias) != c.alias || !slices.Equal(bundle.Limits, c.limits) || asked != len(c.pages) || len(bundle.Refused) != 0 {
+			t.Errorf("%s: the alias %+q after %d pages, limits %+q, refused %+v", c.name, sdk.ToString(bundle.Alias), asked, bundle.Limits, bundle.Refused)
+		}
+	}
+	s := standing(t)
+	s.aliases = func() (int, string) { return 200, aliases(true, next, "") }
+	if bundle := collected(t, s); len(bundle.Limits) != 1 || !strings.Contains(bundle.Limits[0], "iam:ListAccountAliases was still truncated after 100 pages") {
+		t.Errorf("limits %+q", bundle.Limits)
 	}
 }
 
@@ -372,7 +493,7 @@ func TestWithoutTheAccountThereIsNoBundle(t *testing.T) {
 		return 403, `<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><Error><Type>Sender</Type>` +
 			`<Code>InvalidClientTokenId</Code><Message>The security token included in the request is invalid.</Message></Error></ErrorResponse>`
 	}
-	_, err := reader(t, s, nil).Collect(context.Background())
+	_, err := reader(s, nil).Collect(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "InvalidClientTokenId") {
 		t.Fatalf("err = %v", err)
 	}
@@ -381,10 +502,10 @@ func TestWithoutTheAccountThereIsNoBundle(t *testing.T) {
 	}
 }
 
-func TestTheCallsAreTheFourReadsAndNothingElse(t *testing.T) {
+func TestTheCallsAreTheFiveReadsAndNothingElse(t *testing.T) {
 	s := standing(t)
 	collected(t, s)
-	if got := strings.Join(s.actions(), ","); got != "GetCallerIdentity,ListAccountAliases,DescribeOrganization,ListRoles" {
+	if got := strings.Join(s.actions(), ","); got != "GetCallerIdentity,ListAccountAliases,DescribeOrganization,ListRoles,ListSAMLProviders" {
 		t.Fatalf("the collector asked %s", got)
 	}
 }
@@ -395,7 +516,7 @@ func TestExplainNamesEachCallBeforeItIsMade(t *testing.T) {
 	s.journal = &journal
 	var explained journalWriter
 	explained.journal = &journal
-	r := reader(t, s, nil)
+	r := reader(s, nil)
 	r.Explain = &explained
 	if _, err := r.Collect(context.Background()); err != nil {
 		t.Fatal(err)
@@ -409,6 +530,8 @@ func TestExplainNamesEachCallBeforeItIsMade(t *testing.T) {
 		"asked DescribeOrganization",
 		"said cloudarq-collect: calling iam:ListRoles: page 1 of the roles and their trust policies",
 		"asked ListRoles",
+		"said cloudarq-collect: calling iam:ListSAMLProviders: the account's SAML sign-in providers",
+		"asked ListSAMLProviders",
 	}
 	if strings.Join(journal, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the journal is\n%s", strings.Join(journal, "\n"))
@@ -734,7 +857,7 @@ func TestAnUnansweredCallSaysTheHomeDirectoryAsATilde(t *testing.T) {
 	} else {
 		t.Setenv("HOME", home)
 	}
-	r := reader(t, standing(t), nil)
+	r := reader(standing(t), nil)
 	r.Home = home
 	r.IAM = iam.New(r.IAM.Options(), func(o *iam.Options) {
 		o.Credentials = sdk.NewCredentialsCache(ssocreds.New(nil, account, "ReadOnly", "https://example.awsapps.com/start"))
@@ -743,7 +866,7 @@ func TestAnUnansweredCallSaysTheHomeDirectoryAsATilde(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bundle.Refused) != 2 {
+	if len(bundle.Refused) != 3 {
 		t.Fatalf("refused %+v", bundle.Refused)
 	}
 	for _, refused := range bundle.Refused {
@@ -782,7 +905,7 @@ func TestACredentialProcessesOutputIsNeverKept(t *testing.T) {
 		t.Fatalf("the credential process's failure does not say what it wrote, so this test shows nothing: %v", err)
 	}
 
-	r := reader(t, standing(t), nil)
+	r := reader(standing(t), nil)
 	refreshed := sdk.NewCredentialsCache(process)
 	r.IAM = iam.New(r.IAM.Options(), func(o *iam.Options) { o.Credentials = refreshed })
 	r.Organizations = organizations.New(r.Organizations.Options(), func(o *organizations.Options) { o.Credentials = refreshed })
@@ -795,6 +918,7 @@ func TestACredentialProcessesOutputIsNeverKept(t *testing.T) {
 		{Call: "iam:ListAccountAliases", Code: "Unanswered", Message: said},
 		{Call: "organizations:DescribeOrganization", Code: "Unanswered", Message: said},
 		{Call: "iam:ListRoles", Code: "Unanswered", Message: said},
+		{Call: "iam:ListSAMLProviders", Code: "Unanswered", Message: said},
 	}
 	if !slices.Equal(bundle.Refused, want) {
 		t.Errorf("refused %+v\nwant %+v", bundle.Refused, want)
@@ -822,14 +946,14 @@ func (f failingClient) Do(*http.Request) (*http.Response, error) { return nil, e
 // ListAccountAliases.
 func unansweredWith(t *testing.T, home, said string) string {
 	t.Helper()
-	r := reader(t, standing(t), nil)
+	r := reader(standing(t), nil)
 	r.Home = home
 	r.IAM = iam.New(r.IAM.Options(), func(o *iam.Options) { o.HTTPClient = failingClient{said} })
 	bundle, err := r.Collect(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bundle.Refused) != 2 || bundle.Refused[0].Call != "iam:ListAccountAliases" || bundle.Refused[0].Code != "Unanswered" {
+	if len(bundle.Refused) != 3 || bundle.Refused[0].Call != "iam:ListAccountAliases" || bundle.Refused[0].Code != "Unanswered" {
 		t.Fatalf("refused %+v", bundle.Refused)
 	}
 	heldToTheGrammar(t, bundle)
@@ -904,7 +1028,7 @@ func TestTheHomeDirectoryIsTakenOutOfUnansweredWords(t *testing.T) {
 func TestARefusalFromAWSNamingTheHomeIsLeftAsAWSWroteIt(t *testing.T) {
 	s := standing(t)
 	s.aliases = func() (int, string) { return 403, refusedXML("AccessDenied", "User: reader may not read /srv/jane") }
-	r := reader(t, s, nil)
+	r := reader(s, nil)
 	r.Home = "/srv/jane"
 	bundle, err := r.Collect(context.Background())
 	if err != nil {

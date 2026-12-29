@@ -1,0 +1,85 @@
+{
+ "Version": "2012-10-17",
+ "Statement": [
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+   },
+   "Action": "sts:AssumeRoleWithWebIdentity",
+   "Condition": {
+    "StringEquals": {
+     "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+     "token.actions.githubusercontent.com:sub": "repo:acme/app:ref:refs/heads/main"
+    }
+   }
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Federated": "arn:aws:iam::123456789012:oidc-provider/app.terraform.io"
+   },
+   "Action": "sts:AssumeRoleWithWebIdentity",
+   "Condition": {
+    "StringEquals": {
+     "app.terraform.io:aud": "aws.workload.identity"
+    },
+    "StringLike": {
+     "app.terraform.io:sub": "organization:acme:project:web:workspace:prod:run_phase:*"
+    }
+   }
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "AWS": "arn:aws:iam::111122223333:role/reader"
+   },
+   "Action": "sts:AssumeRole"
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
+   },
+   "Action": "sts:AssumeRoleWithWebIdentity",
+   "Condition": {
+    "StringEquals": {
+     "oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:aud": "sts.amazonaws.com",
+     "oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE:sub": "system:serviceaccount:shop:orders"
+    }
+   }
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Service": "s3.amazonaws.com"
+   },
+   "Action": "sts:AssumeRole"
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Federated": "arn:aws:iam::123456789012:saml-provider/Okta"
+   },
+   "Action": "sts:AssumeRoleWithSAML",
+   "Condition": {
+    "StringEquals": {
+     "SAML:aud": "https://signin.aws.amazon.com/saml"
+    }
+   }
+  },
+  {
+   "Effect": "Allow",
+   "Principal": {
+    "Federated": "arn:aws:iam::123456789012:oidc-provider/gitlab.com"
+   },
+   "Action": "sts:AssumeRoleWithWebIdentity",
+   "Condition": {
+    "StringEquals": {
+     "gitlab.com:aud": "https://gitlab.com",
+     "gitlab.com:sub": "project_path:acme/app:ref_type:branch:ref:main"
+    }
+   }
+  }
+ ]
+}

@@ -11,7 +11,7 @@ jobs:
     # The runner the repository's CI_RUNNER variable names, as JSON, or
     # GitHub's where none is set.
     runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -56,7 +56,25 @@ jobs:
         run: make cover
       - name: the collector, a module of its own, verifies, builds, vets and passes
         run: make collect
+      # install.sh is read as POSIX sh, as its first line says, since curl |
+      # sh runs it in whatever sh the machine has; the rest as bash.
+      # The step brings its own shellcheck, and stops unless the file's
+      # SHA-256 is the one below, so every runner checks with the same one.
+      - name: the install, signing, wheel and page-check scripts pass shellcheck at warning level
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$RUNNER_TEMP/shellcheck.tar.gz" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz
+          echo "b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6  $RUNNER_TEMP/shellcheck.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" -S warning scripts/install/*.sh scripts/release/*.sh scripts/pypi/*.sh scripts/aws-services/*.sh
       - name: install.sh, as curl | sh runs it, installs only a binary SHA256SUMS confirms
         run: scripts/install/install_test.sh
+      - name: the wheels pip installs hold a release's binaries byte for byte, and pip installs them
+        run: scripts/pypi/wheels_test.sh
+      - name: the macOS files are signed and notarised only with all six Apple secrets, and a release goes on without them
+        run: scripts/release/mac-sign_test.sh
+      - name: a release's run stops unless its two environments stand with their rules
+        run: scripts/release/environments_test.sh
+      - name: the check that reads AWS's pages again names each sentence gone from its page
+        run: scripts/aws-services/check_test.sh
       - name: no secret, routable IP address or .env file is committed
         run: ./scripts/preflight.sh

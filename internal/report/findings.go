@@ -3,10 +3,10 @@ package report
 import (
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/evidence/sha256"
 	"github.com/CloudArq-net/cloudarq/internal/jsonread"
@@ -35,14 +35,19 @@ const (
 	FindingsFormat = "cloudarq.findings/v1"
 )
 
-// MaxBundleBytes bounds the bundle read. IAM holds at most 5,000 roles in an
-// account, each trust policy at most 4,096 characters, which written out
-// with each role's other fields comes to about 30 MB; a file past this
-// bound is not one account's roles.
+// MaxBundleBytes bounds the bundle read. IAM holds at most 10,000 roles in an
+// account (MaxBundleRoles), and a trust policy at most 2,048 characters at the
+// default quota, which is about 20 MB of policies, before what JSON's escapes
+// and each role's other fields add. An account at IAM's largest quotas, or
+// one whose roles each list many services, can be past the bound, and is
+// refused rather than read in part.
 const MaxBundleBytes = 64 << 20
 
-// MaxBundleRoles is IAM's ceiling on the roles in one account.
-const MaxBundleRoles = 5000
+// MaxBundleRoles is IAM's ceiling on the roles in one account: "Roles per
+// account", default quota 1000, maximum quota 10000
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html,
+// read on 2026-12-22).
+const MaxBundleRoles = 10000
 
 // Bundle is a collector's bundle as the engine reads it: whose roles they
 // are, the AWS Organization that account is in, the roles, and what the
@@ -55,9 +60,12 @@ type Bundle struct {
 	CollectedAt  *string
 	Collector    *string
 	Roles        []BundleRole
-	Refused      []BundleRefusal
-	Limits       []string
-	digest       [sha256.Size]byte
+	// SAMLProviders are the account's SAML sign-in providers, nil where the
+	// bundle does not say which it has.
+	SAMLProviders *[]SAMLProvider
+	Refused       []BundleRefusal
+	Limits        []string
+	digest        [sha256.Size]byte
 	// identityCenter is the providers recognised as the ones the account's
 	// IAM Identity Center roles trust, read once with the roles, since every
 	// role's answer recognises them.
@@ -88,6 +96,18 @@ type BundleRole struct {
 	Path     *string
 	Document []byte
 	Managed  *Managed
+	// Use is when AWS last recorded the role used, as GetRole's
+	// RoleLastUsed beside it in the bundle says (use.go); nil where the
+	// bundle carries none, which is not read.
+	Use *Use
+	// Services is which services AWS recorded the role used with, as the
+	// last-accessed job's answer beside it says (services.go); nil where
+	// the bundle carries none, which is not read.
+	Services *Services
+	// UseNotRead and ServicesNotRead are why the collector did not read each,
+	// in its words and without the people AWS's name, and "" where the bundle
+	// does not say (notRead).
+	UseNotRead, ServicesNotRead string
 }
 
 // Organization is what a bundle says of the AWS Organization its account is
@@ -148,12 +168,31 @@ type collected struct {
 		Roles *[]struct {
 			Path                     *string `json:"Path"`
 			RoleName                 string  `json:"RoleName"`
+			RoleID                   string  `json:"RoleId"`
 			Arn                      string  `json:"Arn"`
+			CreateDate               *string `json:"CreateDate"`
 			AssumeRolePolicyDocument *string `json:"AssumeRolePolicyDocument"`
+			// RoleLastUsed is GetRole's, which the collector keeps beside
+			// the role ListRoles listed, when it asked GetRole of it.
+			RoleLastUsed *recordedUse `json:"RoleLastUsed"`
+			// ServiceLastAccessedDetails is the last-accessed job's
+			// answer, which the collector keeps beside the role when it
+			// ran the job for it.
+			ServiceLastAccessedDetails *recordedServices `json:"ServiceLastAccessedDetails"`
+			// LastUseNotRead and ServicesNotRead are the collector's own: why
+			// it did not read the one, or the other.
+			LastUseNotRead  *string `json:"last_use_not_read"`
+			ServicesNotRead *string `json:"services_not_read"`
 		} `json:"Roles"`
 		IsTruncated *bool `json:"IsTruncated"`
 	} `json:"pages"`
-	Refused []struct {
+	// Regions is account:ListRegions's answer, which the collector keeps
+	// when it read the account's Regions (regions.go).
+	Regions *[]recordedRegion `json:"regions"`
+	// SAMLProviders is what the collector read of the account's SAML sign-in
+	// providers (samlproviders.go).
+	SAMLProviders *[]recordedProvider `json:"saml_providers"`
+	Refused       []struct {
 		Call    string `json:"call"`
 		Code    string `json:"code"`
 		Message string `json:"message"`
@@ -165,14 +204,14 @@ type collected struct {
 // anything that is not one AWS account's bundle in the format this reads.
 func ReadBundle(raw []byte) (Bundle, error) {
 	if len(raw) > MaxBundleBytes {
-		return Bundle{}, fmt.Errorf("this file is larger than %d MB, more than one AWS account's roles make, so it is not a bundle cloudarq-collect wrote", MaxBundleBytes>>20)
+		return Bundle{}, errorf.Errorf("this file is larger than %d MB, the most the engine reads of a bundle", MaxBundleBytes>>20)
 	}
 	if err := nesting(raw, MaxBundleNesting, "bundle"); err != nil {
 		return Bundle{}, err
 	}
 	var c collected
 	if err := jsonread.Unmarshal(raw, &c); err != nil {
-		return Bundle{}, fmt.Errorf("this file is not a CloudArq bundle (%v); give the engine the file cloudarq-collect aws writes", err)
+		return Bundle{}, errorf.Errorf("this file is not a CloudArq bundle (%v); give the engine the file cloudarq-collect aws writes", err)
 	}
 	// A member that differs from one read here only by case is refused
 	// before anything read is weighed, since what is read may be its.
@@ -181,36 +220,55 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	}
 	switch {
 	case c.Format == nil:
-		return Bundle{}, fmt.Errorf("this file is not a CloudArq bundle: it names no format; give the engine the file cloudarq-collect aws writes")
+		return Bundle{}, errorf.Errorf("this file is not a CloudArq bundle: it names no format; give the engine the file cloudarq-collect aws writes")
 	case *c.Format != BundleFormat:
-		return Bundle{}, fmt.Errorf("this bundle's format is %+q, and this engine reads %s; if a newer cloudarq-collect wrote it, read it with a newer engine", *c.Format, BundleFormat)
+		return Bundle{}, errorf.Errorf("this bundle's format is %+q, and this engine reads %s; if a newer cloudarq-collect wrote it, read it with a newer engine", *c.Format, BundleFormat)
 	case c.Provider != "aws":
-		return Bundle{}, fmt.Errorf("this bundle is of %+q, and this engine reads bundles of AWS accounts", c.Provider)
+		return Bundle{}, errorf.Errorf("this bundle is of %+q, and this engine reads bundles of AWS accounts", c.Provider)
 	case !awsAccount(c.Account):
-		return Bundle{}, fmt.Errorf("this bundle's account %+q is not an AWS account ID, which is twelve digits", c.Account)
+		return Bundle{}, errorf.Errorf("this bundle's account %+q is not an AWS account ID, which is twelve digits", c.Account)
 	case c.Partition == "" || strings.ContainsAny(c.Partition, ":/"):
-		return Bundle{}, fmt.Errorf("this bundle's partition %+q is not an AWS partition such as aws", c.Partition)
+		return Bundle{}, errorf.Errorf("this bundle's partition %+q is not an AWS partition such as aws", c.Partition)
 	}
 	b := Bundle{
 		Account: c.Account, Partition: c.Partition, Alias: c.Alias, CollectedAt: c.CollectedAt, Collector: c.Collector,
 		Roles: []BundleRole{}, Refused: []BundleRefusal{}, Limits: []string{}, digest: sha256.Sum256(raw),
 	}
+	// A refusal's code and message are read through the strip, as are a limit
+	// and why a role's last use or services were not read (notRead), and no other text of
+	// the bundle: a bundle written before the collector took the person out of
+	// what AWS refused still names them, and the engine reads every bundle.
+	// The digest above is of the file as given, names and all.
+	for _, r := range c.Refused {
+		b.Refused = append(b.Refused, BundleRefusal{Call: r.Call, Code: withoutPeople(r.Code), Message: withoutPeople(r.Message)})
+	}
+	// the Regions the account may use, which every role's use is said
+	// against
+	regions, err := regionsOf(c.Regions, c.Partition, b.Refused)
+	if err != nil {
+		return Bundle{}, err
+	}
+	theirs := "arn:" + c.Partition + ":iam::" + c.Account + ":saml-provider/"
+	if b.SAMLProviders, err = samlProvidersOf(c.SAMLProviders, theirs, b.Refused); err != nil {
+		return Bundle{}, err
+	}
 	prefix := "arn:" + c.Partition + ":iam::" + c.Account + ":role/"
 	seen := map[string]bool{}
+	var used []roleFacts
 	for _, page := range c.Pages {
 		if page == nil || page.Roles == nil {
 			continue
 		}
 		for _, role := range *page.Roles {
 			if !strings.HasPrefix(role.Arn, prefix) {
-				return Bundle{}, fmt.Errorf("the role %+q is not a role of account %s, so this bundle is not one account's", role.Arn, c.Account)
+				return Bundle{}, errorf.Errorf("the role %+q is not a role of account %s, so this bundle is not one account's", role.Arn, c.Account)
 			}
 			if seen[role.Arn] {
-				return Bundle{}, fmt.Errorf("the role %+q appears twice in this bundle", role.Arn)
+				return Bundle{}, errorf.Errorf("the role %+q appears twice in this bundle", role.Arn)
 			}
 			seen[role.Arn] = true
 			if name := role.Arn[strings.LastIndexByte(role.Arn, '/')+1:]; role.RoleName != name {
-				return Bundle{}, fmt.Errorf("the role %+q is listed with the name %+q, and its ARN ends in %+q, so this bundle is not as cloudarq-collect wrote it", role.Arn, role.RoleName, name)
+				return Bundle{}, errorf.Errorf("the role %+q is listed with the name %+q, and its ARN ends in %+q, so this bundle is not as cloudarq-collect wrote it", role.Arn, role.RoleName, name)
 			}
 			if role.Path != nil {
 				if err := listedPath(*role.Path, role.Arn, prefix); err != nil {
@@ -221,21 +279,32 @@ func ReadBundle(raw []byte) (Bundle, error) {
 			if role.AssumeRolePolicyDocument != nil {
 				document = []byte(*role.AssumeRolePolicyDocument)
 			}
-			b.Roles = append(b.Roles, BundleRole{Arn: role.Arn, Name: role.RoleName, Path: role.Path, Document: document})
+			services, err := servicesUsedOf(role.Arn, role.ServiceLastAccessedDetails)
+			if err != nil {
+				return Bundle{}, err
+			}
+			use, err := useOf(role.Arn, role.RoleLastUsed)
+			if err != nil {
+				return Bundle{}, err
+			}
+			created := instant(role.CreateDate)
+			if created != nil && *created == noDate {
+				// how the collector writes a role IAM listed with no date
+				created = nil
+			}
+			useNotRead, servicesNotRead := notRead(role.LastUseNotRead), notRead(role.ServicesNotRead)
+			used = append(used, roleFacts{name: role.RoleName, id: role.RoleID, created: created, use: use, services: services, useNotRead: useNotRead, servicesNotRead: servicesNotRead})
+			b.Roles = append(b.Roles, BundleRole{Arn: role.Arn, Name: role.RoleName, Path: role.Path, Document: document, Use: use, Services: services, UseNotRead: useNotRead, ServicesNotRead: servicesNotRead})
 		}
 	}
 	if len(b.Roles) > MaxBundleRoles {
-		return Bundle{}, fmt.Errorf("this bundle holds %d roles, more than the %d IAM holds in one account", len(b.Roles), MaxBundleRoles)
+		return Bundle{}, errorf.Errorf("this bundle holds %d roles, more than the %d IAM holds in one account", len(b.Roles), MaxBundleRoles)
 	}
-	b.identityCenter = identityCenterProviders(b.Roles, "arn:"+c.Partition+":iam::"+c.Account+":saml-provider/")
-	// A refusal's message is the one text of the bundle read through the
-	// strip: a bundle written before the collector took the person out of
-	// what AWS refused still names them, and the engine reads every bundle.
-	// The digest above is of the file as given, names and all.
-	for _, r := range c.Refused {
-		b.Refused = append(b.Refused, BundleRefusal{Call: r.Call, Code: r.Code, Message: withoutPeople(r.Message)})
+	sayUse(used, instant(c.CollectedAt), regions, b.Refused)
+	b.identityCenter = identityCenterProviders(b.Roles, b.Partition, theirs)
+	for _, limit := range c.Limits {
+		b.Limits = append(b.Limits, withoutPeople(limit))
 	}
-	b.Limits = append(b.Limits, c.Limits...)
 	b.rolesNotWhole = c.rolesNotWhole()
 	b.rolesUnrecorded = c.rolesUnrecorded() && !c.rolesSaidNotWhole()
 	org, err := c.organization(b.Refused)
@@ -248,9 +317,9 @@ func ReadBundle(raw []byte) (Bundle, error) {
 	// account is in where its service acts for it, so it is said once the
 	// memberships are read, and the account's being in none where AWS
 	// answered so
-	organisation := ring.HeldIn(b.Account, b.members)
+	in := ring.Facts{Organisation: ring.HeldIn(b.Account, b.members), InNoOrganisation: b.inNoOrganisation(), Partition: b.Partition}
 	for i, role := range b.Roles {
-		b.Roles[i].Managed = managedBy(role.Path, role.Document, organisation, b.inNoOrganisation())
+		b.Roles[i].Managed = managedBy(role.Path, role.Document, in, b.Organization.Status == orgRefused)
 	}
 	return b, nil
 }
@@ -416,28 +485,28 @@ func (c collected) organization(refused []BundleRefusal) (Organization, error) {
 	names := o.ID != "" || o.Arn != "" || o.ManagementAccount != "" || o.ManagementAccountArn != "" || o.FeatureSet != ""
 	switch {
 	case o.Status != orgMember && o.Status != orgNone && o.Status != orgRefused:
-		return Organization{}, fmt.Errorf(org+"says %+q, which is none of member, not-a-member and refused, so this bundle is not as cloudarq-collect wrote it", o.Status)
+		return Organization{}, errorf.Errorf(org+"says %+q, which is none of member, not-a-member and refused, so this bundle is not as cloudarq-collect wrote it", o.Status)
 	case o.Status == orgRefused && !listed:
-		return Organization{}, fmt.Errorf(org+"says refused, and the bundle lists no refusal of %s, so this bundle is not as cloudarq-collect wrote it", describeCall)
+		return Organization{}, errorf.Errorf(org+"says refused, and the bundle lists no refusal of %s, so this bundle is not as cloudarq-collect wrote it", describeCall)
 	case o.Status != orgRefused && listed:
-		return Organization{}, fmt.Errorf(org+"says %s, and the bundle lists %s as refused, so this bundle is not as cloudarq-collect wrote it", o.Status, describeCall)
+		return Organization{}, errorf.Errorf(org+"says %s, and the bundle lists %s as refused, so this bundle is not as cloudarq-collect wrote it", o.Status, describeCall)
 	case o.Status != orgMember && names:
-		return Organization{}, fmt.Errorf(org+"says %s and names an organization, so this bundle is not as cloudarq-collect wrote it", o.Status)
+		return Organization{}, errorf.Errorf(org+"says %s and names an organization, so this bundle is not as cloudarq-collect wrote it", o.Status)
 	case o.Status != orgMember:
 		return Organization{Status: o.Status}, nil
 	case !organizationID(o.ID):
-		return Organization{}, fmt.Errorf(org+"ID %+q is not one AWS writes, o- followed by 10 to 32 lower-case letters or digits", o.ID)
+		return Organization{}, errorf.Errorf(org+"ID %+q is not one AWS writes, o- followed by 10 to 32 lower-case letters or digits", o.ID)
 	case !awsAccount(o.ManagementAccount):
-		return Organization{}, fmt.Errorf(org+"names the management account %+q, which is not an AWS account ID, twelve digits", o.ManagementAccount)
+		return Organization{}, errorf.Errorf(org+"names the management account %+q, which is not an AWS account ID, twelve digits", o.ManagementAccount)
 	}
 	arn := "arn:" + c.Partition + ":organizations::" + o.ManagementAccount + ":"
 	switch {
 	case o.Arn != arn+"organization/"+o.ID:
-		return Organization{}, fmt.Errorf(org+"ARN %+q is not the ARN of %s, managed by %s in %s, which AWS writes %+q", o.Arn, o.ID, o.ManagementAccount, c.Partition, arn+"organization/"+o.ID)
+		return Organization{}, errorf.Errorf(org+"ARN %+q is not the ARN of %s, managed by %s in %s, which AWS writes %+q", o.Arn, o.ID, o.ManagementAccount, c.Partition, arn+"organization/"+o.ID)
 	case o.ManagementAccountArn != arn+"account/"+o.ID+"/"+o.ManagementAccount:
-		return Organization{}, fmt.Errorf(org+"management account's ARN %+q is not the ARN of %s in %s, which AWS writes %+q", o.ManagementAccountArn, o.ManagementAccount, o.ID, arn+"account/"+o.ID+"/"+o.ManagementAccount)
+		return Organization{}, errorf.Errorf(org+"management account's ARN %+q is not the ARN of %s in %s, which AWS writes %+q", o.ManagementAccountArn, o.ManagementAccount, o.ID, arn+"account/"+o.ID+"/"+o.ManagementAccount)
 	case !featureSet(o.FeatureSet):
-		return Organization{}, fmt.Errorf(org+"feature set %+q is not one AWS writes, a word of capitals and underscores such as ALL", o.FeatureSet)
+		return Organization{}, errorf.Errorf(org+"feature set %+q is not one AWS writes, a word of capitals and underscores such as ALL", o.FeatureSet)
 	}
 	return Organization{Status: orgMember, ID: o.ID, ManagementAccount: o.ManagementAccount, FeatureSet: o.FeatureSet}, nil
 }
@@ -471,15 +540,15 @@ const maxPathLength = 512
 // refuses the whole bundle, as a stranger's role does.
 func listedPath(path, arn, prefix string) error {
 	if !iamPath(path) {
-		return fmt.Errorf(`the role %+q is listed with the path %+q, which IAM does not write: a path is "/" alone, or printable ASCII between a leading and a trailing "/"`, arn, path)
+		return errorf.Errorf(`the role %+q is listed with the path %+q, which IAM does not write: a path is "/" alone, or printable ASCII between a leading and a trailing "/"`, arn, path)
 	}
 	if len(path) > maxPathLength {
-		return fmt.Errorf("the role %+q is listed with a path of %d characters, longer than the %d IAM allows", arn, len(path), maxPathLength)
+		return errorf.Errorf("the role %+q is listed with a path of %d characters, longer than the %d IAM allows", arn, len(path), maxPathLength)
 	}
 	resource := strings.TrimPrefix(arn, prefix)
 	named := "/" + resource[:strings.LastIndexByte(resource, '/')+1]
 	if path != named {
-		return fmt.Errorf("the role %+q is listed with the path %+q, and its ARN names the path %+q, so this bundle is not as cloudarq-collect wrote it", arn, path, named)
+		return errorf.Errorf("the role %+q is listed with the path %+q, and its ARN names the path %+q, so this bundle is not as cloudarq-collect wrote it", arn, path, named)
 	}
 	return nil
 }
@@ -551,6 +620,7 @@ func AppendFindings(dst, bundle, owners []byte, engine string) []byte {
 	e.optional("collector", b.Collector)
 	e.str("engine", engine)
 	e.str("bundle_sha256", hex.EncodeToString(b.digest[:]))
+	e.samlProviders(b.SAMLProviders)
 	e.key("roles")
 	e.b = append(e.b, '[')
 	for i, role := range b.Roles {
@@ -561,11 +631,18 @@ func AppendFindings(dst, bundle, owners []byte, engine string) []byte {
 		e.optional("path", role.Path)
 		e.managed(role.Managed)
 		digest := sha256.Sum256(role.Document)
-		e.str("document_sha256", hex.EncodeToString(digest[:]))
+		document := hex.EncodeToString(digest[:])
+		e.str("document_sha256", document)
 		e.key("answer")
 		answer, placing := b.answered(role, owners)
 		e.answer(answer)
 		e.moves(placing.moves(asked))
+		offered := removal(role, answer, placing, document)
+		e.use(role.Use, offered)
+		e.strOmit("last_use_not_read", role.UseNotRead)
+		e.services(role.Services)
+		e.strOmit("services_not_read", role.ServicesNotRead)
+		e.removal(offered)
 		e.end(inner)
 	}
 	e.b = append(e.b, ']')
@@ -618,14 +695,39 @@ func (b Bundle) AnswerFor(role BundleRole, owners []byte) Answer {
 // bundle's roles, followed again where the bundle was not followed for
 // these owners (Following).
 func (b Bundle) answered(role BundleRole, owners []byte) (Answer, *placing) {
-	c := b.followed
-	if c == nil || b.followedFor != string(owners) {
-		c = b.following(owners)
-	}
-	a, p := answerPlacedIn(role.Document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(role), b.inNoOrganisation(), c)
+	a, p := b.unfixed(role, owners, b.callers(owners))
+	a.prove(p)
 	a.locate(b.management())
+	a.markUsed(role.Use.used())
 	a.identify(role.Arn)
 	return a, p
+}
+
+// unfixed is whom one of the bundle's roles lets in, with no fix proven
+// (answerUnfixed), and with none of its findings told where the role is,
+// whether it was used or its keys, which answered tells them; its grants to
+// roles of the bundle are followed through c. All that is said of the
+// bundle's roles is built on it, so what the bundle knows of a role is given
+// to the engine here alone.
+func (b Bundle) unfixed(role BundleRole, owners []byte, c *callers) (Answer, *placing) {
+	return answerUnfixed(role.Document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(role), whosePath(role.Arn), b.inNoOrganisation(), c)
+}
+
+// WhyUnread is why the findings give one of the bundle's roles no answer,
+// with the owners declared one a line, or "" where they give one: the
+// answer's Error, without the answer.
+func (b Bundle) WhyUnread(role BundleRole, owners []byte) string {
+	a, _ := b.unfixed(role, owners, b.callers(owners))
+	return a.Error
+}
+
+// callers is what a grant to a role of the bundle is followed through with
+// the owners declared: what Following found, or found again for others.
+func (b Bundle) callers(owners []byte) *callers {
+	if b.followed == nil || b.followedFor != string(owners) {
+		return b.following(owners)
+	}
+	return b.followed
 }
 
 // Following is the bundle with its roles followed for the owners declared,
@@ -748,13 +850,13 @@ const identityCenterPath = "/aws-reserved/sso.amazonaws.com/"
 // identity provider's metadata, for anyone who may make one (IAM's answer
 // to a test account, 2 November 2026). A trust policy carries no path, so
 // an answer to a pasted policy never recognises a provider.
-func identityCenterProviders(roles []BundleRole, prefix string) []ring.Declaration {
+func identityCenterProviders(roles []BundleRole, partition, prefix string) []ring.Declaration {
 	var out []ring.Declaration
 	for _, role := range roles {
 		if !onIdentityCenterPath(role.Path) {
 			continue
 		}
-		for _, provider := range admittingProviders(role.Document, prefix) {
+		for _, provider := range admittingProviders(role.Document, partition, prefix) {
 			// Recognised as a declaration of it reads, and only by a name
 			// IAM could have given it, so a provider no declaration could
 			// name, or no provider IAM made, is not recognised.
@@ -807,15 +909,15 @@ func onIdentityCenterPath(path *string) bool {
 }
 
 // admittingProviders is the providers of the account, by the ARN prefix
-// they share, that a trust policy admits through, when every grant of it
-// that may admit is one's: none otherwise. A grant that admits nobody, as
-// one on an action that is no sign-in of its principal does, is neither
-// one that admits nor one that keeps the others from counting, and nor is
-// a Deny; an effect the parser could not read may be an Allow, so its grant
-// must be a provider's too. A policy the engine does not read admits
-// through none.
-func admittingProviders(document []byte, prefix string) []string {
-	r, err := readPolicy(document)
+// they share, that the trust policy of a role in partition admits through,
+// when every grant of it that may admit is one's: none otherwise. A grant
+// that admits nobody, as one on an action that is no sign-in of its
+// principal does, is neither one that admits nor one that keeps the others
+// from counting, and nor is a Deny; an effect the parser could not read may
+// be an Allow, so its grant must be a provider's too. A policy the engine
+// does not read admits through none.
+func admittingProviders(document []byte, partition, prefix string) []string {
+	r, err := readPolicyIn(document, partition, nil)
 	if err != nil {
 		return nil
 	}

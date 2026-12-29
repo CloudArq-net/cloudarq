@@ -700,6 +700,30 @@ func TestATokensKindIsReadAsAWSMayReadIt(t *testing.T) {
 	}
 }
 
+// TestTheNoteOnAKeyPrintsNoAccount: the note on a condition key that may be of
+// the principal's provider or of another names the provider and not the ARN,
+// which holds the number of the account the role is in. The text answer to
+// the policies below holds no account's number.
+func TestTheNoteOnAKeyPrintsNoAccount(t *testing.T) {
+	const account = "123456789012"
+	for provider, key := range map[string]string{
+		"token.actions.githubusercontent.com/":  "token.actions.githubusercontent.com:aud",
+		"token.actions.githubusercontent.com/x": "token.actions.githubusercontent.com:8443:aud",
+		"idp.example.com":                       "idp.example.com:443",
+	} {
+		for _, effect := range []string{"Allow", "Deny"} {
+			path := filepath.Join(t.TempDir(), "policy.json")
+			if err := os.WriteFile(path, []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"`+effect+`","Principal":{"Federated":"arn:aws:iam::`+account+`:oidc-provider/`+provider+`"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"`+key+`":"sts.amazonaws.com"}}}]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := ask(t, path)
+			if got.code != 0 || !strings.Contains(got.stdout, `"oidc-provider/`+provider+`"`) || strings.Contains(got.stdout, account) {
+				t.Errorf("%s of %s on %s: exit %d, want the provider named and no account:\n%s", effect, provider, key, got.code, got.stdout)
+			}
+		}
+	}
+}
+
 // --explain says what the command will read and call before it answers,
 // and says it on standard error so that stdout stays the answer.
 func TestExplainSaysWhatItWouldDo(t *testing.T) {

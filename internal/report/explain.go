@@ -9,7 +9,6 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
-	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 	"github.com/CloudArq-net/cloudarq/internal/registry"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
@@ -68,7 +67,8 @@ type Outcome struct {
 	Effect    string `json:"effect"`
 	Exact     bool   `json:"exact"`
 	// Admitted reports that the grant admits the token: its issuer is the
-	// token's, when the token names one, and the engine's Admits holds.
+	// token's, when the token names one, and the engine's Admits holds. Of a
+	// Deny it is that the token is refused, not that it may be.
 	Admitted bool `json:"admitted"`
 	// Witness reports that the token is the grant's own witness.
 	Witness  bool      `json:"witness"`
@@ -86,14 +86,25 @@ type Outcome struct {
 	Placement []string `json:"placement,omitempty"`
 	// Values: exact, unknown.
 	PlacementState string `json:"placementState,omitempty"`
-	// notApplied is set for a Deny the parser could not fully evaluate, and
-	// so did not apply, that may name the token: what it refuses is not
-	// known, so it may refuse the token.
+	// notApplied is set for a Deny that was not applied and may name the
+	// token, so it may refuse it: one the parser could not fully evaluate, or
+	// one whose conditions no single value meets, on a claim the token carries
+	// as a list.
 	notApplied bool
+	// empty is set when the grant's set is.
+	empty bool
 	// otherKind is set when the grant trusts another kind of principal
 	// than the token describes, as ofAnotherKind says: the grant neither
 	// admits nor refuses it, and no claim is what keeps it out.
 	otherKind bool
+	// otherwise is set when the token names an issuer that is not, as written,
+	// the name the grant's principal writes (providerNamed). It is read only of
+	// a Deny that names a provider.
+	otherwise bool
+	// anotherName is set for a Deny on the token's issuer as written that only
+	// may refuse the token, since it may come through a provider of another name,
+	// and says why.
+	anotherName []Span
 	// describes is the kind of principal the token describes, as the
 	// engine reads it.
 	describes caller
@@ -226,13 +237,66 @@ func explain(policy, tokenText, owners []byte) Explanation {
 	result, heading, sentence := net(grants, e.Grants)
 	e.Result, e.Heading, e.Spans = result, stripped(heading), stripped(sentence)
 	e.Sentence = plain(e.Spans)
+	if !refusalHolds(grants, e.Grants) {
+		for i := range e.Grants {
+			if o := &e.Grants[i]; o.Admitted && o.Effect == string(trust.Deny) {
+				r.mayOnlyRefuse(&grants[i], o, e.Grants)
+			}
+		}
+	}
 	return e
 }
 
+// mayOnlyRefuse words a Deny that matches the token beside an Allow that it is
+// not sure to cover (refusalHolds), so that it says no more of the token than the
+// policy's answer does. Where the token's issuer is not the provider as written,
+// which a slash at the end alone tells apart here, iss is not evaluated; where it
+// is, the token may come through a provider of another name (throughAnother).
+func (r *reading) mayOnlyRefuse(g *Grant, o *Outcome, outcomes []Outcome) {
+	o.Admitted = false
+	if !o.otherwise {
+		o.anotherName = throughAnother(*o, outcomes)
+	} else {
+		row := &o.Claims[0] // iss, which is first
+		row.Result, row.Mark = notEvaluated, "unknown"
+		row.Why = "the token was issued by " + row.Value + "; grant " + strconv.Itoa(g.Number) + " names " + r.providerOf(g) + ", and the two differ by a slash at the end; whether AWS reads them as one is not documented"
+	}
+	heading, sentence := wording(g, *o, nil)
+	o.Heading, o.Spans = stripped(heading), stripped(sentence)
+	o.Sentence = plain(o.Spans)
+}
+
+// throughAnother says why a token that a Deny matches may come through a provider
+// the Deny does not name: the Deny's own name is not plain, or it is and another
+// grant's is not.
+func throughAnother(deny Outcome, outcomes []Outcome) []Span {
+	what, which := " The provider grant "+strconv.Itoa(deny.Number)+" names", "another provider's name as the same one"
+	if aws.NamedPlainly(trust.IssuerRef(deny.Issuer)) {
+		what, which = " A statement whose effect could not be read names a provider that", "that name as this issuer's"
+		if slices.ContainsFunc(outcomes, func(o Outcome) bool {
+			return o.Effect == string(trust.Allow) && !aws.NamedPlainly(trust.IssuerRef(o.Issuer))
+		}) {
+			what = " An Allow names a provider that"
+		}
+	}
+	return spans(Span{Text: what + " is not written as a plain host and path; "}, Span{Text: "whether AWS reads " + which + " is not documented", Mark: "unknown"}, Span{Text: "."})
+}
+
+// providerOf is the name of the provider a grant's principal writes, without its
+// ARN.
+func (r *reading) providerOf(g *Grant) string {
+	text := r.written[g.Number-1].Text
+	if _, name, ok := strings.Cut(text, ":oidc-provider/"); ok {
+		return name
+	}
+	return text
+}
+
 // net is the policy's answer for the token, as a result and in words: a
-// Deny that matches refuses it whatever the Allows say; otherwise an exact
-// Allow that matches admits it, unless a Deny may refuse it, as one the
-// parser did not apply may; otherwise a
+// Deny that matches refuses it, unless an Allow lets it in, or may, that the
+// Deny is not sure to cover (refusalHolds), and then it only may; otherwise
+// an exact Allow that matches admits it, unless a Deny may refuse it, as one
+// the parser did not apply may; otherwise a
 // matching upper bound, an Allow that may admit it, or a statement whose
 // effect could not be read, leaves it not excluded and not proven
 // admitted; otherwise no grant admits it. A grant may admit or refuse a
@@ -242,11 +306,12 @@ func explain(policy, tokenText, owners []byte) Explanation {
 // the grant's own, so the answer says them once.
 func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence []Span) {
 	var refusing, mayRefuse, admitting, mayAdmit, bounding, unread []int
+	refusal := refusalHolds(grants, outcomes)
 	for _, o := range outcomes {
 		switch {
-		case o.Effect == string(trust.Deny) && o.Admitted:
+		case o.Effect == string(trust.Deny) && o.Admitted && refusal:
 			refusing = append(refusing, o.Number)
-		case o.Effect == string(trust.Deny) && o.mayRefuse():
+		case o.Effect == string(trust.Deny) && (o.Admitted || o.mayRefuse()):
 			mayRefuse = append(mayRefuse, o.Number)
 		case !o.Admitted || o.Effect == string(trust.Deny):
 		case o.Effect == string(trust.EffectUnknown):
@@ -272,12 +337,19 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 	if len(outcomes) == 1 {
 		return result, outcomes[0].Heading, outcomes[0].Spans
 	}
-	matching := slices.Concat(admitting, mayAdmit, bounding, unread)
 	switch result {
 	case refusedResult:
 		heading = spans(Span{Text: "Refused by " + grantsNamed(refusing)})
-		if len(matching) > 0 {
-			heading = append(heading, Span{Text: ", though " + grantsNamed(matching) + " " + verbFor(len(matching), "admits", "admit") + " it"})
+		var though []string
+		unsettled := func(n int) bool { return outcomes[n-1].unsettled() }
+		if admits := slices.DeleteFunc(slices.Concat(admitting, bounding, unread), unsettled); len(admits) > 0 {
+			though = append(though, grantsNamed(admits)+" "+verbFor(len(admits), "admits", "admit")+" it")
+		}
+		if may := slices.DeleteFunc(slices.Concat(mayAdmit, bounding, unread), func(n int) bool { return !unsettled(n) }); len(may) > 0 {
+			though = append(though, grantsNamed(may)+" may admit it")
+		}
+		if len(though) > 0 {
+			heading = append(heading, Span{Text: ", though " + strings.Join(though, " and ")})
 		}
 		heading = append(heading, Span{Text: "."})
 	case admittedResult:
@@ -307,7 +379,7 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 		if i > 0 {
 			sentence = append(sentence, Span{Text: "; "})
 		}
-		sentence = append(sentence, rollCall(&grants[i], outcomes[i])...)
+		sentence = append(sentence, rollCall(&grants[i], outcomes[i], refusal)...)
 	}
 	sentence[0].Text = capitalised(sentence[0].Text)
 	if result == refusedResult {
@@ -316,15 +388,60 @@ func net(grants []Grant, outcomes []Outcome) (result string, heading, sentence [
 	return result, heading, append(sentence, Span{Text: "."})
 }
 
-// rollCall is what one grant did with the token, as a clause.
-func rollCall(g *Grant, o Outcome) []Span {
+// refusalHolds reports that a Deny that matches the token refuses it
+// whichever Allow lets it in: each that admits it, or may, names the provider
+// as a Deny does that refuses whatever it admits, or names one that is surely
+// another's. A Deny is sure of an Allow with its own name alone. An Allow of
+// another name that AWS may read as the token's (aws.MayBeOne) may let the
+// token in through a provider the Deny does not name; and one of "*", which
+// names none, may where the Deny's name is not plain or is not the token's
+// issuer as written, a slash at the end included, since the token may come
+// through a provider of another name. A Deny that names the issuer, or whose
+// token names none, is taken to cover "*", whichever account its provider is
+// of: a policy read alone does not say which account the role is in.
+func refusalHolds(grants []Grant, outcomes []Outcome) bool {
+	return !slices.ContainsFunc(outcomes, func(a Outcome) bool {
+		covered, open := !a.Admitted, false // a Deny that matches covers itself
+		for i, d := range outcomes {
+			switch issuer := trust.IssuerRef(d.Issuer); {
+			case d.Effect != string(trust.Deny):
+			case d.Issuer == a.Issuer && d.refusesItsIssuers() && !grants[i].Empty:
+				covered = true
+			case !d.Admitted:
+			case a.Issuer == "" && aws.NamedPlainly(issuer) && !d.otherwise:
+				covered = true
+			case a.Issuer == "", aws.MayBeOne(trust.IssuerRef(a.Issuer), issuer):
+				open = true
+			}
+		}
+		return open && !covered
+	})
+}
+
+// providerNamed is a provider's name as it is written, but for a scheme and a
+// letter's case, for it is asked of two that a Deny holds to be one issuer, whose
+// paths are the same letter for letter.
+func providerNamed(s string) string { return fold(trust.WithoutScheme(s)) }
+
+// refusesItsIssuers reports that a Deny that refuses anybody, so was applied,
+// refuses the token if the token's issuer is its own: no claim it names is
+// short of the token or left open by it.
+func (o Outcome) refusesItsIssuers() bool {
+	return !slices.ContainsFunc(o.Claims, func(c ClaimOutcome) bool {
+		return c.Result == fails || c.Result == notEvaluated && c.Constraint.Kind != issuerKind
+	})
+}
+
+// rollCall is what one grant did with the token, as a clause; refusal is
+// whether a Deny that matches it refuses it for sure (refusalHolds).
+func rollCall(g *Grant, o Outcome, refusal bool) []Span {
 	n := "grant " + strconv.Itoa(o.Number)
 	switch trust.Effect(o.Effect) {
 	case trust.Deny:
 		switch {
-		case o.Admitted:
+		case o.Admitted && refusal:
 			return spans(Span{Text: n + " refuses it"})
-		case o.mayRefuse():
+		case o.Admitted || o.mayRefuse():
 			return spans(Span{Text: n + " "}, Span{Text: "may refuse it", Mark: "unknown"})
 		}
 		return spans(Span{Text: n + " does not refuse it"})
@@ -376,7 +493,7 @@ func (r *reading) outcome(g *Grant, tok token) Outcome {
 	grant := r.grants[g.Number-1]
 	o := Outcome{
 		Number: g.Number, Statement: g.Statement, Sid: g.Sid, Issuer: g.Issuer, Effect: g.Effect, Exact: g.Exact,
-		Named: []string{}, Claims: []ClaimOutcome{},
+		Named: []string{}, Claims: []ClaimOutcome{}, empty: g.Empty,
 	}
 	reads := readsOf(grant, tok)
 	term, failed := closest(grant.Admits, reads, grant.Effect == trust.Deny)
@@ -413,6 +530,9 @@ func (r *reading) outcome(g *Grant, tok token) Outcome {
 		case by == nil && first != notEvaluated && decides != first:
 			by = &kinds[i]
 		}
+	}
+	if iss := kinds[0].iss; iss != "" {
+		o.otherwise = providerNamed(r.providerOf(g)) != providerNamed(iss)
 	}
 	readClaims := map[string]bool{}
 	if by != nil {
@@ -454,10 +574,22 @@ func (r *reading) outcome(g *Grant, tok token) Outcome {
 			readClaims[c] = true
 		}
 	}
-	if grant.Effect == trust.Deny && !g.Exact {
+	severally := false
+	if grant.Effect == trust.Deny && (!g.Exact || g.Empty) {
 		for _, k := range unappliedClaims(g, at) {
 			read := tok.readKey(grant.Issuer, trust.ClaimKey(k))
-			o.Claims = append(o.Claims, unappliedRow(g, at, k, read))
+			row := unappliedRow(g, at, k, read)
+			if g.Exact {
+				// No one value meets the conditions of a Deny that refuses
+				// nobody, but where two are on a claim the token carries as a
+				// list, one member may meet each.
+				list, found := read.list()
+				if !found || len(row.Written) < 2 {
+					continue
+				}
+				row.Why, severally = plain(unsettledSpans(k, list)), true
+			}
+			o.Claims = append(o.Claims, row)
 			for _, c := range read.claims() {
 				readClaims[c] = true
 			}
@@ -473,7 +605,7 @@ func (r *reading) outcome(g *Grant, tok token) Outcome {
 		})
 	}
 	o.Witness = g.Witness != "" && g.Witness == payload(grant.Issuer, tok.values, tok.lists)
-	o.notApplied = grant.Effect == trust.Deny && !g.Exact && !issuerRuledOut && !assumesWithoutAToken(grant, statement)
+	o.notApplied = grant.Effect == trust.Deny && (!g.Exact || severally) && !issuerRuledOut && !assumesWithoutAToken(grant, statement)
 	heading, sentence := wording(g, o, reads)
 	o.Heading, o.Spans = stripped(heading), stripped(sentence)
 	o.Sentence = plain(o.Spans)
@@ -542,8 +674,13 @@ func (o Outcome) proven() bool { return o.Exact && !o.unsettled() }
 // mayRefuse reports that a Deny that does not refuse the token may: it
 // leaves a claim the Deny names unsettled, or the Deny was not applied. A
 // Deny of another kind of principal than the token describes names none
-// of its kind, and refuses it under no reading.
-func (o Outcome) mayRefuse() bool { return !o.otherKind && (o.unsettled() || o.notApplied) }
+// of its kind, and refuses it under no reading; nor does one applied that
+// refuses nobody, or with a claim the token fails, whoever its issuer is, since
+// a statement's claims are one term and all of them must hold.
+func (o Outcome) mayRefuse() bool {
+	failed := slices.ContainsFunc(o.Claims, func(c ClaimOutcome) bool { return c.Result == fails })
+	return !o.otherKind && (o.notApplied || o.unsettled() && !o.empty && !failed)
+}
 
 // unsettled reports that the token leaves a claim the grant names open:
 // which claim AWS reads it from, or what the token carries there.
@@ -625,25 +762,14 @@ func issuerRow(g *Grant, r kindRead, noToken bool) ClaimOutcome {
 		row.Result, row.Rendered = notNamed, "any"
 	case ok && string(normalised) == g.Issuer:
 		row.Result = satisfies
-	case ok && mayBeIssuer(normalised, trust.IssuerRef(g.Issuer)):
+	case !ok && r.iss != "", aws.MayBeOne(normalised, trust.IssuerRef(g.Issuer)):
 		row.Result, row.Mark = notEvaluated, "unknown"
-		row.Why = plain(foldedIssuerSpans(row, g.Number))
+		row.Why = plain(issuerNotToldSpans(row, g.Number))
 	default:
 		row.Result = fails
 		row.Why = plain(whySpans(row, g.Number))
 	}
 	return row
-}
-
-// mayBeIssuer reports whether a token's issuer may be a grant's it is not
-// equal to: the paths, which keep their case, are equal, and the hosts, which
-// differ, differ in letters outside ASCII that a case folding may make one.
-// Both are normalised, so an ASCII letter's case is not what differs. Which
-// folding AWS applies to a host beyond ASCII, if any, no AWS page says.
-func mayBeIssuer(token, grant trust.IssuerRef) bool {
-	tokenHost, tokenPath, _ := strings.Cut(strings.TrimPrefix(string(token), "https://"), "/")
-	grantHost, grantPath, _ := strings.Cut(strings.TrimPrefix(string(grant), "https://"), "/")
-	return tokenPath == grantPath && casefold.Wide(tokenHost) == casefold.Wide(grantHost)
 }
 
 // claimRow is one named claim of the term against what AWS reads for it
@@ -880,7 +1006,7 @@ func wording(g *Grant, o Outcome, reads map[trust.ClaimKey]keyRead) (heading, se
 		// note on the whole grant the heading already words.
 		var own, others []ClaimOutcome
 		for _, row := range unknown {
-			if row.Note > 0 && g.Notes[row.Note-1].Claim == row.Claim {
+			if row.Note > 0 && g.Notes[row.Note-1].Claim == row.Claim || g.Exact && row.Why != "" {
 				own = append(own, row)
 			} else {
 				others = append(others, row)
@@ -947,6 +1073,10 @@ func wording(g *Grant, o Outcome, reads map[trust.ClaimKey]keyRead) (heading, se
 		last := &sentence[len(sentence)-1]
 		last.Text = strings.TrimSuffix(last.Text, " ")
 		return heading, sentence
+	}
+	if o.anotherName != nil {
+		return spans(Span{Text: "Not excluded, and not proven refused: "}, Span{Text: "the token may come through a provider of another name.", Mark: "unknown"}),
+			append(rest(n, satisfied, nil, unnamed, issuer), o.anotherName...)
 	}
 	heading = spans(Span{Text: accepted(g.Effect) + " by " + n + "."})
 	if len(o.Named) == 0 {

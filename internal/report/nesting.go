@@ -1,6 +1,6 @@
 package report
 
-import "fmt"
+import "github.com/CloudArq-net/cloudarq/internal/errorf"
 
 // MaxDocumentNesting and MaxTokenNesting bound how deep a document or a
 // token may nest. The parser, the layout reader and the token reader each
@@ -69,5 +69,5 @@ func nesting(text []byte, limit int, what string) error {
 	if past < 0 {
 		return nil
 	}
-	return fmt.Errorf("the %s is nested %d levels deep; the engine reads up to %d levels, and level %d opens at byte %d", what, deepest, limit, limit+1, past)
+	return errorf.Errorf("the %s is nested %d levels deep; the engine reads up to %d levels, and level %d opens at byte %d", what, deepest, limit, limit+1, past)
 }

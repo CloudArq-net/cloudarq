@@ -165,3 +165,47 @@ func TestRemarkPlacesTrustedAdvisorsOwnRoleInNoOrganisationAgain(t *testing.T) {
 		t.Error("an answer placed as Trusted Advisor's own role that does not say AWS made it is not declined")
 	}
 }
+
+// TestAServicesOwnRoleInNoOrganisationActsForTheAccount: every service
+// the table of standalone workloads lists, by the role AWS made for it in
+// an account AWS answered is in no Organization, acts for the account, and
+// its line, its fix and its role's caption say of what. The same role in
+// an account whose Organization AWS refused to describe is a service like
+// any other; its caption then says who may make it act. Placed again from
+// the answer kept, each reads the same.
+func TestAServicesOwnRoleInNoOrganisationActsForTheAccount(t *testing.T) {
+	for _, c := range []struct{ service, role, actsFor, own string }{
+		{"cloudtrail.amazonaws.com", "AWSServiceRoleForCloudTrail", "trails in this account", "this account's trails"},
+		{"context.cloudtrail.amazonaws.com", "AWSServiceRoleForCloudTrailEventContext", "event data stores in this account", "this account's event data stores"},
+		{"member.org.stacksets.cloudformation.amazonaws.com", "AWSServiceRoleForCloudFormationStackSetsOrgMember", "stacks in this account", "this account's stacks"},
+		{"resource-explorer-2.amazonaws.com", "AWSServiceRoleForResourceExplorer", "searches of this account", "searches of this account"},
+		{"servicequotas.amazonaws.com", "AWSServiceRoleForServiceQuotas", "quotas in this account", "this account's quotas"},
+		{"stacksets.cloudformation.amazonaws.com", "AWSServiceRoleForCloudFormationStackSetsOrgAdmin", "stacks in this account", "this account's stacks"},
+		{standaloneService, standaloneRole, "checks of this account", "checks of this account"},
+	} {
+		role := findingsOf(t, bundleOf(t, statusOnly("not-a-member"), linkedRoleAt(c.service, c.role)), "").Roles[0]
+		for _, answer := range [][]byte{role.Answer, remarkNow(role.Answer, "aws:"+orgID)} {
+			var a Answer
+			if err := json.Unmarshal(answer, &a); err != nil || len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || len(a.Beside) != 1 {
+				t.Fatalf("%s: not an answer of one service: %v\n%s", c.service, err, answer)
+			}
+			p := a.Grants[0].Populations[0]
+			if p.Place != "service" || p.Basis != "service-account-workload" || p.Ground != "service-linked" {
+				t.Errorf("%s: placed %s on %s, ground %q; want the account's own service", c.service, p.Place, p.Basis, p.Ground)
+			}
+			if want := c.service + " can assume this role, which AWS made for it, for " + c.actsFor + "; who can make it act is not read."; a.Beside[0].Sentence != want {
+				t.Errorf("%s: the line says %q, want %q", c.service, a.Beside[0].Sentence, want)
+			}
+			if want := c.service + " acts for " + c.own + " through this role, which AWS made for it; only the service can change its trust policy, and the engine proves no change to it."; p.Way.Fix.Sentence != want {
+				t.Errorf("%s: the fix says %q, want %q", c.service, p.Way.Fix.Sentence, want)
+			}
+		}
+		if m, want := managedIn(t, role.Managed), "acting for "+c.actsFor+". AWS answered that this account is in no AWS Organization"; m == nil || !strings.Contains(m.Caption, want) {
+			t.Errorf("%s: the role's caption %+v does not say %q", c.service, m, want)
+		}
+		refused := findingsOf(t, bundleOf(t, statusOnly("refused"), linkedRoleAt(c.service, c.role)), "").Roles[0]
+		if got, ok := organisationRoleOf(t, refused.Answer); !ok || got.population.Basis != "service-principal" || strings.Contains(managedIn(t, refused.Managed).Caption, "no AWS Organization") {
+			t.Errorf("%s, the Organization refused: placed %+v, caption %+v; want a service like any other", c.service, got.population, managedIn(t, refused.Managed))
+		}
+	}
+}

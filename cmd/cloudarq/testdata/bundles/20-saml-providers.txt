@@ -1,0 +1,107 @@
+"engineers"  "arn:aws:iam::123456789012:role/engineers"
+
+read as an aws trust policy · version 2012-10-17 · 243 bytes · 1 line · 1 statement
+sha256 9b96679ea8e110cc9f12338e040109fcdd0d518266b8fd49b4a33ff595ec7972
+
+People Okta signs in can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  SAML sign-ins         unknown  grant 1  People Okta signs in can assume this role; who they are is set in Okta.
+
+This can narrow the rings and was not read: this account's identity providers.
+
+grant 1 of 1 · statement[0] · Allow · arn:aws:iam::123456789012:saml-provider/Okta · saml · unknown
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/Okta" is not modelled by this parser, so which identities it admits is not known.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
+     caveat · saml:aud · statement[0].Condition
+  2  SAML federation through "arn:aws:iam::123456789012:saml-provider/Okta" is not modelled by this parser, so which identities it admits is not known
+     caveat · statement[0].Principal
+  3  same as note 2
+     anomaly · unmodelled-construct · SAML · statement[0].Principal
+  4  same as note 1
+     anomaly · unmodelled-construct · saml:aud · SAML:aud · statement[0].Condition
+
+statement[0] · offset 37 · 204 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 b94e4f5fec3507790057c7671f4c06741d18fda9239e88b6ccb21dfdd685b798
+
+"finance"  "arn:aws:iam::123456789012:role/finance"
+
+read as an aws trust policy · version 2012-10-17 · 244 bytes · 1 line · 1 statement
+sha256 ee09bf84d87f7a99a705ac15381ca4180082a99b8d0a29427c01736db47b52f5
+
+People Entra signs in can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  SAML sign-ins         unknown  grant 1  People Entra signs in can assume this role; who they are is set in Entra.
+
+This can narrow the rings and was not read: this account's identity providers.
+
+grant 1 of 1 · statement[0] · Allow · arn:aws:iam::123456789012:saml-provider/Entra · saml · unknown
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/Entra" is not modelled by this parser, so which identities it admits is not known.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
+     caveat · saml:aud · statement[0].Condition
+  2  SAML federation through "arn:aws:iam::123456789012:saml-provider/Entra" is not modelled by this parser, so which identities it admits is not known
+     caveat · statement[0].Principal
+  3  same as note 2
+     anomaly · unmodelled-construct · SAML · statement[0].Principal
+  4  same as note 1
+     anomaly · unmodelled-construct · saml:aud · SAML:aud · statement[0].Condition
+
+statement[0] · offset 37 · 205 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 22caeec87b2b90a0f5bf12f532537c1568cdd4c00b282c4853a04df9d98a778f
+
+"old-staff"  "arn:aws:iam::123456789012:role/old-staff"
+
+read as an aws trust policy · version 2012-10-17 · 243 bytes · 1 line · 1 statement
+sha256 938b17b1b20695e9f677d0bcf64064cceff6ba5fd09e97519a1aa00562813b49
+
+People Ping signs in can assume this role.
+
+  Anyone                unknown           No grant is placed with people who have no account anywhere; whether a cloud service or sign-in provider this role trusts lets them in is not read.
+  Anyone on a platform  exact             No grant is placed at a whole platform.
+  A named outsider      exact             No grant is placed with a named outsider.
+  Your pipelines        exact             No grant is confined to owners declared as yours.
+  Your people           exact             No grant trusts a SAML provider declared as yours.
+  ──
+  SAML sign-ins         unknown  grant 1  People Ping signs in can assume this role; who they are is set in Ping.
+
+This can narrow the rings and was not read: this account's identity providers.
+
+grant 1 of 1 · statement[0] · Allow · arn:aws:iam::123456789012:saml-provider/Ping · saml · unknown
+Who this statement admits is not known: the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained; SAML federation through "arn:aws:iam::123456789012:saml-provider/Ping" is not modelled by this parser, so which identities it admits is not known.
+The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
+
+CLAIM            ADMITS  IN WORDS · AS WRITTEN
+any other claim  any     unconstrained · no condition names it
+
+notes
+  1  the condition key "SAML:aud" is filled from the SAML assertion: AWS says "The value for this key comes from the SAML Recipient field in the assertion, not the Audience field.", and this parser does not read SAML assertions, so the claim is not constrained
+     caveat · saml:aud · statement[0].Condition
+  2  SAML federation through "arn:aws:iam::123456789012:saml-provider/Ping" is not modelled by this parser, so which identities it admits is not known
+     caveat · statement[0].Principal
+  3  same as note 2
+     anomaly · unmodelled-construct · SAML · statement[0].Principal
+  4  same as note 1
+     anomaly · unmodelled-construct · saml:aud · SAML:aud · statement[0].Condition
+
+statement[0] · offset 37 · 204 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 4a3026ac838bdca1c7c04b6204baf34cfcece62cb298fee29d5b3b408a5fd393

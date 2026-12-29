@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,11 +75,11 @@ func (c Constraint) wordsAsWritten(claim string) string {
 func (c Constraint) clause() []Span {
 	switch c.Kind {
 	case kindExact:
-		return []Span{{Text: " is "}, {Text: c.Value, Mark: "exact"}}
+		return []Span{{Text: " is "}, {Text: shownValue(c.Value), Mark: "exact"}}
 	case kindLike:
-		return []Span{{Text: " matches "}, {Text: c.Value, Mark: "exact"}}
+		return []Span{{Text: " matches "}, {Text: shownValue(c.Value), Mark: "exact"}}
 	case kindAnycase:
-		return []Span{{Text: " is "}, {Text: c.Value, Mark: "exact"}, {Text: anyLetterCase}}
+		return []Span{{Text: " is "}, {Text: shownValue(c.Value), Mark: "exact"}, {Text: anyLetterCase}}
 	case kindUnion:
 		spans := []Span{{Text: " is one of "}}
 		for i, m := range c.Members {
@@ -94,7 +95,7 @@ func (c Constraint) clause() []Span {
 			if i > 0 {
 				spans = append(spans, Span{Text: " and "})
 			}
-			spans = append(spans, Span{Text: m.Value, Mark: "exact"})
+			spans = append(spans, Span{Text: shownValue(m.Value), Mark: "exact"})
 			if m.Kind == kindAnycase {
 				spans = append(spans, Span{Text: anyLetterCase})
 			}
@@ -102,6 +103,18 @@ func (c Constraint) clause() []Span {
 		return spans
 	}
 	return []Span{{Text: " is unconstrained"}}
+}
+
+// shownValue is a value as a sentence shows it: quoted, as the claims
+// table quotes it, where it is empty, which written bare would leave
+// nothing between two spaces, or where it holds a quote mark, which
+// written bare could read as that quoting: the empty value reads "" and
+// the two characters "" read "\"\"".
+func shownValue(v string) string {
+	if v == "" || strings.Contains(v, `"`) {
+		return strconv.QuoteToASCII(v)
+	}
+	return v
 }
 
 // readsAnyValue reports whether a set the parser reads on key, for the
@@ -141,9 +154,9 @@ func (row Claim) clause() []Span {
 func (c Constraint) alternative() []Span {
 	switch c.Kind {
 	case kindExact:
-		return []Span{{Text: c.Value, Mark: "exact"}}
+		return []Span{{Text: shownValue(c.Value), Mark: "exact"}}
 	case kindAnycase:
-		return []Span{{Text: c.Value, Mark: "exact"}, {Text: anyLetterCase}}
+		return []Span{{Text: shownValue(c.Value), Mark: "exact"}, {Text: anyLetterCase}}
 	}
 	return append([]Span{{Text: "anything that"}}, c.clause()...)
 }
@@ -166,8 +179,14 @@ func sentenceOf(g trust.Grant, out *Grant) []Span {
 		return placedUnread(g, out)
 	case out.Top && !out.Exact:
 		return unknownWho(out)
-	case out.Top && out.held != "":
+	case out.Top && out.held != "" && g.Issuer == aws.AWSPrincipalIssuer:
 		return spans(Span{Text: opening(g, out) + " " + everyAWSPrincipal + "; " + out.held + "."})
+	case (out.Top || out.Beyond) && out.held != "" && g.Effect == trust.Allow:
+		// a Deny holds a grant of no AWS principal only where it leaves the
+		// owners of a platform it names (ownersLeftWords)
+		return spans(Span{Text: "This statement allows anyone on " + out.platform + "; " + out.held + "."})
+	case out.Top && out.held != "":
+		return spans(Span{Text: opening(g, out) + " " + everyone(g.Issuer) + "; " + out.held + "."})
 	case out.Top:
 		return spans(Span{Text: verb(g.Effect) + " "}, beyondSpan(g.Effect, everyone(g.Issuer)), Span{Text: ": no condition constrains this statement."})
 	case out.Beyond:
@@ -345,7 +364,7 @@ func clausesOf(term []Claim, of []Span) []Span {
 func nobody(g trust.Grant, out *Grant) []Span {
 	s := []Span{{Text: "This statement admits nobody through " + principal(g.Issuer)}}
 	for _, n := range out.Notes {
-		if n.Anomaly == aws.NotAnAssumeAction || (n.Anomaly == trust.Unmodelled && n.Construct == "Deny") {
+		if n.Anomaly == aws.NotAnAssumeAction || n.Anomaly == aws.NeverMet || (n.Anomaly == trust.Unmodelled && n.Construct == "Deny") {
 			why := declared(out.Notes, n)
 			if out.spares {
 				why.Text = strings.Replace(why.Text, "not applied", "not subtracted", 1)
@@ -390,18 +409,19 @@ func noSourceAccount(g trust.Grant, conditions []aws.SourceCondition) []Span {
 // shutOutSentence is the sentence for a grant of a service acting for the
 // account's own resources alone that admits nobody because its statement's
 // conditions on aws:SourceAccount and aws:SourceArn admit no request from
-// a resource of the account read (shutOut): that they need
-// aws:SourceAccount present and naming another account, where they refuse
-// the account read in it (aws.SourceReading.Refused); or else what each
-// that pins names, in the order the statement writes them; and why the
-// service acts for the account read alone (actingAlone), so that a request
-// comes from a resource of it alone.
+// a resource of the account read (shutOut): that they refuse that account
+// in aws:SourceAccount (refusesThis), where they do
+// (aws.SourceReading.Refused); or else what each that pins names, in the
+// order the statement writes them; and why the service acts for the
+// account read alone (actingAlone), so that a request comes from a
+// resource of it alone.
 func shutOutSentence(g trust.Grant, conditions []aws.SourceCondition, account string) []Span {
 	service := strings.TrimPrefix(string(g.Issuer), aws.ServiceIssuerPrefix)
 	lead := "This statement admits nobody through " + service + ": "
 	var s []Span
 	if slices.Contains(aws.SourceReadingOf(conditions).Refused, account) {
-		s = spans(Span{Text: lead + "its conditions need "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " present in the request and naming an account other than this one"})
+		before, after := refusesThis(service)
+		s = spans(Span{Text: lead + "its conditions " + before}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: after})
 	} else {
 		s = append(spans(Span{Text: lead}), pinsNamed(conditions)...)
 	}
@@ -553,7 +573,7 @@ func everyone(issuer trust.IssuerRef) string {
 // everyAWSPrincipal is whom the AWS face of "*" names.
 const everyAWSPrincipal = "every AWS principal"
 
-// principal names the issuer after "through".
+// principal names the issuer after "through", a service by its own name.
 func principal(issuer trust.IssuerRef) string {
 	switch issuer {
 	case aws.AWSPrincipalIssuer:
@@ -561,7 +581,7 @@ func principal(issuer trust.IssuerRef) string {
 	case "":
 		return "this principal"
 	}
-	return host(issuer)
+	return strings.TrimPrefix(host(issuer), aws.ServiceIssuerPrefix)
 }
 
 // host is the issuer without its scheme, as a sentence names it.
@@ -582,13 +602,15 @@ func host(issuer trust.IssuerRef) string {
 // it lets in is still not known: the service acts for whoever can make it
 // act, and no trust policy says who that is. Its caption says so, where an
 // identity's would say that no construct went unevaluated; and, of a
-// service acting through its own role for the Organization the account
-// read is in, that whoever makes it act is in that Organization. A grant a
+// service acting for the Organization the account read is in, that it
+// acts for that Organization. A grant a
 // Deny refuses whole lets nobody in, which its sentence says, and has
 // none. Nor has one of any AWS principal that Denies of the policy hold:
 // that its set is known exactly would be read as who gets in.
 func captionOf(g trust.Grant, out *Grant) string {
 	switch {
+	case out.spares && g.Issuer != aws.AWSPrincipalIssuer:
+		return tokensCaption
 	case out.spares:
 		return sparesCaption
 	case out.Empty, out.deniedBy.numbers != nil:
@@ -605,7 +627,7 @@ func captionOf(g trust.Grant, out *Grant) string {
 	case g.Effect == trust.Deny:
 		return "A Deny subtracts from what the Allow statements admit; it admits nobody by itself."
 	case out.organisation:
-		return "The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read."
+		return "The service acts for this account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make it act is not read."
 	case strings.HasPrefix(string(g.Issuer), aws.ServiceIssuerPrefix):
 		return "Who can make the service act, or receives its session, is not read: who gets in through it is not known."
 	case out.Beyond && out.held != "":
@@ -613,7 +635,26 @@ func captionOf(g trust.Grant, out *Grant) string {
 	case out.Beyond:
 		return "Exact means the set is known exactly, not that it is small: no construct went unevaluated."
 	}
-	return "Who holds those identities now is not computed here: no network request is made."
+	return holdersCaption
+}
+
+// holdersCaption is the caption of a grant the identities it names get in
+// by, and throughCaption that of one held to a role AWS made for a service
+// in the account that manages the Organization that service acts for.
+const (
+	holdersCaption = "Who holds those identities now is not computed here: no network request is made."
+	throughCaption = "The service acts for this account's AWS Organization, through a role in the account that manages it. Who in the Organization can make it act is not read."
+)
+
+// captionThrough gives a grant held to a role AWS made for a service
+// (through) its own caption (throughCaption) where it is placed with the Organization
+// that service acts for, and leaves it any other AWS principal's where the
+// answers place it with the account the role is in, since that door is the
+// account's own and names no service.
+func (out *Grant) captionThrough() {
+	if out.through && out.Caption == holdersCaption && slices.ContainsFunc(out.Populations, func(p Population) bool { return p.Basis == ring.ServiceOrganisationWorkload.String() }) {
+		out.Caption = throughCaption
+	}
 }
 
 // managedWords are what the findings say of a role AWS made for a service:
@@ -643,39 +684,64 @@ func captionOf(g trust.Grant, out *Grant) string {
 // is given no trusted access, so its caption names whom AWS writes it acts
 // for, and that no Organization makes it act across accounts through
 // trusted access (aws.LinkedWorkloadOf); a management account may still
-// make resources in the account by other roles, which are placed apart. It names nobody who makes it act: that is not
-// always someone the account lets call it, as Support's page writes "AWS
-// Support tools gather information about your AWS resources through API
-// calls to provide customer service and technical support."
+// make resources in the account by other roles, which are placed apart. It
+// names nobody who makes it act: that is not always someone the account
+// lets call it, as Support's page writes "AWS Support tools gather
+// information about your AWS resources through API calls to provide
+// customer service and technical support."
 // (https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html,
-// read 2026-12-19). A service acting through its own role for the AWS
-// Organization the account is in, organisation
-// (ring.Facts.ActsForTheOrganisation), is made to act by whoever of that
+// read 2026-12-19). in is what was read of the account (ring.Facts), and
+// refused whether AWS refused to say which AWS Organization it is in. A
+// service acting through its own role for the Organization the account is
+// in (ring.Facts.ActsForTheOrganisation) is made to act by whoever of that
 // Organization can, so its caption names the Organization, as the answer
 // places the service's callers with it, and says who of it the engine does
-// not read; in an account in no Organization, or where the bundle did not
-// say which, its caption is every service's. But for one the table of
-// standalone workloads lists, in an account AWS answered is in no
-// Organization, inNone (aws.StandaloneWorkloadOf): every way it acts
-// across accounts needs one, so its caption names whom it acts for, as a
-// linked workload's does, and that AWS answered the account is in none.
-func managedWords(service, organisation string, inNone bool) (sentence, caption string) {
+// not read. One the table of standalone workloads lists, in an account AWS
+// answered is in no Organization (aws.StandaloneWorkloadOf), needs one for
+// every way it acts across accounts, so its caption names whom it acts for,
+// as a linked workload's does, and that AWS answered the account is in
+// none. Any other caption is every service's, with why more is not known
+// of this one, where that was read (whyNotKnown).
+func managedWords(service string, in ring.Facts, refused bool) (sentence, caption string) {
 	sentence = "AWS made this role for " + service + " and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them."
-	facts := ring.Facts{ServiceLinked: true, Organisation: organisation, InNoOrganisation: inNone}
+	in.ServiceLinked = true
 	issuer := trust.IssuerRef(aws.ServiceIssuerPrefix + service)
-	if facts.ActsForTheOrganisation(issuer) {
-		return sentence, "Who gets in through it is whoever can make " + service + " act, and that is someone in this account's AWS Organization, aws:" + organisation + ": someone this account lets call it, the Organization's management account, or a member account registered as the service's delegated administrator. The engine does not read who among them."
+	if in.ActsForTheOrganisation(issuer) {
+		return sentence, "Who gets in through it is whoever can make " + service + " act, and that is someone in this account's AWS Organization, aws:" + in.Organisation + ": someone this account lets call it, the Organization's management account, or a member account registered as the service's delegated administrator. The engine does not read who among them."
 	}
-	if w, ok := aws.StandaloneWorkloadOf(service); ok && facts.ActsForTheAccountAlone(issuer) {
-		return sentence, "Who gets in through it is " + service + ", acting for " + w.ActsFor + ". " +
-			"AWS answered that this account is in no AWS Organization, so no management account or delegated administrator makes it act across accounts. The engine does not read who makes it act."
-	}
-	if w, ok := aws.LinkedWorkloadOf(service); ok {
-		return sentence, "Who gets in through it is " + service + ", acting for " + w.ActsFor + ". " +
-			"AWS Organizations gives the service no trusted access, so no management account or delegated administrator makes it act across accounts through trusted access. The engine does not read who makes it act."
+	if in.ActsForTheAccountAlone(issuer) {
+		w, _ := aws.ServiceLinkedWorkloadOf(service)
+		why := cmp.Or(w.TrustedAccess, "AWS Organizations gives the service no trusted access, so no management account or delegated administrator makes it act across accounts through trusted access.")
+		if _, ok := aws.StandaloneWorkloadOf(service); ok {
+			why = "AWS answered that this account is in no AWS Organization, so no management account or delegated administrator makes it act across accounts."
+		}
+		return sentence, "Who gets in through it is " + service + ", acting for " + w.ActsFor + ". " + why + " The engine does not read who makes it act."
 	}
 	return sentence, "Who gets in through it is whoever can make " + service + " act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, " +
-		"the Organization's management account or a delegated administrator. The engine does not read who yet."
+		"the Organization's management account or a delegated administrator." + whyNotKnown(service, in, refused) + " The engine does not read who yet."
+}
+
+// whyNotKnown is what more the caption of a role AWS made for service says
+// of why whom the service acts for is not known, a sentence after a space
+// or "": that an account outside the Organization may make it act
+// (aws.OutsideWayOf), or, of one that acts for the Organization its account
+// is in (aws.OrganisationWorkloadOf), that AWS refused to say which that is,
+// or that the bundle does not say. In another partition than aws the rows
+// were not read, and it says nothing.
+func whyNotKnown(service string, in ring.Facts, refused bool) string {
+	if in.Elsewhere() {
+		return ""
+	}
+	if w, ok := aws.OutsideWayOf(service); ok {
+		return " An account outside the Organization may too, " + w.Where + "."
+	}
+	if _, ok := aws.OrganisationWorkloadOf(service); !ok || in.InNoOrganisation {
+		return ""
+	}
+	if refused {
+		return " AWS refused to tell this scan which AWS Organization the account is in, if any, so whom the service acts for through this role is not known."
+	}
+	return " This scan does not say which AWS Organization the account is in, if any, so whom the service acts for through this role is not known."
 }
 
 // readFromSpans names, after a value or after "no", the claim AWS reads a
@@ -771,11 +837,11 @@ func notAppliedSpans(n string) []Span {
 	return spans(Span{Text: "Not excluded, and not proven refused: "}, Span{Text: n + " could not be fully evaluated, so it is not applied.", Mark: "unknown"})
 }
 
-// foldedIssuerSpans says why a token's issuer is not evaluated against a
-// grant's: the two hosts differ in letters outside ASCII that a case folding
-// may make one, and no AWS page says whether AWS reads them so.
-func foldedIssuerSpans(row ClaimOutcome, number int) []Span {
-	return spans(Span{Text: "the token was issued by "}, Span{Text: row.Value, Mark: "code"}, Span{Text: "; grant " + strconv.Itoa(number) + " admits tokens from " + host(trust.IssuerRef(row.Constraint.Value)) + ", and the two hosts differ in letters outside ASCII that a case folding may make one; whether AWS reads them as one is not documented"})
+// issuerNotToldSpans says why a token's issuer is not evaluated against a
+// grant's: the two are not equal and may be one (aws.MayBeOne), and no AWS
+// page says whether AWS reads them so.
+func issuerNotToldSpans(row ClaimOutcome, number int) []Span {
+	return spans(Span{Text: "the token was issued by "}, Span{Text: row.Value, Mark: "code"}, Span{Text: "; grant " + strconv.Itoa(number) + " admits tokens from " + host(trust.IssuerRef(row.Constraint.Value)) + ", and the two are not written alike, one of them not as a plain host and path; whether AWS reads them as one is not documented"})
 }
 
 // noTokenSpans says why the principal of a grant, n, filed under issuer,
@@ -1325,40 +1391,88 @@ func anyoneWords(r row) []Span {
 // sentence, and its reason said of the row would be lent to one placed
 // there for another. Both groups are named when three platforms or fewer
 // are, which the row's budget has room for; past that, a group of more than
-// one is counted.
+// one is counted. A platform of which a Deny leaves only the owners it names
+// is said so, whatever stands beside it (row.byDeny), since anyone on it is
+// refused.
 func platformWords(r row) []Span {
 	sure, unsure := r.platforms()
 	lead, verb := sure, "can"
 	if len(sure) == 0 {
 		lead, verb, unsure = unsure, "could", nil
 	}
+	if len(sure) == 0 {
+		switch open, left := r.byDeny(lead); {
+		case len(left) == 0:
+		case len(open) == 0:
+			return spans(Span{Text: "The " + ownersNotRefused(left, platformList(left)), Mark: "unknown"}, Span{Text: " could assume this role; whether they can is not proven."})
+		default:
+			return spans(Span{Text: "Anyone on " + platformList(open) + ", or the " + ownersNotRefused(left, platformList(left)), Mark: "unknown"}, Span{Text: ", could assume this role."})
+		}
+	}
 	who := Span{Text: "Anyone on " + platformList(lead), Mark: populationMark(r)}
 	if len(unsure) > 0 {
-		others := Span{Text: "anyone on " + platformList(unsure), Mark: "unknown"}
+		named := platformList
 		if len(lead)+len(unsure) > 3 {
 			who.Text = "Anyone on " + oneOrCount(lead, "platforms")
-			others.Text = "anyone on " + oneOrCount(unsure, "more platforms")
+			named = func(platforms []string) string { return oneOrCount(platforms, "more platforms") }
 		}
-		return spans(who, Span{Text: " " + verb + " assume this role; "}, others, Span{Text: " could."})
+		others, could := Span{Mark: "unknown"}, " could."
+		switch open, left := r.byDeny(unsure); {
+		case len(left) == 0:
+			others.Text = "anyone on " + named(open)
+		case len(open) == 0:
+			others.Text = "the " + ownersNotRefused(left, named(left))
+		default:
+			others.Text, could = "anyone on "+named(open)+", or the "+ownersNotRefused(left, named(left)), ", could."
+		}
+		return spans(who, Span{Text: " " + verb + " assume this role; "}, others, Span{Text: could})
 	}
 	s := spans(who, Span{Text: " " + verb + " assume this role"})
 	pops := r.populations()
 	if _, first, shared, _ := reason(pops); shared && len(lead) == 1 {
-		if why := unconfinedOf(pops[0].Population, first.issuer); why != "" {
+		if why := unconfinedOf(pops[0].Population, first); why != "" {
 			s = append(s, Span{Text: "; " + why})
 		}
 	}
 	return append(s, Span{Text: "."})
 }
 
+// ownersNotRefused names the owners a Deny leaves on platforms, which where
+// names or counts: one platform's as its own, several platforms' as on them.
+func ownersNotRefused(platforms []string, where string) string {
+	owners := "owners on " + where
+	if len(platforms) == 1 {
+		owners = platforms[0] + " owners"
+	}
+	return owners + " this policy does not refuse"
+}
+
+// byDeny parts platforms none of which is known, by each one's own Deny:
+// those anyone on which is not ruled out, and those of which a Deny leaves
+// only the owners it names (ring.SparesOwners), which refuses anyone else on
+// it in every statement of the policy.
+func (r row) byDeny(platforms []string) (open, left []string) {
+	pops := r.populations()
+	for _, platform := range platforms {
+		if slices.ContainsFunc(pops, func(p population) bool {
+			return p.grant.platform == platform && (p.grant.issuer == aws.AWSPrincipalIssuer || !p.grant.facts.DeniedUnread)
+		}) {
+			open = append(open, platform)
+			continue
+		}
+		left = append(left, platform)
+	}
+	return open, left
+}
+
 // unconfinedOf is why no owner confines a platform's population: a Deny of
 // its policy not read whole where that alone left it not known
 // (ring.Population.DeniedUnread), otherwise its basis's reason (unconfined).
-func unconfinedOf(pop ring.Population, issuer trust.IssuerRef) string {
+func unconfinedOf(pop ring.Population, p *placed) string {
 	if pop.DeniedUnread {
-		return deniedUnreadWords
+		return leftWords(p)
 	}
-	return unconfined(pop.Basis, pop.Bounded, issuer)
+	return unconfined(pop.Basis, pop.Bounded, p.issuer)
 }
 
 // unconfined is why no owner confines a platform's population, by the
@@ -1447,13 +1561,16 @@ func outsiderWords(r row) []Span {
 }
 
 // assumes is what a row's owners can do of the role, after "can": assume
-// it; or, where every population of the row is one service's acting
-// through its own role for the Organization the account read is in
+// it; or, where every population of the row is one service's acting for
+// the Organization the account read is in
 // (ring.ServiceOrganisationWorkload), make that service assume it, since
 // the Organization's accounts assume nothing themselves.
 func (r row) assumes() string {
 	if service, ok := r.organisationService(); ok {
 		return "make " + service + " assume this role"
+	}
+	if len(r.organisationWorkloads()) > 0 {
+		return "get into this role"
 	}
 	return "assume this role"
 }
@@ -1864,7 +1981,10 @@ func signInWords(r row) []Span {
 // with whom it acts for, the rule it rests on, that the trust does not back
 // it, and what is not read, in its row's words. One linked service whose
 // role is the service-linked role AWS made for it (linked) is named with
-// that, and whom it acts for.
+// that, and whom it acts for. One handed its role is named with what AWS's
+// pages say of who can make it act (handedWords). One that a role passed to it and a role AWS
+// made for it both let in by the same trust (aws.PathFirst) is said to be
+// one of the two, where the role's path was not read.
 func serviceWords(r row) []Span {
 	face, services := r.services()
 	who := Span{Text: r.servicePopulation(), Mark: populationMark(r)}
@@ -1875,7 +1995,9 @@ func serviceWords(r row) []Span {
 		if listed := r.intermediaries(); len(listed) == 1 && !listed[0].HasOtherUses() {
 			return spans(who, Span{Text: " can assume this role for " + listed[0].ActsFor + "; who they are is not read."})
 		}
-		if listed := r.workloads(); len(listed) == 1 && listed[0].HasOtherUses() {
+		if listed := r.workloads(); len(listed) == 1 && listed[0].Handed {
+			return spans(who, Span{Text: handedWords(listed[0])})
+		} else if len(listed) == 1 && listed[0].HasOtherUses() {
 			return spans(who, Span{Text: " can assume this role for " + listed[0].ActsFor + ", among other uses; who can make it act is not read."})
 		} else if len(listed) == 1 {
 			w := listed[0]
@@ -1887,9 +2009,30 @@ func serviceWords(r row) []Span {
 		if listed := r.linked(); len(listed) == 1 {
 			return spans(who, Span{Text: " can assume this role, which AWS made for it, for " + listed[0].ActsFor + "; who can make it act is not read."})
 		}
+		if aws.PathFirst(services[0]) && r.populations()[0].grant.facts.Path == ring.PathNotRead {
+			return spans(who, Span{Text: " can assume this role; for whom, and who can make it act, a policy alone does not say."})
+		}
 		return spans(who, Span{Text: " can assume this role; who can make it act is not read."})
 	}
 	return spans(who, Span{Text: " can assume this role; who can make them act is not read."})
+}
+
+// handedWords is what the line of w, a service handed its role, says after
+// the service's name: that it acts for the account's own resources, and who
+// can make it act as far as AWS's pages say, that somebody outside the
+// account can or that no other account can. The second is said only of a
+// service whose requests name the role's account. A statement may hold any
+// other to the account's Organization (ring.Facts.ActsForTheOrganisation),
+// which the answer then says can make it act.
+func handedWords(w aws.Workload) string {
+	const forItsOwn = " can assume this role, for this account's own resources. "
+	switch {
+	case w.OthersSetItGoing:
+		return forItsOwn + "Who can make it act is not read, and it could be somebody outside this account."
+	case w.NamesAccount:
+		return forItsOwn + "AWS gives other accounts no way to make it act directly. Who in this account can is not read."
+	}
+	return " can assume this role for " + w.ActsFor + "; who can make it act, in this account or outside it, is not read."
 }
 
 // samlPopulation names the people a row's SAML providers sign in, for its
@@ -2207,6 +2350,14 @@ func headlineSubject(r row) []Span {
 				{Text: "Anyone on " + strconv.Itoa(len(sure)), Mark: mark},
 				{Text: "-" + strconv.Itoa(len(sure)+len(unsure)), Mark: "unknown"},
 				{Text: " platforms", Mark: mark},
+			}
+		} else if len(sure) == 0 {
+			switch open, left := r.byDeny(unsure); {
+			case len(left) == 0:
+			case len(open) == 0:
+				return []Span{{Text: "The " + ownersNotRefused(left, oneOrCount(left, "platforms")), Mark: mark}}
+			default:
+				return []Span{{Text: platformsLabel(open) + ", or the " + ownersNotRefused(left, oneOrCount(left, "platforms")), Mark: mark}}
 			}
 		}
 	}

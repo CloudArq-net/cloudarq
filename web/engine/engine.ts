@@ -11,7 +11,7 @@
 //
 // One instance per compiled module, shared by every holder: `engineFor` hands
 // out one promise per module. Two instances would be two heaps (diff.mjs holds
-// each to 36 MB on a 50-statement policy and 576 MB on the largest document
+// each to 32 MB on a 50-statement policy and 64 MB on the largest document
 // the engine reads) for no correctness gain, because the inbox is never
 // shared across an await. A holder therefore never owns the instance's
 // lifecycle, and one holder going away never tears the engine down under

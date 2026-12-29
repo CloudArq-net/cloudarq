@@ -1,4 +1,4 @@
 {
   "inherits": ["wasm"],
-  "ldflags": ["-z", "stack-size=1048576"]
+  "ldflags": ["-z", "stack-size=1048576", "--initial-memory=16711680"]
 }

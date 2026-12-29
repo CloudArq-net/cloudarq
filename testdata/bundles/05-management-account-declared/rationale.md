@@ -18,7 +18,7 @@ declares the same account. Three roles at `/`:
   is not yours until you say so, and nothing here says so.
 - `organization-reader` asks only *"Is every account in this AWS Organization yours?"*, and says
   what it would read: *"If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone,
-  through aws:o-exampleorgid; cloud services can assume it."*
+  through aws:o-exampleorgid."*
 - `suggested` holds the Organization alone: the management account is the account read, which is
   recognised, so it is never asked about.
 - No answer echoes `aws:111122223333` as unmatched, though two roles pin nothing to it: it is yours

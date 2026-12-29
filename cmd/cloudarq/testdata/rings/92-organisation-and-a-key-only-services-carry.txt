@@ -1,0 +1,24 @@
+read as an aws trust policy · version 2012-10-17 · 357 bytes · 17 lines · 1 statement
+sha256 8a16d2f38036fbdef2c2a28d9542ef8d41f16848e748fb328ff4ebbd8f3ecdcc
+
+Nothing outside your company can assume this role.
+
+  Anyone                exact    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact    No grant is placed at a whole platform.
+  A named outsider      exact    No grant is placed with a named outsider.
+  Your pipelines        exact    No grant is confined to owners declared as yours.
+  Your people           exact    No grant trusts a SAML provider declared as yours.
+
+Grant 1 admits nobody, so it is in no ring.
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] "OneOrganisationAndOneSourceAccount" · Allow · aws:sts · nobody
+This statement admits nobody through an AWS principal: no request meets both the condition on "aws:PrincipalOrgID", a key an AWS service's request never carries, and the one on "aws:SourceAccount", which only an AWS service's request meets, so this statement lets nobody assume the role through this principal.
+
+notes
+  1  the statement applies to every principal, including anonymous ones
+     anomaly · any-principal · Principal · statement[0].Principal
+  2  no request meets both the condition on "aws:PrincipalOrgID", a key an AWS service's request never carries, and the one on "aws:SourceAccount", which only an AWS service's request meets, so this statement lets nobody assume the role through this principal
+     anomaly · condition-never-met · aws:SourceAccount · statement[0].Condition
+
+statement[0] "OneOrganisationAndOneSourceAccount" · offset 50 · 300 bytes · lines 4-15 · issuer at line 7 Principal · sha256 697a68e914149651dba5489a9393703748cf5c1b40f249e1456f20875ef89589

@@ -1,0 +1,2 @@
+exit 0
+cloudarq admits: the collector was refused "iam:GetSAMLProvider": "AccessDenied: User: arn:aws:iam::123456789012:user/(removed) is not authorized to perform: iam:GetSAMLProvider on resource: arn:aws:iam::123456789012:saml-provider/Ping"

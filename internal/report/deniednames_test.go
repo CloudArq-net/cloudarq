@@ -445,7 +445,7 @@ func TestADenyMakesNoAnswerSurerThanTheAllowAlone(t *testing.T) {
 	const (
 		opens    = "A named outsider can assume this role; so can cloud services."
 		outsider = "A named outsider can assume this role."
-		through  = "Not ruled out: anyone, through aws:" + org + "; cloud services can assume it."
+		through  = "Not ruled out: anyone, through aws:" + org + "."
 		members  = ", and the AWS Organization's members were not read."
 	)
 	ofPaths := allowUnder(`{"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":"` + org + `/*"}}`)
@@ -461,10 +461,10 @@ func TestADenyMakesNoAnswerSurerThanTheAllowAlone(t *testing.T) {
 		{"the reader's Organization by its paths, and an account answered not theirs", ofPaths, accounts(one), yoursNotThem, through, "", nil},
 		{"the reader's Organization by its id, and an account answered not theirs", ofOrg(`"` + org + `"`), accounts(one), yoursNotThem, through, "", nil},
 		{"the reader's Organization, an account answered not theirs, and another", ofOrg(`"` + org + `"`), accounts(one, three), yoursNotThem, through, "", nil},
-		{"an organisation, and an account", ofOrg(`"` + org + `"`), accounts(one), "", opens, "aws:" + org + " can assume this role, and aws:" + one + " could; neither is declared as yours" + members, nil},
-		{"an organisation, and an account answered not theirs", ofOrg(`"` + org + `"`), accounts(one), "not:aws:" + one, opens, "aws:" + org + " can assume this role, and aws:" + one + " could; you answered that aws:" + one + " is not yours, and aws:" + org + " is not declared as yours" + members, nil},
-		{"another organisation, and the account that manages the one scanned", ofOrg(`"` + other + `"`), accounts(management), "", opens, "aws:" + other + " can assume this role, and aws:" + management + " could; neither is declared as yours" + members, nil},
-		{"two organisations, and an account", ofOrg(`"` + org + `","` + third + `"`), accounts(one), "", opens, "2 named outsiders can assume this role, 1 more could; none is declared as yours, and the AWS Organizations' members were not read.", nil},
+		{"an organisation, and an account", ofOrg(`"` + org + `"`), accounts(one), "", outsider, "aws:" + org + " can assume this role, and aws:" + one + " could; neither is declared as yours" + members, nil},
+		{"an organisation, and an account answered not theirs", ofOrg(`"` + org + `"`), accounts(one), "not:aws:" + one, outsider, "aws:" + org + " can assume this role, and aws:" + one + " could; you answered that aws:" + one + " is not yours, and aws:" + org + " is not declared as yours" + members, nil},
+		{"another organisation, and the account that manages the one scanned", ofOrg(`"` + other + `"`), accounts(management), "", outsider, "aws:" + other + " can assume this role, and aws:" + management + " could; neither is declared as yours" + members, nil},
+		{"two organisations, and an account", ofOrg(`"` + org + `","` + third + `"`), accounts(one), "", outsider, "2 named outsiders can assume this role, 1 more could; none is declared as yours, and the AWS Organizations' members were not read.", nil},
 		{"an account, and an organisation", allowOf(`"` + one + `"`), organisation(org), "", outsider, "aws:" + one + " can assume this role, and aws:" + org + " could; neither is declared as yours" + members, []string{one}},
 		{"an account, and it or an organisation", allowOf(`"` + one + `"`), sparesOnly([]string{one}, nil, []string{org}), "", outsider, "aws:" + one + " can assume this role and is not declared as yours.", []string{one}},
 		{"an account, and the same account", allowOf(`"` + one + `"`), accounts(one, three), "", outsider, "aws:" + one + " can assume this role and is not declared as yours.", []string{one}},

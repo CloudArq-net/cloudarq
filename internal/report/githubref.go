@@ -37,7 +37,7 @@ func writtenRef(ref string) bool {
 	}
 	number, pull := strings.CutPrefix(ref, pullRefs)
 	number, merge := strings.CutSuffix(number, "/merge")
-	return pull && merge && number != "" && number[0] != '0' && strings.Trim(number, "0123456789") == ""
+	return pull && merge && number != "" && number[0] != '0' && madeOf(number, "0123456789")
 }
 
 // refRejected is why git rejects ref as the name of a ref, by the rules
@@ -150,7 +150,7 @@ func pushRefused(ref string) string {
 		name, ok := strings.CutPrefix(ref, under)
 		switch {
 		case !ok:
-		case len(name) == 40 && strings.Trim(name, "0123456789ABCDEF") == "":
+		case len(name) == 40 && madeOf(name, "0123456789ABCDEF"):
 			return "GitHub refuses a push of a branch or a tag whose name is 40 characters of 0-9 and A-F, which looks like a Git object ID"
 		case strings.HasPrefix(name, "refs/"):
 			return "GitHub refuses a push of a branch or a tag whose name begins with refs/"
@@ -169,7 +169,7 @@ func pushRefused(ref string) string {
 // it.
 func objectIDLike(ref string) bool {
 	for _, under := range []string{"refs/heads/", "refs/tags/"} {
-		if name, ok := strings.CutPrefix(ref, under); ok && len(name) == 40 && strings.Trim(name, "0123456789abcdefABCDEF") == "" && pushRefused(ref) == "" {
+		if name, ok := strings.CutPrefix(ref, under); ok && len(name) == 40 && madeOf(name, "0123456789abcdefABCDEF") && pushRefused(ref) == "" {
 			return true
 		}
 	}
@@ -185,5 +185,18 @@ func objectIDLike(ref string) bool {
 // "repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main"
 // (https://docs.github.com/en/actions/reference/security/oidc).
 func decimalID(id string) bool {
-	return id != "" && id[0] != '0' && strings.Trim(id, "0123456789") == ""
+	return id != "" && id[0] != '0' && madeOf(id, "0123456789")
+}
+
+// madeOf reports whether s holds no byte but those of characters, as "" does.
+// strings.Trim answers it too, but it and its kin (TrimLeft, TrimRight, and
+// those of bytes) are about 4,200 compressed bytes of the browser's engine,
+// which nothing else there needs.
+func madeOf(s, characters string) bool {
+	for i := 0; i < len(s); i++ {
+		if strings.IndexByte(characters, s[i]) < 0 {
+			return false
+		}
+	}
+	return true
 }

@@ -2,8 +2,9 @@ package report
 
 import (
 	"errors"
-	"fmt"
 	"slices"
+
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 )
 
 // The whole fixed policy, made where the policy is. An answer carries a
@@ -49,10 +50,10 @@ func fixedPolicy(bundle, owners []byte, arn string, start, end int) ([]byte, err
 	}
 	at := slices.IndexFunc(b.Roles, func(r BundleRole) bool { return r.Arn == arn })
 	if at < 0 {
-		return nil, fmt.Errorf("no role of this bundle has the ARN %+q", arn)
+		return nil, errorf.Errorf("no role of this bundle has the ARN %+q", arn)
 	}
-	document := b.Roles[at].Document
-	answer, p := answerPlacedIn(document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(b.Roles[at]), b.inNoOrganisation(), b.following(owners))
+	answer, p := b.unfixed(b.Roles[at], owners, b.following(owners))
+	answer.prove(p)
 	if answer.Error != "" {
 		return nil, errors.New(answer.Error)
 	}
@@ -72,18 +73,18 @@ func fixedPolicy(bundle, owners []byte, arn string, start, end int) ([]byte, err
 	fix := chosenFix(fixes)
 	switch {
 	case read < 0:
-		return nil, fmt.Errorf("no grant of the role is read from a principal written at bytes %d-%d of its trust policy, so nothing is removed", start, end)
+		return nil, errorf.Errorf("no grant of the role is read from a principal written at bytes %d-%d of its trust policy, so nothing is removed", start, end)
 	case fix != nil && fix.Status == fixUnproven:
 		return nil, errors.New(fix.Sentence)
 	case fix == nil || fix.Status != fixProven:
-		return nil, fmt.Errorf("the engine proves no edit that removes the principal written at bytes %d-%d of the role's trust policy", start, end)
+		return nil, errorf.Errorf("the engine proves no edit that removes the principal written at bytes %d-%d of the role's trust policy", start, end)
 	}
 	edited, removed, err := p.read.edit(read)
 	if err == nil {
 		edited = p.read.asGiven(edited, removed == removedPolicy)
 	}
 	if err != nil || digest(edited) != fix.Edit.SHA256 {
-		return nil, fmt.Errorf("the policy made again does not have the digest the fix names, so it is not given")
+		return nil, errorf.Errorf("the policy made again does not have the digest the fix names, so it is not given")
 	}
 	return edited, nil
 }

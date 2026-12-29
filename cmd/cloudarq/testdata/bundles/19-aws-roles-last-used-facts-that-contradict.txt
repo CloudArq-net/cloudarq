@@ -1,0 +1,147 @@
+"deploy-legacy"  "arn:aws:iam::123456789012:role/deploy-legacy"
+
+read as an aws trust policy · version 2012-10-17 · 366 bytes · 1 line · 1 statement
+sha256 0030166d9282e9ce3d98719d1a902e856760b7d4daac25c34866ab7090e5ad05
+
+Only tokens whose subject begins repo:acme/ can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+This can narrow the rings and was not read: this account's identity providers.
+
+github/any-repository · github:acme can assume this role and is not declared as yours. · b92fa5acd4e890ab47d4c2f5341f86e2feda22aa223012163642a9ef0c201176
+
+grant 1 of 1 · statement[0] · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"  exactly this audience · line 1 StringEquals
+sub              like:"repo:acme/*"   any subject beginning repo:acme/ · line 1 StringLike
+any other claim  any                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 37 · 327 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 ec9cb7fa553a7f34590d897fb60d75df0831853d38e93938644483487d5336b2
+
+"deploy-remade"  "arn:aws:iam::123456789012:role/deploy-remade"
+
+read as an aws trust policy · version 2012-10-17 · 366 bytes · 1 line · 1 statement
+sha256 0030166d9282e9ce3d98719d1a902e856760b7d4daac25c34866ab7090e5ad05
+
+Only tokens whose subject begins repo:acme/ can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+This can narrow the rings and was not read: this account's identity providers.
+
+github/any-repository · github:acme can assume this role and is not declared as yours. · 2c60d90389b3cccdddcae2eef58da3e4eb2e9fd080a2e091f8c837dbc9fce12b
+
+grant 1 of 1 · statement[0] · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"  exactly this audience · line 1 StringEquals
+sub              like:"repo:acme/*"   any subject beginning repo:acme/ · line 1 StringLike
+any other claim  any                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 37 · 327 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 ec9cb7fa553a7f34590d897fb60d75df0831853d38e93938644483487d5336b2
+
+"batch-export"  "arn:aws:iam::123456789012:role/batch-export"
+
+read as an aws trust policy · version 2012-10-17 · 366 bytes · 1 line · 1 statement
+sha256 0030166d9282e9ce3d98719d1a902e856760b7d4daac25c34866ab7090e5ad05
+
+Only tokens whose subject begins repo:acme/ can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+This can narrow the rings and was not read: this account's identity providers.
+
+github/any-repository · github:acme can assume this role and is not declared as yours. · 8d6aeddaea7e8f21720efe37dab6939ff94e9b79b183c2b92fe02711ca50327e
+
+grant 1 of 1 · statement[0] · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"  exactly this audience · line 1 StringEquals
+sub              like:"repo:acme/*"   any subject beginning repo:acme/ · line 1 StringLike
+any other claim  any                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 37 · 327 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 ec9cb7fa553a7f34590d897fb60d75df0831853d38e93938644483487d5336b2
+
+"nightly-copy"  "arn:aws:iam::123456789012:role/nightly-copy"
+
+read as an aws trust policy · version 2012-10-17 · 366 bytes · 1 line · 1 statement
+sha256 0030166d9282e9ce3d98719d1a902e856760b7d4daac25c34866ab7090e5ad05
+
+Only tokens whose subject begins repo:acme/ can assume this role.
+
+  Anyone                exact           No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact           No grant is placed at a whole platform.
+  A named outsider      exact  grant 1  github:acme can assume this role and is not declared as yours.
+  Your pipelines        exact           No grant is confined to owners declared as yours.
+  Your people           exact           No grant trusts a SAML provider declared as yours.
+
+github:acme: its name may pass to another owner.
+This can narrow the rings and was not read: this account's identity providers.
+
+github/any-repository · github:acme can assume this role and is not declared as yours. · 82f3ff877875ddcdc1de34a3690212cbf29519b33f6fc0bbc4c7d080bc2ab249
+
+grant 1 of 1 · statement[0] · Allow · https://token.actions.githubusercontent.com · outsider · exact
+This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose sub matches repo:acme/*.
+Who holds those identities now is not computed here: no network request is made.
+
+CLAIM            ADMITS               IN WORDS · AS WRITTEN
+aud              "sts.amazonaws.com"  exactly this audience · line 1 StringEquals
+sub              like:"repo:acme/*"   any subject beginning repo:acme/ · line 1 StringLike
+any other claim  any                  unconstrained · no condition names it
+
+a token this grant admits
+  {
+    "iss": "https://token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:acme/"
+  }
+The decoded payload. A claim not shown is unconstrained by this grant, but for azp. It sets no azp: AWS reads aud from azp whenever a token sets one.
+
+statement[0] · offset 37 · 327 bytes · line 1 · issuer at line 1 Principal.Federated · sha256 ec9cb7fa553a7f34590d897fb60d75df0831853d38e93938644483487d5336b2

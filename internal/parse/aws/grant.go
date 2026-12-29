@@ -228,7 +228,7 @@ func (d Document) read(target trust.TargetRef, vocabulary ClaimVocabulary, run *
 				p = p.refusingAs(allowed, in, src+".Principal")
 			}
 			for _, face := range p.faces(s, src+".Principal") {
-				w := &writtenGrant{principal: face, statement: i}
+				w := &writtenGrant{principal: d.sending(face), statement: i}
 				conditions := s.grant(w, src, target, vocabulary, d.variables, run)
 				out = append(out, w)
 				key := faceOf{i, face.written(), face.issuer}
@@ -245,12 +245,13 @@ func (d Document) read(target trust.TargetRef, vocabulary ClaimVocabulary, run *
 }
 
 // allowedAs is a principal a statement of the document that is not a Deny
-// names: what IAM compares of it (compared), its text, and the first
-// statement that names it so.
+// names: what IAM compares of it (compared), how a message names it
+// (named), and the first statement that names it so.
 type allowedAs struct {
 	compared  comparedAs
-	text      string
+	named     string
 	statement int
+	issuer    trust.IssuerRef
 }
 
 // allowances is every principal the statements of a document that are not
@@ -265,6 +266,10 @@ type allowances map[string][]allowedAs
 // conditions may pin to one.
 const everyAccount = "every account"
 
+// everyProvider is what each OIDC provider an Allow names is listed under
+// beside its own issuer, for a Deny on a provider that may be it (MayBeOne).
+const everyProvider = "every provider"
+
 func (d Document) allowances(in string) allowances {
 	allowed := allowances{}
 	for i, s := range d.Statements {
@@ -277,7 +282,11 @@ func (d Document) allowances(in string) allowances {
 			if !ok || slices.ContainsFunc(allowed[key], func(a allowedAs) bool { return a.compared == compared }) {
 				continue
 			}
-			allowed[key] = append(allowed[key], allowedAs{compared, p.text, i})
+			a := allowedAs{compared, p.named(), i, p.issuer}
+			allowed[key] = append(allowed[key], a)
+			if p.kind == principalOIDC {
+				allowed[everyProvider] = append(allowed[everyProvider], a)
+			}
 		}
 	}
 	return allowed
@@ -384,10 +393,11 @@ func (p principal) namesOrHolds(a comparedAs, in string) bool {
 // (namesOrHolds); one an Allow beside it is read onto
 // alike but writes otherwise may refuse that principal or nobody, and
 // which is not documented, so it is not applied, as any Deny this parser
-// could not fully evaluate is not. A Deny on "*", which "You can use a
-// wildcard (*) to specify all principals" says names every principal, and
-// one on a role, a user or a session, which only its ARN as written
-// matches, need nothing here.
+// could not fully evaluate is not. Nor is a Deny on an OIDC provider that no
+// Allow is read onto, where an Allow names one that may be it (MayBeOne). A
+// Deny on "*", which "You can use a wildcard (*) to specify all principals"
+// says names every principal, and one on a role, a user or a session, which
+// only its ARN as written matches, need nothing here.
 func (p principal) refusingAs(allowed allowances, in, src string) principal {
 	var alike []allowedAs
 	switch {
@@ -396,10 +406,17 @@ func (p principal) refusingAs(allowed allowances, in, src string) principal {
 	case p.account == "" && p.issuer != "" && p.issuer != AWSPrincipalIssuer:
 		alike = allowed["issuer "+string(p.issuer)]
 	}
+	if len(alike) == 0 && p.kind == principalOIDC {
+		alike = slices.DeleteFunc(slices.Clone(allowed[everyProvider]), func(a allowedAs) bool { return !MayBeOne(a.issuer, p.issuer) })
+	}
 	for _, a := range alike {
 		if !p.namesOrHolds(a.compared, in) {
+			than, before := strconv.QuoteToASCII(a.named)+", which ", ""
+			if p.named() == a.named { // one name, and what stands before it differs, or stands in one alone
+				than, before = "the one of that name which ", ", in what stands before the name"
+			}
 			p.findings = p.findings.clone()
-			p.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: p.member, Message: "the " + p.member + " principal " + strconv.QuoteToASCII(p.text) + " is written otherwise than " + strconv.QuoteToASCII(a.text) + ", which statement[" + strconv.Itoa(a.statement) + "] allows, and no AWS page read says that it names that principal or holds it, so whether this Deny refuses it is not known", Source: src})
+			p.findings.widen(trust.Anomaly{Kind: trust.Unmodelled, Construct: p.member, Message: "the " + p.member + " principal " + strconv.QuoteToASCII(p.named()) + " is written otherwise than " + than + "statement[" + strconv.Itoa(a.statement) + "] allows" + before + ", and no AWS page read says that it names that principal or holds it, so whether this Deny refuses it is not known", Source: src})
 			return p
 		}
 	}
@@ -469,10 +486,13 @@ const denyNotApplied = "this Deny statement could not be fully evaluated, so it 
 // an action holding a letter outside ASCII may be that action under a
 // folding AWS does not document, and then the set stands, doubted. It is
 // not asked where the actions are not known, a member the parser does not
-// model beside them among the reasons (ActionSet). A finding that left the
-// whole statement unevaluated makes the set everything; otherwise the set is
-// the conditions met with the principal's own identity; and every doubt is
-// carried as a caveat, so the set is declared the upper bound it is.
+// model beside them among the reasons (ActionSet). A condition no request
+// of the principal meets, needing a key none carries (neverMetBy), admits
+// nothing either, and is read by that alone, so nothing says that it was
+// not. A finding that left the whole statement unevaluated makes the set
+// everything; otherwise the set is the conditions met with the principal's
+// own identity; and every doubt is carried as a caveat, so the set is
+// declared the upper bound it is.
 //
 // A Deny is the exception to widening. The final admitted set is Allow
 // minus Deny, so an Unknown that widens a Deny would deny more than the
@@ -482,10 +502,14 @@ const denyNotApplied = "this Deny statement could not be fully evaluated, so it 
 func (s Statement) grant(w *writtenGrant, src string, target trust.TargetRef, vocabulary ClaimVocabulary, variables variableMode, run *pass) []Condition {
 	p := w.principal
 	g := trust.Grant{Target: target, Issuer: p.issuer, Effect: s.Effect, Source: s.Raw}
-	conditions, conditionAnomalies, outcomes := s.Conditions.project(w, s.Effect, vocabulary, variables, src+".Condition", run)
+	never := s.neverMetBy(p)
+	conditions, conditionAnomalies, outcomes := s.Conditions.project(w, s.Effect, vocabulary, variables, src+".Condition", never, run)
 	widened := len(s.findings.widenings)+len(p.findings.widenings) > 0
 	unread := []Condition{}
 	for i, c := range s.Conditions.constraints {
+		if slices.Contains(never, i) {
+			continue
+		}
 		if widened || outcomes[i].unread {
 			unread = append(unread, Condition{Operator: c.operator, Key: c.key, Values: valuesWritten(c.value)})
 		}
@@ -502,6 +526,12 @@ func (s Statement) grant(w *writtenGrant, src string, target trust.TargetRef, vo
 			return unread
 		}
 		g.Anomalies = distinct(append(g.Anomalies, folding.anomalies...))
+	}
+	if len(never) > 0 {
+		g.Anomalies = append(g.Anomalies, s.neverMet(p, never, src+".Condition"))
+		g.Admits = eval.Nothing()
+		w.grant, w.term = g, nil
+		return unread
 	}
 	admits := conditions
 	if widened {

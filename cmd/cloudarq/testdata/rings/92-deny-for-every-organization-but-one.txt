@@ -1,0 +1,39 @@
+read as an aws trust policy · version 2012-10-17 · 761 bytes · 31 lines · 2 statements
+sha256 21cedd9cf16ec3584a5aeb1c5f8084b772e6e03962adfe3b1c0a74a006215a6a
+
+Not ruled out: the HCP Terraform owners this policy does not refuse.
+
+  Anyone                   exact             No grant is placed with people who have no account anywhere.
+  Anyone on HCP Terraform  unknown  grant 1  The HCP Terraform owners this policy does not refuse could assume this role; whether they can is not proven.
+  A named outsider         exact             No grant is placed with a named outsider.
+  Your pipelines           exact             No grant is confined to owners declared as yours.
+  Your people              exact             No grant trusts a SAML provider declared as yours.
+
+Grant 2 refuses, so it is in no ring; the rings may be wider than what it leaves, never narrower.
+Each of these can narrow the rings and was not read: the organisation's resource control policies and this account's identity providers.
+
+grant 1 of 2 · statement[0] "AnyWorkspace" · Allow · https://app.terraform.io · platform · unknown
+This statement allows anyone on HCP Terraform; another one refuses every owner but those it names, and who is left is not worked out.
+
+CLAIM            ADMITS                   IN WORDS · AS WRITTEN
+aud              "aws.workload.identity"  exactly this audience · line 13 StringEquals
+sub              any                      any subject · no condition names it
+any other claim  any                      unconstrained · no condition names it
+
+statement[0] "AnyWorkspace" · offset 50 · 343 bytes · lines 4-16 · issuer at line 8 Principal.Federated · sha256 3e2629a813bdd2470559f16a626fcf6254a7da526df416de87f899b2b77a8933
+
+grant 2 of 2 · statement[1] "DenyEveryOtherOrganization" · Deny · https://app.terraform.io · refused
+This statement admits nobody through app.terraform.io: this Deny statement could not be fully evaluated, so it is not subtracted; the admitted set is an upper bound.
+A Deny subtracts from what the Allow statements admit: this one refuses every token but those its conditions name.
+
+notes
+  1  this Deny statement could not be fully evaluated, so it is not applied; the admitted set is an upper bound
+     caveat · statement[1]
+  2  StringNotLike on sub admits every value but the ones listed and passes when the claim is absent; this parser does not model complements, so the claim is not constrained
+     caveat · sub · statement[1].Condition
+  3  same as note 2
+     anomaly · unmodelled-construct · sub · StringNotLike · statement[1].Condition
+  4  same as note 1
+     anomaly · unmodelled-construct · Deny · statement[1]
+
+statement[1] "DenyEveryOtherOrganization" · offset 399 · 355 bytes · lines 17-29 · issuer at line 21 Principal.Federated · sha256 3de23965ddcc8350bae1f2e9c260e6b6f1076b99dd86f7bee4c040feab3ced79

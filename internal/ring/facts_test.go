@@ -3,6 +3,7 @@ package ring
 import (
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
@@ -30,6 +31,8 @@ const (
 	entraWork        trust.IssuerRef = "https://login.microsoftonline.com/ffffffff-eeee-dddd-cccc-bbbbbbbbbbb0/v2.0"
 	enterpriseIssuer trust.IssuerRef = "https://token.actions.githubusercontent.com/acme-ent"
 	samlVendor       trust.IssuerRef = "arn:aws:iam::123456789012:saml-provider/VendorSSO"
+	samlOkta         trust.IssuerRef = "arn:aws:iam::123456789012:saml-provider/Okta"
+	eksIreland       trust.IssuerRef = "https://oidc.eks.eu-west-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE"
 	spaceliftIssuer  trust.IssuerRef = "https://acme.app.spacelift.io"
 	bitbucketIssuer  trust.IssuerRef = "https://api.bitbucket.org/2.0/workspaces/acme/pipelines-config/identity/oidc"
 	aksIssuer        trust.IssuerRef = "https://eastus.oic.prod-aks.azure.com/" + aksTenantIDs
@@ -210,8 +213,8 @@ func factsOf(t failer, g trust.Grant, d aws.Document) Facts {
 	paths := aws.OrganisationPaths(s.Raw)
 	facts.Paths = &paths
 	if name, ok := strings.CutPrefix(string(g.Issuer), aws.ServiceIssuerPrefix); ok {
-		if _, held := aws.HeldWorkloadOf(name); held || aws.Passed(name) {
-			sources := aws.SourceAccounts(s.Raw)
+		if _, held := facts.Held(name); held || aws.Passed(name) {
+			sources := aws.SourceAccounts(s.Raw, facts.SourceKeys(name))
 			facts.Sources = &sources
 		}
 	}
@@ -361,4 +364,23 @@ func parse(t failer, raw []byte) (aws.Document, []trust.Grant) {
 // state a grant directly rather than through a document.
 func grantOf(issuer trust.IssuerRef, terms ...eval.Term) trust.Grant {
 	return trust.Grant{Target: role, Issuer: issuer, Effect: trust.Allow, Admits: eval.NewAdmittedSet(terms...)}
+}
+
+// TestWhatIsKnownOfTheKeysAServiceSends: a service whose requests were read
+// to name the role's account, or to carry neither key, is known so in the
+// partitions whose own pages say it, and any other is not known.
+func TestWhatIsKnownOfTheKeysAServiceSends(t *testing.T) {
+	const states, gateway, config = "states.amazonaws.com", "apigateway.amazonaws.com", "config.amazonaws.com"
+	for partition, want := range map[string][3]aws.SourceKeys{
+		"":           {aws.SourceKeysNameTheAccount, aws.SourceKeysNeverSent, aws.SourceKeysNotKnown},
+		"aws":        {aws.SourceKeysNameTheAccount, aws.SourceKeysNeverSent, aws.SourceKeysNotKnown},
+		"aws-cn":     {aws.SourceKeysNotKnown, aws.SourceKeysNeverSent, aws.SourceKeysNotKnown},
+		"aws-eusc":   {aws.SourceKeysNotKnown, aws.SourceKeysNeverSent, aws.SourceKeysNotKnown},
+		"aws-us-gov": {aws.SourceKeysNotKnown, aws.SourceKeysNotKnown, aws.SourceKeysNotKnown},
+	} {
+		facts := Facts{Partition: partition}
+		if got := [3]aws.SourceKeys{facts.SourceKeys(states), facts.SourceKeys(gateway), facts.SourceKeys(config)}; got != want {
+			t.Errorf("in partition %q, Step Functions, API Gateway and Config: %d, want %d", partition, got, want)
+		}
+	}
 }

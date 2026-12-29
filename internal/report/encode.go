@@ -178,6 +178,7 @@ func (e *encoder) answer(a Answer) {
 	e.listing("nobody", a.Nobody)
 	e.declarations(a.Declarations)
 	e.strOmit("rcpsDoNotApply", a.RCPsDoNotApply)
+	e.strOmit("partition", a.Partition)
 	e.bounds(a.Bounds)
 	if len(a.Remarks) > 0 {
 		e.strings("remarks", a.Remarks)
@@ -464,6 +465,7 @@ func (e *encoder) declarations(d *Declarations) {
 		}
 		e.b = append(e.b, ']')
 	}
+	e.strOmit("used", d.Used)
 	e.end(saved)
 }
 

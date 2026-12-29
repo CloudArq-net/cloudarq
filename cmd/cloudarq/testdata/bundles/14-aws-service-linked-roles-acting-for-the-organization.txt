@@ -1,7 +1,7 @@
 "AWSServiceRoleForAmazonEKS"  "arn:aws:iam::123456789012:role/aws-service-role/eks.amazonaws.com/AWSServiceRoleForAmazonEKS"
 
 AWS made this role for eks.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
-Who gets in through it is whoever can make eks.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+Who gets in through it is eks.amazonaws.com, acting for clusters in this account. AWS Organizations can give the service trusted access for its dashboard, which acts through another role, so no management account or delegated administrator makes it act through this one. The engine does not read who makes it act.
 
 read as an aws trust policy · version 2012-10-17 · 127 bytes · 1 line · 1 statement
 sha256 aa1676154b09f9f74a0da257d05361b8a28fc633b2bb5bcf9e743c8029228d0d
@@ -14,7 +14,7 @@ eks.amazonaws.com can assume this role.
   Your pipelines        exact             No grant is confined to owners declared as yours.
   Your people           exact             No grant trusts a SAML provider declared as yours.
   ──
-  Cloud services        unknown  grant 1  eks.amazonaws.com can assume this role; who can make it act is not read.
+  Cloud services        unknown  grant 1  eks.amazonaws.com can assume this role, which AWS made for it, for clusters in this account; who can make it act is not read.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:eks.amazonaws.com · service · unknown
 This role admits eks.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
@@ -50,7 +50,7 @@ A named outsider can assume this role.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:organizations.amazonaws.com · outsider · exact
 This role admits organizations.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
-The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+The service acts for this account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make it act is not read.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -82,7 +82,7 @@ A named outsider can assume this role.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:sso.amazonaws.com · outsider · exact
 This role admits sso.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
-The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+The service acts for this account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make it act is not read.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -114,7 +114,7 @@ A named outsider can assume this role.
 
 grant 1 of 1 · statement[0] · Allow · aws:service:trustedadvisor.amazonaws.com · outsider · exact
 This role admits trustedadvisor.amazonaws.com, acting for whoever can make it act: no condition constrains this statement.
-The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read.
+The service acts for this account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make it act is not read.
 
 CLAIM            ADMITS  IN WORDS · AS WRITTEN
 any other claim  any     unconstrained · no condition names it
@@ -128,7 +128,7 @@ statement[0] · offset 37 · 99 bytes · line 1 · issuer at line 1 Principal ·
 "AWSServiceRoleForAmazonGuardDuty"  "arn:aws:iam::123456789012:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"
 
 AWS made this role for guardduty.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
-Who gets in through it is whoever can make guardduty.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+Who gets in through it is whoever can make guardduty.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. An account outside the Organization may too, where this account accepted its invitation. The engine does not read who yet.
 
 read as an aws trust policy · version 2012-10-17 · 133 bytes · 1 line · 1 statement
 sha256 f81c23e4f389c397ac7d304b1a59db11517eda6e8187a1014abd3addd79810fa
@@ -159,7 +159,7 @@ statement[0] · offset 37 · 94 bytes · line 1 · issuer at line 1 Principal ·
 "AWSServiceRoleForConfig"  "arn:aws:iam::123456789012:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig"
 
 AWS made this role for config.amazonaws.com and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.
-Who gets in through it is whoever can make config.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. The engine does not read who yet.
+Who gets in through it is whoever can make config.amazonaws.com act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, the Organization's management account or a delegated administrator. An account outside the Organization may too, where this account authorized it to collect what AWS Config records. The engine does not read who yet.
 
 read as an aws trust policy · version 2012-10-17 · 130 bytes · 1 line · 1 statement
 sha256 2b97146c532e4ac82fc43d260c1d8f449f368c78c8947db07fc442cc3486e329

@@ -2,12 +2,16 @@ package aws
 
 import (
 	"fmt"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"pgregory.net/rapid"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
@@ -21,9 +25,10 @@ func gh(claim string) string { return githubHost + ":" + claim }
 // service's key written at the top level, beside a provider's token or an
 // AWS principal, except the keys that say who an AWS principal is; and
 // never a key under the issuer's own prefix, whatever its name holds. So
-// ${aws:username} written alone is the request's, and the same text under
-// the GitHub issuer's prefix is the token's claim; aws:SourceIp alone is
-// the request's, and under the prefix the token's.
+// aws:SourceIp alone is the request's, and under the GitHub issuer's prefix
+// the token's. Beside a provider's token, a key whose name is not written as
+// a service's is, ${aws:username} among them, may be of that provider or of
+// another, and is not said to be the request's.
 func TestOfTheRequest(t *testing.T) {
 	v := LowercaseVocabulary("https://token.actions.githubusercontent.com")
 	statement := func(principal, action, condition string) string {
@@ -38,9 +43,10 @@ func TestOfTheRequest(t *testing.T) {
 		name, doc string
 		want      []trust.ClaimKey
 	}{
-		{"a variable alone, and under the issuer's prefix", statement(github, web, `"${aws:username}":"a","`+gh("${aws:username}")+`":"b","`+gh("aud")+`":"sts.amazonaws.com"`), []trust.ClaimKey{"${aws:username}"}},
+		{"a variable alone, and under the issuer's prefix", statement(github, web, `"${aws:username}":"a","`+gh("${aws:username}")+`":"b","`+gh("aud")+`":"sts.amazonaws.com"`), nil},
 		{"aws:SourceIp alone, and under the issuer's prefix", statement(github, web, `"aws:SourceIp":"a","`+gh("aws:SourceIp")+`":"b"`), []trust.ClaimKey{"aws:sourceip"}},
-		{"a key of no service's characters alone", statement(github, web, `"aws_x:y":"a",":x":"b","*:sub":"c"`), []trust.ClaimKey{"aws_x:y", ":x", "*:sub"}},
+		{"a key of no service's characters alone", statement(github, web, `"aws_x:y":"a",":x":"b","*:sub":"c"`), nil},
+		{"the same beside an account", statement(account, "sts:AssumeRole", `"aws_x:y":"a",":x":"b","*:sub":"c"`), []trust.ClaimKey{"aws_x:y", ":x", "*:sub"}},
 		{"saml:sub and iam:ResourceTag beside a token", statement(github, web, `"saml:sub":"a","iam:ResourceTag/env":"b"`), []trust.ClaimKey{"saml:sub", "iam:resourcetag/env"}},
 		{"an account's principal keys and the request's", statement(account, "sts:AssumeRole", `"aws:PrincipalAccount":"111122223333","sts:ExternalId":"x","aws:SourceAccount":"1","aws:PrincipalOrgPaths":"o-a1b2c3d4e5/*","${aws:username}":"u"`),
 			[]trust.ClaimKey{"aws:sourceaccount", "aws:principalorgpaths", "${aws:username}"}},
@@ -1202,9 +1208,11 @@ func TestProviderNameIsTheKeyPrefixAsWritten(t *testing.T) {
 	if len(slash) == 1 && !slash[0].Admits.Admits(token{"aud": "AbCdEf0123456789"}) {
 		t.Errorf("the token AWS admits is admitted")
 	}
+	// Which key the one without the slash is, no page says: it is not read as
+	// the provider's own, nor as another's, whatever the statement's Sid says.
 	without := bySid(gs, "KeyWithoutTheSlashNamesAnotherProvider")
-	if len(without) != 1 || without[0].Issuer != auth0 || without[0].Admits.String() != `{acme.eu.auth0.com:aud="AbCdEf0123456789"}` || !without[0].Exact() {
-		t.Errorf("key without the slash: %+v; want the key kept as another provider's", without)
+	if len(without) != 1 || without[0].Issuer != auth0 || !without[0].Admits.IsTop() || without[0].Exact() || !hasCaveatOn(without[0], "acme.eu.auth0.com:aud") {
+		t.Errorf("key without the slash: %+v; want everything, declared, with a caveat on the key", without)
 	}
 	// Without the vocabulary the claim is Unknown and the anomaly names the
 	// key with its slash.
@@ -1226,6 +1234,568 @@ func TestProviderNameIsTheKeyPrefixAsWritten(t *testing.T) {
 				t.Errorf("%s: grants = %+v; want {sub=\"alice\"} on %s", principal, g, c.issuer)
 			}
 		}
+	}
+}
+
+// notToldSentence is the sentence of a key whose provider may be the
+// principal's or another, each as it is written, and notToldWords its end.
+// It is of the two names where one colon parts the key's from a claim, and
+// otherwise of where the key's name ends. Of an ARN it gives what follows the
+// account, which is nobody's to print.
+func notToldSentence(key, principal string) string {
+	if _, provider, ok := strings.Cut(principal, ":oidc-provider/"); ok {
+		principal = "oidc-provider/" + provider
+	}
+	key, principal = strconv.QuoteToASCII(key), strconv.QuoteToASCII(principal)
+	if oneClaim.MatchString(fold(key)) {
+		return `the provider named in the condition key ` + key + ` and the principal's, ` + principal + `, are not written alike, and no AWS page read says whether a key written otherwise than a provider's name names it` + notToldWords
+	}
+	return `where the provider's name ends in the condition key ` + key + ` cannot be told, beside the principal's provider ` + principal + notToldWords
+}
+
+const notToldWords = `, so whether the key is of the principal's provider is not known and the claim is not constrained`
+
+// oneClaim is a quoted key with one colon and, after it, a claim that no
+// port begins.
+var oneClaim = regexp.MustCompile(`^"[^:]*:[0-9]*[a-z_~-]([a-z0-9._~-]*[a-z0-9_~-])?"$`)
+
+// notTold reports whether a caveat says so.
+func notTold(c eval.Caveat) bool { return strings.HasSuffix(c.Reason, notToldWords) }
+
+// providerARN is the ARN of the OIDC provider of that name.
+func providerARN(provider string) string {
+	return "arn:aws:iam::111122223333:oidc-provider/" + provider
+}
+
+// federated is an Allow, or whatever effect says, for the OIDC provider of
+// that name, under condition.
+func federated(effect, provider, condition string) string {
+	return statement(`"Effect": "` + effect + `", "Principal": {"Federated": "` + providerARN(provider) + `"}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": ` + condition)
+}
+
+// contradicting are two conditions on key that no one value meets.
+func contradicting(key string) string {
+	return `{"StringEquals": {"` + key + `": "one"}, "StringLike": {"` + key + `": "two*"}}`
+}
+
+// TestAProviderNotNamedPlainlyIsNotKnown: where a condition key and the
+// principal write two names of providers and one of them is not a plain host
+// and path, the key may be of the principal's provider or of another, as no
+// page of AWS says. A port, a slash at the end, a dot at the end of the host
+// or of a segment, a slash doubled, an escape, and an escape of an escape, a
+// query, a fragment, a user's name and white space are not plain, on the
+// principal as on the key, whatever the other writes. Such a key was read as
+// another provider's, so two conditions on it that no one value meets
+// admitted nobody, exactly. It is read as not known for one condition as for
+// two, on any claim, and the note names the key and the principal.
+func TestAProviderNotNamedPlainlyIsNotKnown(t *testing.T) {
+	const idp, tenant = trust.IssuerRef("https://idp.example.com"), trust.IssuerRef("https://idp.example.com/Tenant")
+	// as the census does, it documents no key that holds a colon of its own
+	lower := LowercaseVocabulary(githubIssuer, idp, tenant)
+	known := func(issuer trust.IssuerRef, key string) (trust.ClaimKey, KeyReading) {
+		if strings.Contains(key, ":") {
+			return "", KeyNotDocumented
+		}
+		return lower(issuer, key)
+	}
+	for _, c := range []struct{ name, principal, key string }{
+		{"a slash on the principal alone", "idp.example.com/", "idp.example.com"},
+		{"a slash on the key alone", "idp.example.com", "idp.example.com/"},
+		{"two slashes on the principal", "idp.example.com//", "idp.example.com"},
+		{"two slashes on the principal and one on the key", "idp.example.com//", "idp.example.com/"},
+		{"three slashes on the principal", "idp.example.com///", "idp.example.com"},
+		{"two slashes on the key", "idp.example.com", "idp.example.com//"},
+		{"a slash after a path on the principal", "idp.example.com/Tenant/", "idp.example.com/Tenant"},
+		{"a slash after a path on the key", "idp.example.com/Tenant", "idp.example.com/Tenant/"},
+		{"two slashes after a path on the principal", "idp.example.com/Tenant//", "idp.example.com/Tenant"},
+		{"two slashes after a path on the key", "idp.example.com/Tenant", "idp.example.com/Tenant//"},
+		{"a slash and the path in another case", "idp.example.com/Tenant/", "idp.example.com/tenant"},
+		{"a slash and the host in another case", "IDP.example.com/", "idp.Example.com"},
+		{"a scheme on the principal", "https://idp.example.com", "idp.example.com"},
+		{"a scheme and a slash on the principal", "https://idp.example.com/", "idp.example.com"},
+		{"a slash after a port", "idp.example.com:8443/", "idp.example.com:8443"},
+		{"GitHub's provider with a slash", githubHost + "/", githubHost},
+		{"GitHub's key with a slash", githubHost, githubHost + "/"},
+		{"a dot on the principal", "idp.example.com.", "idp.example.com"},
+		{"a dot on the key", "idp.example.com", "idp.example.com."},
+		{"a dot before a path on the principal", "idp.example.com./Tenant", "idp.example.com/Tenant"},
+		{"a dot before a path on the key", "idp.example.com/Tenant", "idp.example.com./Tenant"},
+		{"a dot before a port", "idp.example.com.:8443", "idp.example.com:8443"},
+		{"a dot on the principal and a slash on the key", "idp.example.com.", "idp.example.com/"},
+		{"a slash on the principal and a dot on the key", "idp.example.com/", "idp.example.com."},
+		{"a dot and a slash on the principal", "idp.example.com./", "idp.example.com"},
+		{"GitHub's provider with a dot", githubHost + ".", githubHost},
+		{"GitHub's key with a dot", githubHost, githubHost + "."},
+		{"a slash doubled before the path on the principal", "idp.example.com//Tenant", "idp.example.com/Tenant"},
+		{"a slash doubled before the path on the key", "idp.example.com/Tenant", "idp.example.com//Tenant"},
+		{"a slash doubled inside the path of the principal", "idp.example.com/one//two", "idp.example.com/one/two"},
+		{"a slash doubled inside the path of the key", "idp.example.com/one/two", "idp.example.com/one//two"},
+		{"three slashes inside the path", "idp.example.com/one///two", "idp.example.com/one/two"},
+		{"a slash doubled in one place on the principal and in another on the key", "idp.example.com//one/two", "idp.example.com/one//two"},
+		{"a slash doubled on the principal and a dot on the key", "idp.example.com/one//two", "idp.example.com./one/two"},
+		{"a port on the principal", "idp.example.com:8443", "idp.example.com"},
+		{"a port on the key", "idp.example.com", "idp.example.com:8443"},
+		{"a port before a path on the principal", "idp.example.com:8443/a", "idp.example.com/a"},
+		{"a port before a path on the key", "idp.example.com/a", "idp.example.com:8443/a"},
+		{"another port", "idp.example.com:8443", "idp.example.com:9443"},
+		{"a port and a slash after it on the principal", "idp.example.com:8443/", "idp.example.com"},
+		{"a dot and a port on the principal", "idp.example.com.:8443", "idp.example.com"},
+		{"a port with no digits on the key", "idp.example.com/a", "idp.example.com:/a"},
+		{"GitHub's provider with a port", githubHost + ":443", githubHost},
+		{"GitHub's key with a port", githubHost, githubHost + ":443"},
+		{"two dots on the principal", "idp.example.com..", "idp.example.com"},
+		{"two dots on the key", "idp.example.com", "idp.example.com.."},
+		{"two dots before a path", "idp.example.com../a", "idp.example.com/a"},
+		{"a path of one dot on the principal", "idp.example.com/.", "idp.example.com"},
+		{"a path of one dot on the key", "idp.example.com", "idp.example.com/."},
+		{"a segment of one dot at the end", "idp.example.com/one", "idp.example.com/one/."},
+		{"a segment of one dot in the principal's path", "idp.example.com/one/./two", "idp.example.com/one/two"},
+		{"a segment of one dot in the key's path", "idp.example.com/one/two", "idp.example.com/one/./two"},
+		{"a segment of two dots in the key's path", "idp.example.com/two", "idp.example.com/one/../two"},
+		{"a dot at the end of the principal's path", "idp.example.com/one.", "idp.example.com/one"},
+		{"a dot at the end of the key's path", "idp.example.com/one", "idp.example.com/one."},
+		{"a letter of the principal's path escaped", "idp.example.com/%61", "idp.example.com/a"},
+		{"a letter of the key's path escaped", "idp.example.com/a", "idp.example.com/%61"},
+		{"a letter escaped in upper-case hex", "idp.example.com/%6B", "idp.example.com/k"},
+		{"a letter escaped in lower-case hex", "idp.example.com/k", "idp.example.com/%6b"},
+		{"a capital escaped, against the small letter", "idp.example.com/%41", "idp.example.com/a"},
+		{"a letter of the host escaped", "idp.example.com", "%69dp.example.com"},
+		{"the dots of the host escaped", "idp.example.com", "idp%2Eexample%2ecom"},
+		{"a slash of the principal's path escaped", "idp.example.com/one%2Ftwo", "idp.example.com/one/two"},
+		{"a slash of the key's path escaped", "idp.example.com/one/two", "idp.example.com/one%2ftwo"},
+		{"the slash after the host escaped", "idp.example.com/one", "idp.example.com%2Fone"},
+		{"the colon before a port escaped", "idp.example.com", "idp.example.com%3A8443"},
+		{"the colon before a port escaped on one side", "idp.example.com:8443", "idp.example.com%3a8443"},
+		{"a slash, and a letter beyond ASCII that may be the key's", "idp.example.com/\u212a/", "idp.example.com/k"},
+		{"a query on the principal", "idp.example.com/a?x=1", "idp.example.com/a"},
+		{"a query on the key", "idp.example.com/a", "idp.example.com/a?x=1"},
+		{"a query that is empty on the key", "idp.example.com", "idp.example.com?"},
+		{"a fragment on the principal", "idp.example.com/a#x", "idp.example.com/a"},
+		{"a fragment on the key", "idp.example.com/a", "idp.example.com/a#x"},
+		{"a user's name on the principal", "me@idp.example.com", "idp.example.com"},
+		{"a user's name on the key", "idp.example.com", "me@idp.example.com"},
+		{"a user's name and password on the key", "idp.example.com", "me:pw@idp.example.com"},
+		{"a user's name with a dot and a password on the key", "idp.example.com", "m.e:pw@idp.example.com"},
+		{"a space on the key", "idp.example.com", "idp.example.com "},
+		{"a space before the key", "idp.example.com", " idp.example.com"},
+		{"an em space on the key", "idp.example.com/a", "idp.example.com\u2003/a"},
+		{"a no-break space on the principal", "idp.example.com/a\u00a0", "idp.example.com/a"},
+		{"a no-break space on the key", "idp.example.com/a", "idp.example.com/a\u00a0"},
+		{"an escape of an escape on the principal", "idp.example.com/%2561", "idp.example.com/a"},
+		{"an escape of an escape on the key", "idp.example.com/a", "idp.example.com/%2561"},
+		{"a dot after a middle segment on the principal", "idp.example.com/one./two", "idp.example.com/one/two"},
+		{"a dot after a middle segment on the key", "idp.example.com/one/two", "idp.example.com/one./two"},
+		{"a dot that begins the host", "idp.example.com", ".idp.example.com"},
+		{"an empty label inside the host", "idp.example.com", "idp..example.com"},
+		{"a slash before the host", "idp.example.com", "/idp.example.com"},
+		{"a scheme on the key", "idp.example.com", "https://idp.example.com"},
+		{"a character an address keeps for itself", "idp.example.com/a", "idp.example.com/a;b"},
+		{"an underscore in the host", "idp.example.com", "idp_x.example.com"},
+		{"a percent sign that escapes nothing", "idp.example.com/a", "idp.example.com/%6"},
+		{"a port that is no number", "idp.example.com/one", "idp.example.com:84a3/one"},
+		{"a letter beyond ASCII", "idp.example.com", "idp.ex\u4e00mple.com"},
+		// how near the names are is not asked
+		{"another host with two slashes", "idp.example.com", "idp.example.org//"},
+		{"another host beside two slashes", "idp.example.com//", "idp.example.org"},
+		{"another host with a port on both", "idp.example.com:8443", "idp.example.org:8443"},
+		{"another path beside a slash doubled", "idp.example.com/one//two", "idp.example.com/one/three"},
+		{"a segment more after a slash doubled", "idp.example.com//one", "idp.example.com/one/one"},
+		// a colon after the first may be a port's, or a path's that goes on
+		{"a colon in the claim of another host", "idp.example.com", "idp.example.org:https"},
+		{"a colon in the path, which goes back", "idp.example.com/c", "idp.example.com/a:b/../c"},
+		{"digits after a colon in the path", "idp.example.com/one:8443", "idp.example.com/one"},
+		{"seventy colons", "idp.example.com", "idp.example.com/" + strings.Repeat(":a", 70)},
+	} {
+		for _, claim := range []string{"aud", "sub"} {
+			key := c.key + ":" + claim
+			for form, condition := range map[string]string{
+				"one condition":                   `{"StringEquals": {"` + key + `": "one"}}`,
+				"two conditions no value meets":   contradicting(key),
+				"an operator that is not read":    `{"StringEqualsIgnoreCase": {"` + key + `": "one"}, "StringNotEqualsIgnoreCase": {"` + key + `": "one"}}`,
+				"a condition an absent key meets": `{"StringEqualsIfExists": {"` + key + `": "one"}}`,
+			} {
+				for _, v := range []ClaimVocabulary{known, nil} {
+					gs := mustParse(t, federated("Allow", c.principal, condition)).Grants(role, v)
+					if len(gs) != 1 {
+						t.Fatalf("%s, %s on %s: %d grants, want 1", c.name, form, claim, len(gs))
+					}
+					g := gs[0]
+					if !g.Admits.IsTop() || g.Exact() || !hasCaveatOn(g, trust.ClaimKey(fold(key))) {
+						t.Errorf("%s, %s on %s: %s, exact %v, caveats %v; want everything, declared, with a caveat on the key", c.name, form, claim, g.Admits, g.Exact(), g.Admits.Caveats())
+					}
+					if a, ok := findAnomaly(g, trust.Unmodelled, key); !ok || a.Claim != trust.ClaimKey(fold(key)) || a.Message != notToldSentence(key, providerARN(c.principal)) {
+						t.Errorf("%s, %s on %s: anomaly = %+v, %v; want the sentence\n%s", c.name, form, claim, a, ok, notToldSentence(key, providerARN(c.principal)))
+					}
+					if !slices.ContainsFunc(g.Admits.Caveats(), notTold) {
+						t.Errorf("%s, %s on %s: no caveat of %v says so", c.name, form, claim, g.Admits.Caveats())
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestAKeyOfAnotherProviderIsReadAsItWas: where the principal and the key
+// each write a plain host and path, one slash at the end of either set
+// aside, a key of another host, or of another path of the same host, is
+// another provider's, and conditions on it that no value meets admit nobody,
+// exactly.
+func TestAKeyOfAnotherProviderIsReadAsItWas(t *testing.T) {
+	for _, c := range []struct{ name, principal, key string }{
+		{"another host", "idp.example.com", "idp.example.org"},
+		{"a subdomain on the key", "idp.example.com", "eu.idp.example.com"},
+		{"a subdomain on the principal", "eu.idp.example.com", "idp.example.com"},
+		{"a host that begins the same", "idp.example.com", "idp.example.co"},
+		{"a host that goes on", "idp.example.com", "idp.example.com.example.org"},
+		{"a host with a hyphen", "idp.example.com", "idp-2.example.com"},
+		{"another host, in capitals", "IDP.example.com", "IDP.Example.ORG"},
+		{"another path", "idp.example.com/one", "idp.example.com/two"},
+		{"a path on the principal alone", "idp.example.com/one", "idp.example.com"},
+		{"a path on the key alone", "idp.example.com", "idp.example.com/one"},
+		{"a longer path", "idp.example.com/one", "idp.example.com/one/two"},
+		{"a slash inside a segment of the key", "idp.example.com/onetwo", "idp.example.com/one/two"},
+		{"a dot inside the path", "idp.example.com/one.two", "idp.example.com/onetwo"},
+		{"two dots inside a segment", "idp.example.com/a..b", "idp.example.com/c"},
+		{"a segment that begins with a dot", "idp.example.com/one", "idp.example.com/.one"},
+		{"every character of a plain path", "idp.example.com/Az09-._~z", "idp.example.com/Az09-._~y"},
+		{"the digits of a port without its colon", "idp.example.com", "idp.example.com8443"},
+		{"GitHub's and GitLab's", githubHost, "gitlab.com"},
+		// one slash at the end, as AWS documents names with
+		{"another host with a slash", "idp.example.com", "idp.example.org/"},
+		{"another host beside a slash", "idp.example.com/", "idp.example.org"},
+		{"a slash on both", "sts.windows.net/11111111-2222-3333-4444-555555555555/", "acme.eu.auth0.com/"},
+		{"a path on the key alone, a slash on the principal", "idp.example.com/", "idp.example.com/one"},
+	} {
+		key := c.key + ":aud"
+		nobody := oneGrant(t, federated("Allow", c.principal, contradicting(key)))
+		if !nobody.Admits.IsEmpty() || !nobody.Exact() || len(nobody.Anomalies) != 0 {
+			t.Errorf("%s: two conditions no value meets give %s, exact %v, %+v; want nobody, exactly", c.name, nobody.Admits, nobody.Exact(), nobody.Anomalies)
+		}
+		one := oneGrant(t, federated("Allow", c.principal, `{"StringEquals": {"`+key+`": "one"}}`))
+		if want := "{" + fold(key) + `="one"}`; one.Admits.String() != want || !one.Exact() {
+			t.Errorf("%s: %s, exact %v; want %s, exactly", c.name, one.Admits, one.Exact(), want)
+		}
+	}
+	// a claim holds slashes and dots of its own, and begins with digits
+	for _, claim := range []string{"groups/a.b", "example.org/groups", "2fa", "amr"} {
+		key := "idp.example.org:" + claim
+		if g := oneGrant(t, federated("Allow", "idp.example.com", contradicting(key))); !g.Admits.IsEmpty() || !g.Exact() {
+			t.Errorf("%s: %s, exact %v; want nobody, exactly", key, g.Admits, g.Exact())
+		}
+	}
+}
+
+// TestWhatFollowsTheProvidersOwnNameMayBeAPort: a key that writes the
+// principal's name, a colon and then digits alone, or digits and a slash, a
+// colon or another character no claim begins with, may be of a longer name
+// than the principal's, one with a port. A claim that holds a slash or a
+// colon further on is the provider's own.
+func TestWhatFollowsTheProvidersOwnNameMayBeAPort(t *testing.T) {
+	for claim, port := range map[string]bool{
+		"8443:sub": true, "8443/x:aud": true, "8443": true, "8443?x:aud": true, "%38443:aud": true, ":sub": true, "/x:aud": true,
+		"https://ns/claim": false, "ns:claim": false, "groups/a": false, "2fa": false, "_x": false,
+	} {
+		key := "idp.example.com:" + claim
+		g := oneGrant(t, federated("Allow", "idp.example.com", `{"StringEquals": {"`+key+`": "one"}}`))
+		if _, own := findAnomaly(g, trust.Unmodelled, key); !own || !g.Admits.IsTop() || g.Exact() || slices.ContainsFunc(g.Admits.Caveats(), notTold) != port {
+			t.Errorf("%s: %s, exact %v, %v; want it not known, and whose it is not known either: %v", key, g.Admits, g.Exact(), g.Admits.Caveats(), port)
+		}
+	}
+}
+
+// TestAKeyThatEndsInAPortNamesNoClaim: a key of a name, a colon and digits
+// alone may be a whole provider's name with its port, so it is not surely a
+// claim of another provider.
+func TestAKeyThatEndsInAPortNamesNoClaim(t *testing.T) {
+	for key, known := range map[string]bool{"idp.example.org:443": false, "idp.example.org:": false, "idp.example.org:2fa": true} {
+		g := oneGrant(t, federated("Allow", "idp.example.com", contradicting(key)))
+		if g.Admits.IsEmpty() != known || slices.ContainsFunc(g.Admits.Caveats(), notTold) == known {
+			t.Errorf("%s: %s, %v; want it surely another provider's: %v", key, g.Admits, g.Admits.Caveats(), known)
+		}
+	}
+}
+
+// TestAServicesKeyNamesNoProvider: a key with a service's name before its
+// colon is a fact about the request, whatever its name is, none and one with
+// a space among them, and its note names no provider. One that may hold a
+// host after a scheme or a user's name is left open as a provider's.
+func TestAServicesKeyNamesNoProvider(t *testing.T) {
+	for key, service := range map[string]bool{
+		"aws:SourceIp": true, "aws:": true, "aws:Source Ip": true, "aws:Source\u00a0Ip": true, "aws:RequestTag/a@b": true, "aws:Principal(Tag)/x": true, "sts:ExternalId ": true,
+		"me:pw@idp.example.com:aud": false, "me:pw%40idp.example.com:aud": false, "https://idp.example.com:aud": false, "ftp://idp.example.com:aud": false, ":aud": false, "me@idp:aud": false,
+	} {
+		g := oneGrant(t, github(`{"StringEquals": {"`+key+`": "one"}}`))
+		a, said := findAnomaly(g, trust.Unmodelled, key)
+		want := "the condition key " + strconv.QuoteToASCII(key) + " is a fact about the request, not a claim of the token, so this parser does not evaluate it and the claim is not constrained"
+		if !said || g.Exact() || (a.Message == want) != service || slices.ContainsFunc(g.Admits.Caveats(), notTold) == service {
+			t.Errorf("%q: exact %v, %+v; want a fact about the request: %v", key, g.Exact(), a, service)
+		}
+	}
+}
+
+// TestAKeyThatBeginsAsAnARNIsNotKnown: the provider's own ARN, as it is
+// copied from the policy, the path of it, and a scheme without its slashes are
+// no service's key and no other provider's plain name, whose first segment is
+// a host, holds a dot and ends in a label that begins with a letter, as no
+// number that writes an address does. No AWS page read says what such a key
+// names.
+func TestAKeyThatBeginsAsAnARNIsNotKnown(t *testing.T) {
+	const arn = "arn:aws:iam::111122223333:oidc-provider/"
+	for _, principal := range []string{"idp.example.com", githubHost, "idp.example.com/a"} {
+		for _, before := range []string{arn, "ARN:aws:iam::111122223333:oidc-provider/", "arn:aws-cn:iam::111122223333:oidc-provider/", "oidc-provider/", "OIDC-Provider/", "https:", "HTTP:", "oidc/x/"} {
+			notKnownWhose(t, principal, before+principal)
+		}
+	}
+	for _, number := range []string{"127.1", "0x7f.0.0.1", "10.0.0.1", "10.0.0.9", "idp.example.0x1"} {
+		notKnownWhose(t, "127.0.0.1", number)
+		notKnownWhose(t, "idp.example.com", number)
+		notKnownWhose(t, number, "idp.example.com")
+	}
+	notKnownWhose(t, "localhost", "idp.example.com")
+}
+
+// TestAKeyOfManyColonsIsRead: a key of nothing but colons, or of a provider
+// and tens of thousands of them, is read, and not known.
+func TestAKeyOfManyColonsIsRead(t *testing.T) {
+	for _, before := range []string{"", "idp.example.org"} {
+		key := before + strings.Repeat(":", 60000)
+		g := oneGrant(t, federated("Allow", "idp.example.com", `{"StringEquals": {"`+key+`": "one"}}`))
+		if !g.Admits.IsTop() || g.Exact() || !slices.ContainsFunc(g.Admits.Caveats(), notTold) {
+			t.Errorf("%q and 60,000 colons: exact %v; want everything, declared", before, g.Exact())
+		}
+	}
+}
+
+// notKnownWhose fails t unless two conditions no value meets, on a key of the
+// provider named, leave a role that trusts principal open, and say that whose
+// the key is is not known.
+func notKnownWhose(t *testing.T, principal, named string) {
+	t.Helper()
+	key := named + ":aud"
+	g := oneGrant(t, federated("Allow", principal, contradicting(key)))
+	if a, said := findAnomaly(g, trust.Unmodelled, key); g.Exact() || g.Admits.IsEmpty() || !said || !strings.Contains(a.Message, "so whether the key is of the principal's provider is not known") {
+		t.Errorf("the principal %q and a key of %q: %s, exact %v, %+v; want it not known whose the key is", principal, named, g.Admits, g.Exact(), g.Anomalies)
+	}
+}
+
+// TestASlashAndAnOddSpellingAreNeverTwoProviders: setting the one slash at
+// the end aside makes no name plain that is odd in anything else, so a name
+// with both is not surely another provider's than any it is not written
+// like, whichever of the two writes the slash, and however far apart they are.
+func TestASlashAndAnOddSpellingAreNeverTwoProviders(t *testing.T) {
+	for _, odd := range []string{"idp.example.com:8443", "idp.example.com.", "idp.example.com/a//b", "idp.example.com/a.", "idp.example.com/%61", "idp.example.com/%2561", "idp.example.com?q", "idp.example.com#f", "me@idp.example.com", "idp.example.com/a\u00a0b"} {
+		for _, other := range []string{"idp.example.com", "idp.example.org", "gitlab.com/a"} {
+			for _, pair := range [][2]string{{odd + "/", other}, {odd, other + "/"}, {odd + "/", other + "/"}} {
+				notKnownWhose(t, pair[0], pair[1])
+				notKnownWhose(t, pair[1], pair[0])
+			}
+		}
+		notKnownWhose(t, odd, odd+"/")
+		notKnownWhose(t, odd+"/", odd)
+	}
+}
+
+// TestTwoSlashesAtTheEndAreNotOne: one slash at the end is set aside and no
+// second one, so a name that ends in two is not plain, and is not surely
+// another provider's than any other name.
+func TestTwoSlashesAtTheEndAreNotOne(t *testing.T) {
+	for _, name := range []string{"idp.example.com", "idp.example.com/a"} {
+		for _, other := range []string{name, name + "/", "idp.example.org", "idp.example.org/", "idp.example.com/b"} {
+			notKnownWhose(t, name+"//", other)
+			notKnownWhose(t, other, name+"//")
+		}
+	}
+}
+
+// plainName and plainKey are a provider's name and a key of one, as an
+// expression writes them: the parser says of two names that they are two
+// only where both are matched and differ in more than a slash at the end, and
+// this is written apart from how it tells.
+var (
+	plainName = regexp.MustCompile(`^([a-z0-9-]+\.)+[a-z][a-z0-9-]*(/[A-Za-z0-9._~-]*[A-Za-z0-9_~-])*/?$`)
+	plainKey  = regexp.MustCompile(`^((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*(?:/[A-Za-z0-9._~-]*[A-Za-z0-9_~-])*)/?:[0-9]*[A-Za-z_~-]([A-Za-z0-9._~-]*[A-Za-z0-9_~-])?$`)
+)
+
+// TestOnlyTwoPlainNamesAreSurelyTwoProviders: a provider's name is drawn as
+// the labels of its host and the segments of its path, and the principal and
+// the key each write one, with any characters put in anywhere, a port, a
+// slash, a dot, an escape, a query, a user's name, white space among them.
+// Two conditions no value meets on the key admit nobody, exactly, where both
+// names are plain (plainName, plainKey) and differ, and nowhere else.
+func TestOnlyTwoPlainNamesAreSurelyTwoProviders(t *testing.T) {
+	words := rapid.SampledFrom([]string{"aa", "bb", "ab"})
+	put := rapid.SampledFrom([]string{".", "/", "//", "/./", "/../", ":", ":1", ":443", "%", "%61", "%2561", "%2E", "@", "x@", "x:y@", "?", "?q=1", "#", "#f", " ", "\t", "\u00a0", "\u3002", "\u212a", "\u00e4", ";", ",", "+", "&", "=", "!", "$", "'", "(", ")", "[", "]", "|", "^", "`", "{", "}", "<", ">", "_", "~", "-", "A", "0"})
+	name := rapid.Custom(func(t *rapid.T) string {
+		s := strings.Join(rapid.SliceOfN(words, 2, 3).Draw(t, "labels"), ".")
+		for _, segment := range rapid.SliceOfN(words, 0, 3).Draw(t, "segments") {
+			s += "/" + segment
+		}
+		return s
+	})
+	spell := func(t *rapid.T, s string) string {
+		for range rapid.SampledFrom([]int{0, 0, 1, 1, 2, 3}).Draw(t, "put in") {
+			at := rapid.IntRange(0, len(s)).Draw(t, "at")
+			for !utf8.ValidString(s[:at]) {
+				at--
+			}
+			s = s[:at] + put.Draw(t, "what") + s[at:]
+		}
+		return s
+	}
+	sure := 0
+	rapid.Check(t, func(t *rapid.T) {
+		one := name.Draw(t, "name")
+		other := one
+		if rapid.Bool().Draw(t, "another name") {
+			other = name.Draw(t, "other")
+		}
+		provider, key := spell(t, one), spell(t, other)+":aud"
+		doc, err := ParseTrustPolicy([]byte(statement(`"Effect": "Allow", "Principal": {"Federated": ` + strconv.QuoteToASCII(providerARN(provider)) + `}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {` + strconv.QuoteToASCII(key) + `: "one"}, "StringLike": {` + strconv.QuoteToASCII(key) + `: "two*"}}`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := doc.Grants(role, nil)[0]
+		named := plainKey.FindStringSubmatch(fold(key))
+		two := plainName.MatchString(fold(provider)) && named != nil && named[1] != strings.TrimSuffix(fold(provider), "/")
+		if nobody := g.Admits.IsEmpty() && g.Exact(); nobody != two {
+			t.Fatalf("the principal %q and the key %q: %s, exact %v; want nobody, exactly: %v", provider, key, g.Admits, g.Exact(), two)
+		}
+		if two {
+			sure++
+		}
+	})
+	if sure == 0 {
+		t.Error("no two plain names were drawn, so no sure answer was examined")
+	}
+}
+
+// TestTheProvidersOwnKeyIsReadBesideOneSpelledOtherwise: a key spelled as
+// the principal spells its provider, slash and all, is the provider's own:
+// two conditions on it that no value meets admit nobody, whatever stands
+// beside them, and a subject it pins stays pinned beside a condition on a
+// key without the slash, which leaves the set an upper bound.
+func TestTheProvidersOwnKeyIsReadBesideOneSpelledOtherwise(t *testing.T) {
+	const own, otherwise = githubHost + "/", githubHost
+	closed := oneGrant(t, federated("Allow", own, contradicting(own+":aud")))
+	if !closed.Admits.IsEmpty() || !closed.Exact() || len(closed.Anomalies) != 0 {
+		t.Errorf("two conditions no value meets on the own key: %s, exact %v, %+v; want nobody, exactly", closed.Admits, closed.Exact(), closed.Anomalies)
+	}
+	beside := oneGrant(t, federated("Allow", own, `{"StringEquals": {"`+own+`:aud": "one", "`+otherwise+`:sub": "x"}, "StringLike": {"`+own+`:aud": "two*"}}`))
+	if !beside.Admits.IsEmpty() {
+		t.Errorf("the same beside a key without the slash: %s; want nobody", beside.Admits)
+	}
+	pinned := oneGrant(t, federated("Allow", own, `{"StringEquals": {"`+own+`:sub": "`+mainBranch+`", "`+otherwise+`:aud": "one"}, "StringLike": {"`+otherwise+`:aud": "two*"}}`))
+	if pinned.Exact() || !pinned.Admits.Admits(token{"sub": mainBranch}) || pinned.Admits.Admits(token{"sub": devBranch}) {
+		t.Errorf("a subject pinned on the own key beside an audience on one without the slash: %s, exact %v; want that subject alone, not exactly", pinned.Admits, pinned.Exact())
+	}
+}
+
+// TestADenyOnAProviderSpelledOtherwiseIsNotApplied: which key the condition
+// names is not known, so neither is what the Deny refuses, and it refuses
+// nothing here and says so.
+func TestADenyOnAProviderSpelledOtherwiseIsNotApplied(t *testing.T) {
+	for _, c := range []struct{ principal, key string }{{githubHost + "/", githubHost}, {githubHost, githubHost + "/"}, {githubHost + ".", githubHost}, {githubHost, githubHost + "."}, {"idp.example.com/a//b", "idp.example.com/a/b"}, {"idp.example.com/a/b", "idp.example.com/a//b"}, {githubHost + ":443", githubHost}, {"idp.example.com/a", "idp.example.com:443/a"}, {"idp.example.com/a", "idp.example.com/%61"}} {
+		g := oneGrant(t, federated("Deny", c.principal, `{"StringEquals": {"`+c.key+`:sub": "`+mainBranch+`"}}`))
+		if _, said := findAnomaly(g, trust.Unmodelled, "Deny"); !g.Admits.IsEmpty() || g.Exact() || !said {
+			t.Errorf("a Deny of %s on %s:sub: %s, exact %v, %+v; want nothing refused, not exactly, and said", c.principal, c.key, g.Admits, g.Exact(), g.Anomalies)
+		}
+	}
+}
+
+// TestADenyOnAProviderThatMayBeTheAllowsIsNotApplied: a Deny whose principal
+// and an Allow's write two names of providers, one of them not plain, may
+// refuse the Allow's tokens or none of them, as no page of AWS says which, so
+// it is not applied and says so, as one that writes the same provider with
+// another account is not. A Deny of another provider, both named plainly, and
+// one of the provider as the Allow writes it, are read as they were.
+func TestADenyOnAProviderThatMayBeTheAllowsIsNotApplied(t *testing.T) {
+	for _, c := range []struct {
+		allow, deny string
+		applied     bool
+	}{
+		{githubHost, githubHost + ".", false}, {githubHost + ".", githubHost, false}, {githubHost, githubHost + ":443", false},
+		{"idp.example.com/a/b", "idp.example.com/a//b", false}, {"idp.example.com/%61", "idp.example.com/a", false}, {"idp.example.com:1", "idp.example.com:2", false},
+		{githubHost + ".", githubHost + ".", true}, {"idp.example.com:1", "idp.example.com:1", true}, {githubHost, "idp.example.com.", false}, {"idp.example.com/a", "idp.example.com/b.", false}, {"idp.example.com:1", githubHost, false},
+		{"idp.example.com/a?q", "idp.example.com/a", false}, {"idp.example.com/a", "idp.example.com/a#f", false}, {githubHost, "me@" + githubHost, false}, {githubHost, githubHost + "\u00a0", false},
+		{"idp.example.com/%2561", "idp.example.com/a", false}, {"idp.example.com/a/b", "idp.example.com/a./b", false},
+		{githubHost, "gitlab.com", true}, {"idp.example.com/a", "idp.example.com/b", true},
+	} {
+		d := mustParse(t, `{"Version": "2012-10-17", "Statement": [
+			{"Effect": "Allow", "Principal": {"Federated": "`+providerARN(c.allow)+`"}, "Action": "sts:AssumeRoleWithWebIdentity"},
+			{"Effect": "Deny", "Principal": {"Federated": "`+providerARN(c.deny)+`"}, "Action": "sts:AssumeRoleWithWebIdentity"}]}`)
+		for _, g := range d.Grants(role, nil) {
+			a, said := findAnomaly(g, trust.Unmodelled, "Federated")
+			switch {
+			case g.Effect == trust.Allow || c.applied:
+				if !g.Exact() || !g.Admits.IsTop() || len(g.Anomalies) != 0 {
+					t.Errorf("an Allow of %s and a Deny of %s: %+v; want every token of its issuer, exactly", c.allow, c.deny, g)
+				}
+			case g.Exact() || !g.Admits.IsEmpty() || !said || strings.Contains(a.Message, "111122223333") || !strings.Contains(a.Message, strconv.QuoteToASCII("oidc-provider/"+c.deny)+" is written otherwise than "+strconv.QuoteToASCII("oidc-provider/"+c.allow)):
+				t.Errorf("an Allow of %s and a Deny of %s: %+v; want the Deny not applied, and said", c.allow, c.deny, g)
+			}
+		}
+	}
+}
+
+// TestADenyOfAProviderAnAllowWritesAlikeIsApplied: a Deny on a provider an
+// Allow names in the same words refuses that Allow's tokens, whichever name
+// another Allow writes beside it, plain or not.
+func TestADenyOfAProviderAnAllowWritesAlikeIsApplied(t *testing.T) {
+	for _, denied := range []string{githubHost, "idp.example.com:8443"} {
+		d := mustParse(t, `{"Version": "2012-10-17", "Statement": [
+			{"Effect": "Allow", "Principal": {"Federated": ["`+providerARN(githubHost)+`", "`+providerARN("idp.example.com:8443")+`"]}, "Action": "sts:AssumeRoleWithWebIdentity"},
+			{"Effect": "Deny", "Principal": {"Federated": "`+providerARN(denied)+`"}, "Action": "sts:AssumeRoleWithWebIdentity"}]}`)
+		gs := d.Grants(role, nil)
+		if at := slices.IndexFunc(gs, func(g trust.Grant) bool { return g.Effect == trust.Deny }); len(gs) != 3 || at < 0 || !gs[at].Exact() || !gs[at].Admits.IsTop() {
+			t.Errorf("a Deny of %s: %+v; want every token of its issuer refused, exactly", denied, gs)
+		}
+	}
+}
+
+// TestAProviderIsSpelledOtherwiseOnlyBesideItself: a key of a provider with
+// a slash or a dot at its end says nothing of how an AWS principal, a
+// service or a SAML provider is spelled, whose names no such key spells.
+func TestAProviderIsSpelledOtherwiseOnlyBesideItself(t *testing.T) {
+	for name, c := range map[string]struct{ principal, action string }{
+		"a role":          {`{"AWS": "arn:aws:iam::123456789012:role/ci"}`, "sts:AssumeRole"},
+		"a service":       {`{"Service": "lambda.amazonaws.com"}`, "sts:AssumeRole"},
+		"a SAML provider": {`{"Federated": "` + samlProvider + `"}`, "sts:AssumeRoleWithSAML"},
+	} {
+		for _, key := range []string{"idp.example.com/:aud", "lambda.amazonaws.com/:aud", "lambda.amazonaws.com.:aud", "lambda.amazonaws.com:aud", "lambda.amazonaws.com:443:aud", ":aud"} {
+			g := oneGrant(t, statement(`"Effect": "Allow", "Principal": `+c.principal+`, "Action": "`+c.action+`", "Condition": {"StringEquals": {"`+key+`": "one"}}`))
+			said := func(a trust.Anomaly) bool { return strings.HasSuffix(a.Message, notToldWords) }
+			if slices.ContainsFunc(g.Anomalies, said) || slices.ContainsFunc(g.Admits.Caveats(), notTold) {
+				t.Errorf("%s beside %s: %+v, caveats %v; want nothing said of how the provider is spelled", name, key, g.Anomalies, g.Admits.Caveats())
+			}
+		}
+	}
+}
+
+// TestAProviderSpelledOtherwiseInCase32: the case's six statements, read as
+// its rationale says.
+func TestAProviderSpelledOtherwiseInCase32(t *testing.T) {
+	gs := policyGrants(t, "32-provider-spelled-otherwise-in-the-key")
+	if len(gs) != 6 {
+		t.Fatalf("%d grants, want 6", len(gs))
+	}
+	for sid, c := range map[string]struct{ key, provider string }{
+		"TwoConditionsNoTokenMeetsOnAKeyWithoutTheSlash":   {"idp.example.com:aud", "idp.example.com/"},
+		"GitHubsAudienceOnAKeyWithoutTheSlash":             {gh("aud"), githubHost + "/"},
+		"TwoConditionsNoTokenMeetsOnAKeyWithoutTheDot":     {gh("aud"), githubHost + "."},
+		"TwoConditionsNoTokenMeetsOnAKeyThatDoublesASlash": {"idp.example.com/one//two:aud", "idp.example.com/one/two"},
+		"TwoConditionsNoTokenMeetsOnAKeyWithoutThePort":    {"idp.example.com:aud", "idp.example.com:8443"},
+	} {
+		g := bySid(gs, sid)
+		if len(g) != 1 || !g[0].Admits.IsTop() || g[0].Exact() {
+			t.Errorf("%s: %+v; want everything, declared", sid, g)
+			continue
+		}
+		if a, ok := findAnomaly(g[0], trust.Unmodelled, c.key); !ok || a.Message != notToldSentence(c.key, providerARN(c.provider)) {
+			t.Errorf("%s: anomaly = %+v, %v", sid, a, ok)
+		}
+	}
+	if own := bySid(gs, "TwoConditionsNoTokenMeetsOnTheProvidersOwnKey"); len(own) != 1 || !own[0].Admits.IsEmpty() || !own[0].Exact() {
+		t.Errorf("the provider's own key: %+v; want nobody, exactly", own)
 	}
 }
 
@@ -1768,7 +2338,8 @@ func TestKeysBeyondASCIICaseAreUnknown(t *testing.T) {
 	// The reason names the first spelling in the block, the long-s one.
 	two := bySid(gs, "TwoSpellingsThatMayBeOneKey")
 	possible := strconv.QuoteToASCII("possible duplicate key " + longSKey)
-	if want := `{aud="sts.amazonaws.com", sub=?(` + possible + `), ` + longSKey + `=?(` + strconv.QuoteToASCII("folding of "+longSKey) + `, ` + possible + `)}`; len(two) != 1 || two[0].Admits.String() != want || two[0].Exact() {
+	either := `"provider ` + githubHost + ` or another"`
+	if want := `{aud="sts.amazonaws.com", sub=?(` + possible + `), ` + longSKey + `=?(` + strconv.QuoteToASCII("folding of "+longSKey) + `, ` + possible + `, ` + either + `)}`; len(two) != 1 || two[0].Admits.String() != want || two[0].Exact() {
 		t.Errorf("two spellings: %+v; want %s inexact", two, want)
 	}
 	if len(two) == 1 && (!two[0].Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": mainBranch}) || !two[0].Admits.Admits(token{"aud": "sts.amazonaws.com", "sub": devBranch})) {
@@ -1800,9 +2371,9 @@ func TestKeysBeyondASCIICaseAreUnknown(t *testing.T) {
 // question can sit in the provider identifier rather than in the key. A
 // key that is the provider's own under simple case folding and another
 // provider's under ASCII folding is Unknown, as the same key spelled with
-// the letter itself is; a key that is another provider's under every
-// folding stays that provider's, and a Deny built on the question is not
-// applied.
+// the letter itself is; so is a key that is another provider's under every
+// folding, since the principal's name is not plain; and a Deny built on the
+// question is not applied.
 func TestProviderIdentifierBeyondASCIICase(t *testing.T) {
 	const identifier = "oidc.eks.us-west-2.amazonaws.com/id/" + kelvinSign + "1"
 	const provider = "arn:aws:iam::123456789012:oidc-provider/" + identifier
@@ -1816,8 +2387,8 @@ func TestProviderIdentifierBeyondASCIICase(t *testing.T) {
 	}
 	g := gs[0]
 	const claim = trust.ClaimKey("oidc.eks.us-west-2.amazonaws.com/id/k1:sub")
-	if got := g.Admits.String(); got != `{gitlab.com:sub="x", `+string(claim)+`=?(`+strconv.QuoteToASCII("folding of provider "+identifier)+`)}` || g.Exact() || !hasCaveatOn(g, claim) {
-		t.Errorf("Admits = %s, exact %v, caveats %v; want the ASCII key Unknown beside the foreign key kept", got, g.Exact(), g.Admits.Caveats())
+	if got := g.Admits.String(); !g.Admits.IsTop() || g.Exact() || !hasCaveatOn(g, claim) || !hasCaveatOn(g, "gitlab.com:sub") {
+		t.Errorf("Admits = %s, exact %v, caveats %v; want both keys Unknown, since the principal names its provider with a letter no plain name holds", got, g.Exact(), g.Admits.Caveats())
 	}
 	if a, ok := findAnomaly(g, trust.Unmodelled, "oidc.eks.us-west-2.amazonaws.com/id/K1:sub"); !ok || a.Claim != claim || a.Message != want {
 		t.Errorf("anomaly = %+v, %v; want %q", a, ok, want)
@@ -1868,7 +2439,7 @@ func TestCertainDuplicateBesideAPossibleOne(t *testing.T) {
 		}
 	}
 	duplicate := strconv.QuoteToASCII("duplicate key " + gh("sub"))
-	if got := g.Admits.String(); got != `{aud="sts.amazonaws.com", sub=?(`+duplicate+`), `+longSKey+`=?(`+duplicate+`, `+strconv.QuoteToASCII("folding of "+longSKey)+`)}` || g.Exact() || !hasCaveatOn(g, "sub") {
+	if got := g.Admits.String(); got != `{aud="sts.amazonaws.com", sub=?(`+duplicate+`), `+longSKey+`=?(`+duplicate+`, `+strconv.QuoteToASCII("folding of "+longSKey)+`, "provider `+githubHost+` or another")}` || g.Exact() || !hasCaveatOn(g, "sub") {
 		t.Errorf("Admits = %s, exact %v; the certain duplicate names the reason", got, g.Exact())
 	}
 	for _, tok := range []token{{"aud": "sts.amazonaws.com", "sub": mainBranch}, {"aud": "sts.amazonaws.com", "sub": devBranch}, {"aud": "sts.amazonaws.com", "sub": "repo:x/y"}} {
@@ -2208,6 +2779,46 @@ func TestMayNameReadsKeysAsTheParserFilesThem(t *testing.T) {
 	// keys, where the issuer drops it.
 	if !MayName(trust.ClaimKey("host.example/:"+longS+"ub"), "https://host.example", "sub") {
 		t.Error("a key with the provider's trailing slash is not read as the provider's")
+	}
+	// A key may write more of them, and so may an issuer whose provider does.
+	for _, c := range []struct {
+		key    trust.ClaimKey
+		issuer trust.IssuerRef
+	}{{"host.example//:sub", "https://host.example"}, {"host.example/a//:sub", "https://host.example/a"}, {"host.example/a:sub", "https://host.example/a//"}} {
+		if !MayName(c.key, c.issuer, "sub") || MayName(c.key, c.issuer, "aud") {
+			t.Errorf("MayName(%q, %q): sub %v, aud %v; want sub alone", c.key, c.issuer, MayName(c.key, c.issuer, "sub"), MayName(c.key, c.issuer, "aud"))
+		}
+	}
+	// So is a key of a provider that is not named plainly, or beside an issuer
+	// that is not, however far the two names are.
+	for _, c := range []struct {
+		key    trust.ClaimKey
+		issuer trust.IssuerRef
+	}{
+		{"host.example.:sub", "https://host.example"}, {"host.example:sub", "https://host.example."}, {"host.example/:sub", "https://host.example."},
+		{"host.example/a//b:sub", "https://host.example/a/b"}, {"host.example/a/b:sub", "https://host.example//a/b"},
+		{"host.example..:sub", "https://host.example"}, {"host.example:443:sub", "https://host.example"}, {"host.example:sub", "https://host.example:443"},
+		{"host.example/a.:sub", "https://host.example/a"}, {"host.example/./a:sub", "https://host.example/a"}, {"host.example/%61:sub", "https://host.example/a"},
+		{"eu.host.example.:sub", "https://host.example"}, {"host.example/ab:sub", "https://host.example/a//b"},
+		{"/host.example:sub", "https://host.example"}, {"host.example:x:sub", "https://host.example"},
+		{"host.example/a?q:sub", "https://host.example/a"}, {"host.example/a:sub", "https://host.example/a#f"}, {"me@host.example:sub", "https://host.example"},
+		{"host.example/a:sub", "https://host.example/a\u00a0"}, {"host.example/%2561:sub", "https://host.example/a"}, {"host.example/a./b:sub", "https://host.example/a/b"},
+		{"https://host.example:sub", "https://host.example"}, {"host.example/a:sub", "https://host.example/A"},
+	} {
+		if !MayName(c.key, c.issuer, "sub") || MayName(c.key, c.issuer, "aud") {
+			t.Errorf("MayName(%q, %q): sub %v, aud %v; want sub alone", c.key, c.issuer, MayName(c.key, c.issuer, "sub"), MayName(c.key, c.issuer, "aud"))
+		}
+	}
+	for _, c := range []struct {
+		key    trust.ClaimKey
+		issuer trust.IssuerRef
+	}{
+		{"eu.host.example:sub", "https://host.example"}, {"other.example/:sub", "https://host.example"}, {"host.example/ab:sub", "https://host.example/a/b"},
+		{"aws:sub", "https://host.example"}, {"aws:requesttag/x:sub", "https://host.example"}, {"host.example.:sub", "aws:sts"},
+	} {
+		if MayName(c.key, c.issuer, "sub") {
+			t.Errorf("MayName(%q, %q) reads another provider's key as the provider's", c.key, c.issuer)
+		}
 	}
 }
 

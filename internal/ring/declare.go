@@ -102,6 +102,24 @@ func HeldIn(account string, declared []Declaration) string {
 	return in
 }
 
+// ManagedBy is the account that manages the organisation the memberships
+// among declared hold account in: the one other account they hold in it,
+// as a scan's bundle holds the management account beside the account read;
+// "" where none is, as in the management account itself, or several are.
+func ManagedBy(account string, declared []Declaration) string {
+	by, in := "", HeldIn(account, declared)
+	for _, m := range declared {
+		if in == "" || m.Organisation != in || m.Value == account || m.Value == by {
+			continue
+		}
+		if by != "" {
+			return ""
+		}
+		by = m.Value
+	}
+	return by
+}
+
 // Declarations is a declaration as read: the owners declared and those
 // the user said are not theirs (NotYours), each normalised, sorted by their
 // text and deduplicated so that one set has one form, and every line

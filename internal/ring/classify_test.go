@@ -1889,6 +1889,99 @@ func TestStateOfAPlace(t *testing.T) {
 	}
 }
 
+// TestAPlaceBesideAKeyOfAnUnknownProviderIsExactOnlyWhereItIsYours: a
+// condition on a key that may be of the principal's provider or of another,
+// one of the two names not a plain host and path, may be on a key no
+// request carries, and then the grant admits nobody. So no place is exact
+// beside one: not the whole platform, whose basis is then a condition not
+// read, not the owner a condition beside it pins, and not the tenant the
+// issuer names. But the owner declared as the user's is: nobody outside
+// gets in whichever key it is. A provider the census does not know by the
+// name the principal writes is anyone's, as it is without the condition.
+// The grant whose conditions are all on the provider's own keys is placed
+// as it was, one whose operators are not read among them.
+func TestAPlaceBesideAKeyOfAnUnknownProviderIsExactOnlyWhereItIsYours(t *testing.T) {
+	const host, tenant = "token.actions.githubusercontent.com", "oidc.example.com/tenant-1"
+	facts := func(issuer trust.IssuerRef) Facts {
+		switch issuer {
+		case githubIssuer:
+			return githubFacts()
+		case "https://" + tenant:
+			return perTenantFacts("tenant-1", KindID, No, Controlled)
+		}
+		return Facts{PrincipalModelled: true}
+	}
+	classify := func(provider, condition, declared string) Placement {
+		t.Helper()
+		d, err := aws.ParseTrustPolicy([]byte(`{"Version":"2012-10-17","Statement":{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + provider + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":` + condition + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// as the census does, it documents no key that holds a colon of its own
+		lower := aws.LowercaseVocabulary(githubIssuer, "https://"+tenant)
+		gs := d.Grants(role, func(issuer trust.IssuerRef, key string) (trust.ClaimKey, aws.KeyReading) {
+			if strings.Contains(key, ":") {
+				return "", aws.KeyNotDocumented
+			}
+			return lower(issuer, key)
+		})
+		if len(gs) != 1 {
+			t.Fatalf("%d grants, want 1", len(gs))
+		}
+		return Classify(gs[0], facts(gs[0].Issuer), declare(t, declared))
+	}
+	for _, c := range []struct {
+		name, provider, condition, declared string
+		place                               Place
+		state                               State
+		basis                               Basis
+	}{
+		{"an audience", host + "/", `{"StringEquals":{"` + host + `:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience beside a subject that leaves its owner open", host + "/", `{"StringEquals":{"` + host + `:aud":"a"},"StringLike":{"` + host + `/:sub":"repo:acme*"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"a subject", host, `{"StringEquals":{"` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience beside a subject pinned", host + "/", `{"StringEquals":{"` + host + `:aud":"a","` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "", Outsider, StateUnknown, Pinned},
+		{"the same, its owner declared", host + "/", `{"StringEquals":{"` + host + `:aud":"a","` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "github:acme", Yours, StateExact, Pinned},
+		{"the same, another's owner declared", host + "/", `{"StringEquals":{"` + host + `:aud":"a","` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "github:other", Outsider, StateUnknown, Pinned},
+		{"a subject otherwise, an owner declared", host, `{"StringEquals":{"` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "github:acme", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a port on the key", host, `{"StringEquals":{"` + host + `:443:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a port on the principal", host + ":443", `{"StringEquals":{"` + host + `:aud":"a"}}`, "", Anyone, StateUnknown, IssuerNotSurveyed},
+		{"an audience, the key's host escaped", host, `{"StringEquals":{"token%2Eactions%2Egithubusercontent%2Ecom:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, two dots on the key", host, `{"StringEquals":{"` + host + `..:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a dot on the principal", host + ".", `{"StringEquals":{"` + host + `:aud":"a"}}`, "", Anyone, StateUnknown, IssuerNotSurveyed},
+		{"an audience, a dot on the key", host, `{"StringEquals":{"` + host + `.:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"a subject, a dot on the key", host, `{"StringEquals":{"` + host + `.:sub":"repo:acme/app:ref:refs/heads/main"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience beside a subject pinned, a dot on the key", host, `{"StringEquals":{"` + host + `.:aud":"a","` + host + `:sub":"repo:acme/app:ref:refs/heads/main"}}`, "", Outsider, StateUnknown, Pinned},
+		{"the audience of a tenant, a slash doubled on the principal", strings.Replace(tenant, "/", "//", 1), `{"StringEquals":{"` + tenant + `:aud":"a"}}`, "", Anyone, StateUnknown, IssuerNotSurveyed},
+		{"the audience of a tenant, a slash doubled on the key", tenant, `{"StringEquals":{"` + strings.Replace(tenant, "/", "//", 1) + `:aud":"a"}}`, "", Outsider, StateUnknown, ControlledTenant},
+		{"the audience of a tenant", tenant + "/", `{"StringEquals":{"` + tenant + `:aud":"a"}}`, "", Outsider, StateUnknown, ControlledTenant},
+		{"the own audience", host + "/", `{"StringEquals":{"` + host + `/:aud":"a"}}`, "", Platform, StateExact, Unpinned},
+		{"the own audience under operators that are not read", host, `{"StringEqualsIgnoreCase":{"` + host + `:aud":"a"},"StringNotEqualsIgnoreCase":{"` + host + `:aud":"a"}}`, "", Platform, StateExact, Unpinned},
+		{"the own key naming no claim", host, `{"StringEquals":{"` + host + `:":"a"}}`, "", Platform, StateExact, Unpinned},
+		{"another provider's audience", host, `{"StringEquals":{"gitlab.com:aud":"a"}}`, "", Platform, StateExact, Unpinned},
+		{"another provider's audience beside a slash", host + "/", `{"StringEquals":{"gitlab.com:aud":"a"}}`, "", Platform, StateExact, Unpinned},
+		{"another provider's audience beside two slashes", host + "//", `{"StringEquals":{"gitlab.com:aud":"a"}}`, "", Anyone, StateUnknown, IssuerNotSurveyed},
+		{"an audience, a query on the key", host, `{"StringEquals":{"` + host + `?q:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a fragment on the key", host, `{"StringEquals":{"` + host + `#f:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a user's name on the key", host, `{"StringEquals":{"me@` + host + `:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, a space on the key", host, `{"StringEquals":{"` + host + ` :aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"an audience, an escape of an escape on the key", host, `{"StringEquals":{"%2574` + host[1:] + `:aud":"a"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"the audience of a tenant, a dot after the middle segment", tenant, `{"StringEquals":{"oidc.example.com./tenant-1:aud":"a"}}`, "", Outsider, StateUnknown, ControlledTenant},
+		{"an audience, a query on the principal", host + "?q", `{"StringEquals":{"` + host + `:aud":"a"}}`, "", Anyone, StateUnknown, IssuerNotSurveyed},
+		{"an address the request comes from", host, `{"IpAddress":{"aws:SourceIp":"203.0.113.7"}}`, "", Platform, StateUnknown, UnreadConstraint},
+		{"the own audience beside a subject pinned", host + "/", `{"StringEquals":{"` + host + `/:aud":"a","` + host + `/:sub":"repo:acme/app:ref:refs/heads/main"}}`, "", Outsider, StateExact, Pinned},
+		{"the own audience of a tenant", tenant + "/", `{"StringEquals":{"` + tenant + `/:aud":"a"}}`, "", Outsider, StateExact, ControlledTenant},
+	} {
+		p := classify(c.provider, c.condition, c.declared)
+		if !slices.Equal(p.Places, []Place{c.place}) || p.State != c.state || p.Populations[0].Basis != c.basis {
+			t.Errorf("%s: placed %s by %v, want %s %s by %v", c.name, p, p.Outcome, c.place, c.state, c.basis)
+			continue
+		}
+		if c.state == StateUnknown && p.Populations[0].OwnerStarts != nil {
+			t.Errorf("%s: placed with the owners' starts %q, which only a platform placed for no condition keeps", c.name, p.Populations[0].OwnerStarts)
+		}
+	}
+}
+
 // TestUnreadableForms: a form whose delimiter the owner characters allow,
 // or that has no delimiter, cannot show where an owner ends; it pins
 // nothing, and a subject any prefix of which it could match pins nothing
@@ -2192,7 +2285,7 @@ func TestSAMLAndServices(t *testing.T) {
 		{"a SAML provider", samlVendor, "", "saml unknown [" + samlOwner(samlVendor).String() + "]", SAMLProvider},
 		{"the provider declared", samlVendor, "saml:" + string(samlVendor), "people unknown [" + declaredAs(samlOwner(samlVendor)).String() + "]", SAMLProvider},
 		{"another provider declared", samlVendor, "saml:" + string(other), "saml unknown [" + samlOwner(samlVendor).String() + "]", SAMLProvider},
-		{"a service", service("events.amazonaws.com"), "saml:" + string(samlVendor), "service unknown", ServicePrincipal},
+		{"a service", service("sns.amazonaws.com"), "saml:" + string(samlVendor), "service unknown", ServicePrincipal},
 		{"IAM Roles Anywhere", service("rolesanywhere.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"the IoT credentials provider", service("credentials.iot.amazonaws.com"), "", "service unknown", ServiceIntermediary},
 		{"Systems Manager", service("ssm.amazonaws.com"), "", "service unknown", ServiceIntermediary},
@@ -2206,15 +2299,17 @@ func TestSAMLAndServices(t *testing.T) {
 		{"ECS tasks in another partition's suffix", service("ecs-tasks.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
 		{"ECS's own principal, which is not the tasks'", service("ecs.amazonaws.com"), "", "service unknown", ServicePrincipal},
 		{"Lambda in another partition's suffix", service("lambda.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
-		{"EC2", service("ec2.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		{"EventBridge, handed its role", service("events.amazonaws.com"), "", "service unknown", ServiceAccountWorkload},
+		// AWS makes a role of its own with the trust of one passed to EC2,
+		// and nobody said which path this one is on
+		{"EC2", service("ec2.amazonaws.com"), "", "service unknown", ServicePrincipal},
 		{"EC2 in another partition's suffix", service("ec2.amazonaws.com.cn"), "", "service unknown", ServicePrincipal},
 		// held out of the table of workloads: Bedrock and Config act for the
 		// account's own resources only where the trust names the account,
-		// which is not read, and no sentence says whose rules or trails
-		// EventBridge and CloudTrail act for
+		// which is not read, and no sentence says whose trails CloudTrail
+		// acts for
 		{"Bedrock", service("bedrock.amazonaws.com"), "", "service unknown", ServicePrincipal},
 		{"Config", service("config.amazonaws.com"), "", "service unknown", ServicePrincipal},
-		{"EventBridge", service("events.amazonaws.com"), "", "service unknown", ServicePrincipal},
 		{"CloudTrail", service("cloudtrail.amazonaws.com"), "", "service unknown", ServicePrincipal},
 	}
 	for _, c := range cases {
@@ -3590,6 +3685,9 @@ func TestAServiceIsBoundToTheAccountByWhatItsReadingRestsOn(t *testing.T) {
 	const own, other = "111122223333", "444455556666"
 	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
 	held := func(accounts ...string) *aws.SourceReading { return &aws.SourceReading{Pins: [][]string{accounts}} }
+	conditioned := func(accounts ...string) *aws.SourceReading {
+		return &aws.SourceReading{Pins: [][]string{accounts}, Named: [][]string{accounts}}
+	}
 	bare := func(name string) trust.Grant { return grantOf(service(name), eval.Term{}) }
 	unread := func(name string) trust.Grant {
 		g := bare(name)
@@ -3608,7 +3706,31 @@ func TestAServiceIsBoundToTheAccountByWhatItsReadingRestsOn(t *testing.T) {
 		{"Lambda", bare("lambda.amazonaws.com"), read, ServiceAccountWorkload, PassRule},
 		{"Lambda under a condition held to the account or another", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: held(own, other)}, ServiceAccountWorkload, PassRule},
 		{"Lambda under a condition pinning an account, no account read", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal, PassRule},
-		{"EC2, no account read", bare("ec2.amazonaws.com"), Facts{PrincipalModelled: true}, ServiceAccountWorkload, PassRule},
+		{"EC2, no path read", bare("ec2.amazonaws.com"), read, ServicePrincipal, GroundNotRead},
+		{"EC2 on a path of the account's", bare("ec2.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Path: AccountsPath}, ServiceAccountWorkload, PassRule},
+		{"EC2 on AWS's path", bare("ec2.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Path: AWSsPath}, ServicePrincipal, GroundNotRead},
+		{"Lambda on AWS's path, beside another service", bare("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Path: AWSsPath}, ServicePrincipal, GroundNotRead},
+		// handed its role, a service acts for the account's own resources,
+		// unless a condition says, or may say, that it acts for others
+		{"Glue", bare("glue.amazonaws.com"), read, ServiceAccountWorkload, PassRule},
+		{"Glue, no account read", bare("glue.amazonaws.com"), Facts{PrincipalModelled: true}, ServiceAccountWorkload, PassRule},
+		{"Glue held to the account read", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: conditioned(own), Bound: true}, ServiceAccountWorkload, TrustCondition},
+		{"Glue held to the account read, beside a condition not read", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: conditioned(own), Besides: BesidesNotRead}, ServiceAccountWorkload, PassRule},
+		{"Glue under a condition naming the account read where present", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{Named: [][]string{{own}}}}, ServiceAccountWorkload, PassRule},
+		{"Glue held to the account or another", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: conditioned(own, other)}, ServicePrincipal, PassRule},
+		{"Glue held to another account", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: conditioned(other)}, ServicePrincipal, PassRule},
+		{"Glue under a condition naming nobody", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{Named: [][]string{nil}}}, ServicePrincipal, PassRule},
+		{"Glue under a condition not read on another key", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Besides: BesidesNotRead}, ServicePrincipal, PassRule},
+		{"Glue held to an account, no account read", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Sources: conditioned(own)}, ServicePrincipal, PassRule},
+		{"Glue held to an Organization nobody read", unread("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Besides: OwnOrganisation}, ServicePrincipal, PassRule},
+		{"Glue on AWS's path", bare("glue.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Path: AWSsPath}, ServicePrincipal, GroundNotRead},
+		// one whose requests name the role's account acts for it alone
+		{"Step Functions held to the account or another", unread("states.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: conditioned(own, other)}, ServiceAccountWorkload, PassRule},
+		{"Step Functions held to the Organization", unread("states.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Organisation: "o-exampleorgid", Besides: OwnOrganisation}, ServiceAccountWorkload, PassRule},
+		{"Step Functions under a condition not read on another key", unread("states.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Besides: BesidesNotRead}, ServicePrincipal, PassRule},
+		{"Step Functions held to an account, no account read", unread("states.amazonaws.com"), Facts{PrincipalModelled: true, Sources: conditioned(own)}, ServicePrincipal, PassRule},
+		{"EventBridge through the role AWS made for it", bare("events.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, ServiceLinked: true, Path: AWSsPath, Besides: BesidesNotRead}, ServiceAccountWorkload, ServiceLinked},
+		{"Lambda under a condition not read on another key", unread("lambda.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Besides: BesidesNotRead}, ServiceAccountWorkload, PassRule},
 		{"ECS tasks with no condition", bare("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}}, ServiceAccountWorkload, PassRule},
 		{"ECS tasks with no condition, no account read", bare("ecs-tasks.amazonaws.com"), Facts{PrincipalModelled: true, Sources: &aws.SourceReading{}}, ServiceAccountWorkload, PassRule},
 		{"ECS tasks in capitals", bare("ECS-Tasks.amazonaws.com"), read, ServiceAccountWorkload, PassRule},
@@ -3687,7 +3809,7 @@ func TestAHeldServiceIsTheAccountsOwnOnlyWhereTheTrustHoldsIt(t *testing.T) {
 		{"Config with no account read", "config.amazonaws.com", Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal},
 		{"Config with no condition read", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own}, ServicePrincipal},
 		{"Config held to nothing", "config.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: &aws.SourceReading{}}, ServicePrincipal},
-		{"EventBridge held to the account read", "events.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServicePrincipal},
+		{"CodeBuild held to the account read", "codebuild.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServicePrincipal},
 		{"Lambda held to the account read", "lambda.amazonaws.com", Facts{PrincipalModelled: true, Account: own, Sources: held(own)}, ServiceAccountWorkload},
 		{"Lambda held to an account, no account read", "lambda.amazonaws.com", Facts{PrincipalModelled: true, Sources: held(own)}, ServicePrincipal},
 	} {
@@ -3729,7 +3851,7 @@ func TestAServicePassedItsRoleIsShutOutWhereItsConditionsNameOnlyOtherAccounts(t
 			{Pins: [][]string{{other}, {other}}},
 			{Pins: [][]string{{other, third}, {third, other}}},
 		} {
-			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: &sources}, nil)
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Path: AccountsPath, Sources: &sources}, nil)
 			if p.Outcome != Nobody || !p.MintsNone || p.Populations != nil {
 				t.Errorf("%s held to %v, read in %s: placed %s, MintsNone %v; want nobody", name, sources.Pins, own, p, p.MintsNone)
 			}
@@ -3744,7 +3866,7 @@ func TestAServicePassedItsRoleIsShutOutWhereItsConditionsNameOnlyOtherAccounts(t
 			{"held to another, no account read", "", aws.SourceReading{Pins: [][]string{{other}}}, ServicePrincipal},
 			{"held by no pin", own, aws.SourceReading{}, ServiceAccountWorkload},
 		} {
-			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Sources: &c.sources}, nil)
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Path: AccountsPath, Sources: &c.sources}, nil)
 			if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Ground != PassRule {
 				t.Errorf("%s %s: placed %s, %+v; want one population on %v, ground pass-rule", name, c.name, p, p.Populations, c.basis)
 			}
@@ -3771,13 +3893,13 @@ func TestAServicePassedItsRoleIsShutOutWhereItsConditionsRefuseTheAccount(t *tes
 	const own, other = "111122223333", "444455556666"
 	service := func(name string) trust.IssuerRef { return trust.IssuerRef(aws.ServiceIssuerPrefix + name) }
 	reading := func(conditions string) *aws.SourceReading {
-		r := aws.SourceAccounts([]byte(`{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{` + conditions + `}}`))
+		r := aws.SourceAccounts([]byte(`{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{`+conditions+`}}`), aws.SourceKeysNotKnown)
 		return &r
 	}
 	present := `"Null":{"aws:SourceAccount":"false"},`
 	refusing := reading(present + `"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`)
 	for _, name := range []string{"lambda.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "ECS-Tasks.amazonaws.com"} {
-		p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Sources: refusing}, nil)
+		p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: own, Path: AccountsPath, Sources: refusing}, nil)
 		if p.Outcome != Nobody || !p.MintsNone || p.Populations != nil {
 			t.Errorf("%s refusing %s where it needs the key, read in it: placed %s, MintsNone %v; want nobody", name, own, p, p.MintsNone)
 		}
@@ -3790,7 +3912,7 @@ func TestAServicePassedItsRoleIsShutOutWhereItsConditionsRefuseTheAccount(t *tes
 			{"refusing another account where it needs the key", own, reading(present + `"StringNotEquals":{"aws:SourceAccount":"` + other + `"}`)},
 			{"refusing an account where it needs the key, no account read", "", refusing},
 		} {
-			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Sources: c.sources}, nil)
+			p := Classify(grantOf(service(name), eval.Term{}), Facts{PrincipalModelled: true, Account: c.account, Path: AccountsPath, Sources: c.sources}, nil)
 			if p.Outcome != Placed || len(p.Populations) != 1 || p.Populations[0].Basis != ServiceAccountWorkload || p.Populations[0].Ground != PassRule {
 				t.Errorf("%s %s: placed %s, %+v; want one population acting for the account's own resources, ground pass-rule", name, c.name, p, p.Populations)
 			}
@@ -3880,8 +4002,8 @@ func TestNotFollowedMovesWhatWasNotFollowedToAnyone(t *testing.T) {
 // (Facts.ServiceLinked), on ground service-linked; the same service in a
 // role the account made, and a service-linked role of a service the table
 // does not list, are services like any other. A condition of the trust that
-// binds the service, and IAM's rule on passing, keep the ground they give:
-// the role being AWS's binds it only where neither does. Its statement's
+// binds the service keeps the ground it gives; IAM's rule on passing gives
+// none, since nobody passed a role AWS made. Its statement's
 // conditions are read as for a service given its role by passing it, which
 // acts for the account's own resources too: shutting out the account read
 // (Facts.ShutOut), they admit nobody; pinning an account where nobody said
@@ -3906,13 +4028,20 @@ func TestALinkedServicesOwnRoleActsForTheAccountsOwnResources(t *testing.T) {
 		{"Elastic Load Balancing's own role", service("elasticloadbalancing.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
 		{"ECS's own role, bound by a condition", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, Account: own, ServiceLinked: true, Bound: true}, ServiceAccountWorkload, TrustCondition},
 		{"ECS's own role, pinned where no account was read", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, ServiceLinked: true, Sources: &aws.SourceReading{Pins: [][]string{{other}}}}, ServicePrincipal, ServiceLinked},
-		{"Lambda's own role rests on passing", service("lambda.amazonaws.com"), linked, ServiceAccountWorkload, PassRule},
+		{"Lambda's own role, which nobody passed", service("lambda.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"Batch's own role, which nobody handed it", service("batch.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"EKS's own role", service("eks.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"EventBridge's own role", service("events.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"IAM Roles Anywhere's own role", service("rolesanywhere.amazonaws.com"), linked, ServiceAccountWorkload, ServiceLinked},
+		{"EC2's own role", service("ec2.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
+		{"Step Functions on AWS's path", service("states.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
+		{"a role the account made trusting IAM Roles Anywhere", service("rolesanywhere.amazonaws.com"), Facts{PrincipalModelled: true, Account: own}, ServiceIntermediary, GroundNotRead},
 		{"a role the account made trusting ECS", service("ecs.amazonaws.com"), Facts{PrincipalModelled: true, Account: own}, ServicePrincipal, GroundNotRead},
 		{"Organizations' own role", service("organizations.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
 		{"Trusted Advisor's own role", service("trustedadvisor.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
 		{"Config's own role", service("config.amazonaws.com"), linked, ServicePrincipal, GroundNotRead},
 		{"ECS in another partition's suffix", service("ecs.amazonaws.com.cn"), linked, ServicePrincipal, GroundNotRead},
-		{"an intermediary's own role", service("rolesanywhere.amazonaws.com"), linked, ServiceIntermediary, GroundNotRead},
+		{"another intermediary on AWS's path", service("ssm.amazonaws.com"), linked, ServiceIntermediary, GroundNotRead},
 	} {
 		p := Classify(c.grant, c.facts, nil)
 		if len(p.Populations) != 1 || p.Populations[0].Basis != c.basis || p.Populations[0].Ground != c.ground || p.Populations[0].Place != Service || p.Populations[0].State != StateUnknown {

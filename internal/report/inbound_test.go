@@ -385,6 +385,41 @@ func corpusEstate(b *testing.B) ([]byte, int) {
 	return raw, len(roles)
 }
 
+// TestFollowingABundlesRolesProvesNoFix: a fix is proven by reading its
+// policy again with a principal taken out, and following the roles of a
+// bundle keeps none. So following a role many partners may assume
+// allocates a fraction of what answering it does, where proving its fixes
+// would cost as much again.
+func TestFollowingABundlesRolesProvesNoFix(t *testing.T) {
+	var partners []string
+	for i := range 16 {
+		partners = append(partners, fmt.Sprintf("arn:aws:iam::%012d:root", 222233330000+i))
+	}
+	principals, err := json.Marshal(partners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":` + string(principals) + `},"Action":"sts:AssumeRole"}]}`
+	b := Bundle{Account: bundleAccount, Partition: "aws", Roles: []BundleRole{{Name: "partners", Arn: roleARN("partners"), Document: []byte(policy)}}}
+	followed := b.Following(nil)
+	proven := 0
+	for _, g := range followed.AnswerFor(followed.Roles[0], nil).Grants {
+		for _, p := range g.Populations {
+			if p.Way.Fix != nil && p.Way.Fix.Status == fixProven {
+				proven++
+			}
+		}
+	}
+	if proven != len(partners) {
+		t.Fatalf("the answer proves %d fixes, not one for each of the %d partners, so this measures nothing", proven, len(partners))
+	}
+	following := testing.AllocsPerRun(3, func() { b.Following(nil) })
+	answering := testing.AllocsPerRun(3, func() { followed.AnswerFor(followed.Roles[0], nil) })
+	if following > answering/4 {
+		t.Errorf("following the role allocates %.0f times, and answering it %.0f: its fixes are proven to follow it", following, answering)
+	}
+}
+
 // BenchmarkFindingsOfTheCorpusEstate is the findings of every AWS trust
 // policy of the corpus as the roles of one account, with no owner
 // declared: the largest estate the corpus holds, each of whose roles

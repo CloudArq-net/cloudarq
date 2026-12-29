@@ -45,7 +45,8 @@ var sameNameAlready = map[string][]string{
 // document of the grants and policy corpora; a document and a token that
 // cannot be read; a declaration past its bound; the answers a scan's
 // findings keep for roles trusting the account the scan read, which it
-// recognises, alone and beside an owner declared; each case of
+// recognises, alone and beside an owner declared, and for roles whose use
+// was read and whose answer has no finding; each case of
 // testdata/answers with its own declaration; and every credential of
 // testdata/credentials answered as Azure's, alone and with owners declared,
 // as a managed identity's, whose bounds are others, and as an
@@ -109,11 +110,17 @@ func contractSamples(t *testing.T) [][]byte {
 			out = append(out, findingsOf(t, bundle, owners).Roles[i].Answer)
 		}
 	}
+	// and the answers with no finding that keep whether the role was used
+	for _, edit := range []func(map[string]any){unusedRole, lastUsedOf(map[string]any{}, "2024-01-02T03:04:05Z")} {
+		out = append(out, findingsOf(t, bundleOf(t, edit, testRole{"deploy", strangerTrust}), "aws:444455556666").Roles[0].Answer)
+	}
 	// and the answers that say why the resource control policies do not
 	// apply, each way a bundle records it
 	for _, c := range rcpCases {
 		out = append(out, rcpKept(t, c.edit, c.role, ""))
 	}
+	// and the answer that names the partition its role is in
+	out = append(out, findingsOf(t, bundleOf(t, inPartition("aws-cn", nil), testRole{"admin", ownAccountTrust}), "").Roles[0].Answer)
 	credentials, err := filepath.Glob("../../testdata/credentials/*.json")
 	if err != nil {
 		t.Fatal(err)
@@ -388,7 +395,8 @@ func enumerated() map[string][]string {
 		"Inputs.registrableName": {inputNotChecked},
 		"Inputs.danglingIssuer":  {inputNotChecked},
 		"Inputs.reach":           {inputNotRead},
-		"Inputs.used":            {inputNotRead},
+		"Inputs.used":            {inputNo, inputNotKnown, inputNotRead},
+		"Declarations.used":      {inputNo, inputNotKnown},
 	}
 }
 
@@ -457,6 +465,7 @@ var valueAt = map[string]string{
 	".grants[].populations[].owners[].scope": "Owner.scope",
 	".grants[].populations[].owners[].kind":  "Owner.kind",
 	".declarations.refusedLines[].reason":    "RefusedLine.reason",
+	".declarations.used":                     "Declarations.used",
 	".bounds.items[].bound":                  "Bound.bound",
 	".rcpsDoNotApply":                        "Answer.rcpsDoNotApply",
 	".dialect":                               "AzureAnswer.dialect",

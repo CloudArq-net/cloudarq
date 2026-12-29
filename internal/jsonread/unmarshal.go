@@ -58,7 +58,7 @@ var states = sync.Pool{New: func() any { return new(state) }}
 // at a part's end by the bytes it has read.
 func (st *state) read(data []byte) {
 	st.in = *bytes.NewBuffer(data)
-	st.dec.Reset(&st.in, json.DefaultOptionsV1())
+	reset(&st.dec, &st.in)
 }
 
 // done lets go of the input and the value read and returns the state to
@@ -77,7 +77,7 @@ func whole(dec *jsontext.Decoder, data []byte) error {
 	} else if err != nil {
 		return syntaxError(err)
 	}
-	rest := bytes.TrimLeft(data[dec.InputOffset():], " \t\r\n")
+	rest := AfterSpace(data[dec.InputOffset():])
 	if len(rest) == 0 {
 		return nil
 	}
@@ -93,7 +93,7 @@ func whole(dec *jsontext.Decoder, data []byte) error {
 		return errors.New("invalid character ':' after top-level value")
 	}
 	_, n := utf8.DecodeRune(rest)
-	dec.Reset(bytes.NewBufferString(`{""`+string(rest[:n])), json.DefaultOptionsV1())
+	reset(dec, bytes.NewBufferString(`{""`+string(rest[:n])))
 	_, err := dec.ReadValue()
 	return errors.New(strings.Replace(syntaxError(err).Error(), "after object key", "after top-level value", 1))
 }

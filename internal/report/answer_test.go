@@ -171,7 +171,7 @@ func TestEveryWitnessIsAdmittedByItsGrant(t *testing.T) {
 				service := strings.HasPrefix(g.Issuer, aws.ServiceIssuerPrefix)
 				// and a token the grant holds may be one the Denies of its
 				// policy refuse, which its sentence says
-				held := g.Issuer == string(aws.AWSPrincipalIssuer) && strings.HasPrefix(g.Sentence, "This statement names ")
+				held := g.Issuer == string(aws.AWSPrincipalIssuer) && strings.HasPrefix(g.Sentence, "This statement names ") || strings.Contains(g.Sentence, ownersLeftWords)
 				if !engine.Admits.IsEmpty() && !nobody && !service && !held && !slices.ContainsFunc(slices.Concat(g.Terms...), func(c Claim) bool { return c.Constraint.Kind == kindIntersection || unnamed(c) }) {
 					t.Errorf("%s grant %d: no witness for a set that admits something: %s", path, g.Number, g.Admits)
 				}
@@ -234,6 +234,18 @@ func TestAUnionOfPatternsIsSaidAsAlternatives(t *testing.T) {
 		t.Fatal(err, rest)
 	}
 	if got := plain(c.clause()); got != " is one of anything that matches a*, anything that matches b*, anything that matches all of c* and *d" {
+		t.Errorf("clause = %q", got)
+	}
+}
+
+// TestAnEmptyValueAmongPatternsIsQuoted: a value that is "" is quoted among
+// several patterns too, which bare would leave nothing after "and".
+func TestAnEmptyValueAmongPatternsIsQuoted(t *testing.T) {
+	c, rest, err := parseConstraint(`(like:"?*" & anycase:"")`)
+	if err != nil || rest != "" {
+		t.Fatal(err, rest)
+	}
+	if got := plain(c.clause()); got != ` matches all of ?* and "" in any letter case` {
 		t.Errorf("clause = %q", got)
 	}
 }
@@ -860,20 +872,26 @@ func TestAnAnswerWithRoomTakesNoBlockOfItsOwn(t *testing.T) {
 // and never rates it, so none of them reaches it.
 var ratingWords = regexp.MustCompile(`(?i)security|severity|critical|warning|danger|risk|score|grade|rating|verdict`)
 
+// citedAddress is the address of a page an answer cites.
+var citedAddress = regexp.MustCompile(`"source":"https://[^"]*"`)
+
 // TestNoRatingWordReachesTheAnswer asks every trust policy of testdata's
 // policies, grants and rings, in the answer and in the explanation. The
 // vendor sentences an answer quotes are part of the answer too, so they are
 // held to the same words: a sentence of AWS's that needs one is not quoted.
+// The address of the page a sentence is on is AWS's name for the page, and
+// rates nobody: several of its pages on roles are named security_iam.
 func TestNoRatingWordReachesTheAnswer(t *testing.T) {
 	docs := corpus(t)
 	for _, name := range ringsCases(t) {
 		docs[name], _ = ringsCase(t, name)
 	}
-	examined := 0
+	examined, cited := 0, 0
 	for path, raw := range docs {
 		for _, out := range [][]byte{Admits(raw), Explain(raw, []byte(`{"iss":"https://x.example","aud":"y"}`))} {
 			examined++
-			if m := ratingWords.Find(out); m != nil {
+			cited += len(citedAddress.FindAll(out, -1))
+			if m := ratingWords.Find(citedAddress.ReplaceAll(out, nil)); m != nil {
 				t.Errorf("%s: %q in the answer", path, m)
 			}
 		}
@@ -882,7 +900,10 @@ func TestNoRatingWordReachesTheAnswer(t *testing.T) {
 	if examined < 212 {
 		t.Fatalf("%d answers examined; the check held over too little", examined)
 	}
-	t.Logf("%d answers examined", examined)
+	if cited == 0 {
+		t.Fatal("no answer cites a page; the addresses left out went unread")
+	}
+	t.Logf("%d answers examined, %d addresses left out", examined, cited)
 }
 
 // witnessWords reads the heading and caption printed over a witness,
@@ -1196,7 +1217,9 @@ func TestQuoteIsTheEncodersLiteral(t *testing.T) {
 		if err := enc.Encode(s); err != nil {
 			t.Fatalf("%+q does not encode: %v", s, err)
 		}
-		return strings.TrimSuffix(b.String(), "\n")
+		// encoding/json's older Encoder escapes the character it puts for a
+		// byte that is not UTF-8, and today's writes it.
+		return strings.ReplaceAll(strings.TrimSuffix(b.String(), "\n"), `\ufffd`, "\ufffd")
 	}
 	check := func(s string) {
 		if got, want := jsonLiteral(s), encoded(s); got != want {

@@ -15,17 +15,21 @@ grant 1 of 2 · statement[1] "ProviderKeyWithALongS" · Allow · https://token.a
 This role admits any token from token.actions.githubusercontent.com whose aud is sts.amazonaws.com and whose token.actions.githubuſercontent.com:repository_owner was not evaluated, so the set shown is an upper bound.
 The set shown is an upper bound, not the set: a token not excluded here may still be refused by AWS.
 
-CLAIM                                                 ADMITS                                                                     IN WORDS · AS WRITTEN
-aud                                                   "sts.amazonaws.com"                                                        exactly this audience · line 27 StringEquals
-token.actions.githubuſercontent.com:repository_owner  ?("folding of token.actions.githubu\u017fercontent.com:repository_owner")  not evaluated · note 1 · line 28 StringEquals
-any other claim                                       any                                                                        unconstrained · no condition names it
+CLAIM                                                 ADMITS                                                                                                                                IN WORDS · AS WRITTEN
+aud                                                   "sts.amazonaws.com"                                                                                                                   exactly this audience · line 27 StringEquals
+token.actions.githubuſercontent.com:repository_owner  ?("folding of token.actions.githubu\u017fercontent.com:repository_owner", "provider token.actions.githubusercontent.com or another")  not evaluated · note 1 · line 28 StringEquals
+any other claim                                       any                                                                                                                                   unconstrained · no condition names it
 
 notes
   1  the condition key "token.actions.githubu\u017fercontent.com:repository_owner" holds a letter outside ASCII with case variants of its own; AWS documents no folding for it, so which key it names is not known and the claim is not constrained
      caveat · token.actions.githubuſercontent.com:repository_owner · statement[1].Condition
-  2  same as note 1
+  2  the provider named in the condition key "token.actions.githubu\u017fercontent.com:repository_owner" and the principal's, "oidc-provider/token.actions.githubusercontent.com", are not written alike, and no AWS page read says whether a key written otherwise than a provider's name names it, so whether the key is of the principal's provider is not known and the claim is not constrained
+     caveat · token.actions.githubuſercontent.com:repository_owner · statement[1].Condition
+  3  same as note 1
      anomaly · unmodelled-construct · token.actions.githubuſercontent.com:repository_owner · token.actions.githubuſercontent.com:repository_owner · statement[1].Condition
-  3  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
+  4  same as note 2
+     anomaly · unmodelled-construct · token.actions.githubuſercontent.com:repository_owner · token.actions.githubuſercontent.com:repository_owner · statement[1].Condition
+  5  the statement tests neither sub nor job_workflow_ref; AWS's page on creating a role for an OIDC provider and its page on identity-provider controls each say IAM refuses to create or update a trust policy that trusts this issuer and tests neither, and the second says IAM does not check trust policies that already existed
      anomaly · no-identity-provider-control · Condition · statement[1].Condition
 
 a token this grant admits

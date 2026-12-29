@@ -2,12 +2,12 @@ package aws
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/parse/casefold"
 )
 
@@ -49,7 +49,7 @@ const (
 func RemovePrincipal(raw []byte, start, end int) ([]byte, Removed, error) {
 	root, err := parseTree(raw)
 	if err != nil {
-		return nil, 0, fmt.Errorf("the policy is not read: %w", err)
+		return nil, 0, errorf.Errorf("the policy is not read: %w", err)
 	}
 	if root.kind != kindObject {
 		return nil, 0, errors.New("the policy is not an object")
@@ -76,7 +76,7 @@ func RemovePrincipal(raw []byte, start, end int) ([]byte, Removed, error) {
 			}
 		}
 	}
-	return nil, 0, fmt.Errorf("the bytes at %d-%d are not one principal written under a statement's Principal", start, end)
+	return nil, 0, errorf.Errorf("the bytes at %d-%d are not one principal written under a statement's Principal", start, end)
 }
 
 // located is where a principal string sits in a statement: the statement,
@@ -198,7 +198,7 @@ const versionKept = ", which IAM refuses, and the policy that would replace it k
 func LetNoOneIn(raw []byte) ([]byte, error) {
 	root, err := parseTree(raw)
 	if err != nil {
-		return nil, fmt.Errorf("the policy is not read: %w", err)
+		return nil, errorf.Errorf("the policy is not read: %w", err)
 	}
 	if root.kind != kindObject {
 		return nil, errors.New("the policy is not an object")
@@ -368,7 +368,7 @@ func AddCondition(raw []byte, start, end int, key, want string, also ...Pair) ([
 	}
 	root, err := parseTree(raw)
 	if err != nil {
-		return nil, Addition{}, fmt.Errorf("the policy is not read: %w", err)
+		return nil, Addition{}, errorf.Errorf("the policy is not read: %w", err)
 	}
 	if root.kind != kindObject {
 		return nil, Addition{}, errors.New("the policy is not an object")
@@ -387,7 +387,7 @@ func AddCondition(raw []byte, start, end int, key, want string, also ...Pair) ([
 			}
 		}
 	}
-	return nil, Addition{}, fmt.Errorf("the bytes at %d-%d are not one statement written under Statement", start, end)
+	return nil, Addition{}, errorf.Errorf("the bytes at %d-%d are not one statement written under Statement", start, end)
 }
 
 // Pair is a condition key, and the one value AddCondition makes it require.
@@ -598,7 +598,10 @@ func jsonString(s string) string {
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		case r < 0x20:
-			fmt.Fprintf(&b, "\\u%04x", r)
+			const digits = "0123456789abcdef"
+			b.WriteString(`\u00`)
+			b.WriteByte(digits[r>>4])
+			b.WriteByte(digits[r&0xF])
 		default:
 			b.WriteRune(r)
 		}

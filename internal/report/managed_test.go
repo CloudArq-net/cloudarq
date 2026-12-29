@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -63,7 +64,8 @@ func managedIn(t *testing.T, raw json.RawMessage) *managedShape {
 // apply to it. Support has no row in Organizations' table of the services
 // that work with it, and its own pages say it uses its role for support of
 // this account, so its role is placed as that service's acting for it, its
-// caption saying so.
+// caption saying so. The bundle says nothing of the account's Organization,
+// and the other two's captions say that it does not.
 func TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown(t *testing.T) {
 	bundle := bundleOf(t, nil, awsOwnRoles...)
 	for _, owners := range []string{"", "aws:111122223333\ngithub:acme", strings.Repeat("github:o\n", 65)} {
@@ -77,7 +79,8 @@ func TestAWSsOwnRolesSayWhatTheyAreAndStayUnknown(t *testing.T) {
 				By: "aws", Service: service,
 				Sentence: "AWS made this role for " + service + " and manages it: the service wrote its trust policy and permissions, and nobody in this account can edit them.",
 				Caption: "Who gets in through it is whoever can make " + service + " act. That may be someone this account lets call it, or, if this account's AWS Organization gives the service trusted access, " +
-					"the Organization's management account or a delegated administrator. The engine does not read who yet.",
+					"the Organization's management account or a delegated administrator. This scan does not say which AWS Organization the account is in, if any, so whom the service acts for through this role is not known. " +
+					"The engine does not read who yet.",
 			}
 			document := []byte(awsOwnRoles[i].document)
 			alone := rcpsLifted(admitsWith(nil, document, []byte(owners), bundleRead.Account, bundleRead.recognised()), rcpsServiceLinked)
@@ -252,7 +255,7 @@ func (n *explanations) check(t interface {
 			t.Fatalf("at %+q: %v, %+v", path, err, f)
 		}
 		role := f.Roles[0]
-		want := admitsWith(nil, policy, []byte(declared), bundleRead.Account, bundleRead.recognised())
+		want := listedOn(whosePath("arn:aws:iam::"+bundleRead.Account+":role"+cmp.Or(path, "/")+"r"), policy, []byte(declared), bundleRead.Account, "")
 		var m *managedShape
 		if err := json.Unmarshal(role.Managed, &m); err != nil {
 			t.Fatalf("at %+q, managed is %s: %v", path, role.Managed, err)

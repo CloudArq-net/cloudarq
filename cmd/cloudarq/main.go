@@ -6,6 +6,11 @@
 // opens no network connection. Every word of every answer comes from
 // internal/report, which is also what the WebAssembly engine returns, so
 // that the two cannot say different things about the same document.
+//
+// Its other command, oracle, writes the calls that have AWS's own reasoner
+// check those answers and reads the replies back; the person who runs it
+// makes the calls. It too opens no network connection, and the one file it
+// writes is the one it was told to.
 package main
 
 import (
@@ -57,6 +62,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal bo
 	switch args[0] {
 	case "admits":
 		return admits(args[1:], stdin, stdout, stderr, isTerminal)
+	case "oracle":
+		return runOracle(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, "cloudarq", version())
 		return exitAnswered
@@ -103,6 +110,8 @@ func usage(w io.Writer) {
        cloudarq admits --dialect gcp <file|-> [--owner <o>]... [--owners <f>]... [--json] [--explain]
        cloudarq admits --bundle <file|-> [--owner <o>]... [--owners <f>]... [--json]
        cloudarq admits <any form above> [--fail-on <ring>] [--fail-on-unknown]
+       cloudarq oracle write <directory> --out <file> [--max-calls <n>]
+       cloudarq oracle score <calls> <replies>
        cloudarq version
 
 admits reads an AWS trust policy and prints who it admits: the rings of

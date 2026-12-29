@@ -6,18 +6,28 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
 )
 
 // actingForTheOrganisation are the services whose own pages say what they
 // use their service-linked role for, and which act through it for the AWS
 // Organization the account is in: AWS Organizations, which makes the role
-// in every member account, and IAM Identity Center and Trusted Advisor,
-// rows of Organizations' table of the services an Organization can give
-// trusted access (all read 2026-12-19). Each with its role's name.
+// in every member account, and IAM Identity Center, Trusted Advisor,
+// CloudTrail, CloudFormation's StackSets, Resource Explorer and Service
+// Quotas, rows of Organizations' table of the services an Organization can
+// give trusted access (the first three read 2026-12-19, the others
+// 2026-12-27). Each with its role's name.
 var actingForTheOrganisation = []struct{ service, role string }{
 	{"organizations.amazonaws.com", "AWSServiceRoleForOrganizations"},
 	{"sso.amazonaws.com", "AWSServiceRoleForSSO"},
 	{"trustedadvisor.amazonaws.com", "AWSServiceRoleForTrustedAdvisor"},
+	{"cloudtrail.amazonaws.com", "AWSServiceRoleForCloudTrail"},
+	{"context.cloudtrail.amazonaws.com", "AWSServiceRoleForCloudTrailEventContext"},
+	{"member.org.stacksets.cloudformation.amazonaws.com", "AWSServiceRoleForCloudFormationStackSetsOrgMember"},
+	{"stacksets.cloudformation.amazonaws.com", "AWSServiceRoleForCloudFormationStackSetsOrgAdmin"},
+	{"resource-explorer-2.amazonaws.com", "AWSServiceRoleForResourceExplorer"},
+	{"servicequotas.amazonaws.com", "AWSServiceRoleForServiceQuotas"},
 }
 
 // organisationCitations are the sentences the row of a service acting for
@@ -132,7 +142,7 @@ func TestAnOrganisationServicesOwnRoleIsPlacedWithTheOrganisation(t *testing.T) 
 			if own < 1 || !slices.Equal(r.row.Citations[own:], organisationCitations) || slices.ContainsFunc(r.row.Citations[:own], func(c Citation) bool { return strings.HasPrefix(c.Source, "https://docs.aws.amazon.com/IAM/") }) {
 				t.Errorf("owners %+q, %s: the row rests on %+v; want the service's own sentences, then IAM's and Organizations'", c.owners, s.service, r.row.Citations)
 			}
-			const grantCaption = "The service acts through this role, which AWS made for it, for the AWS Organization this account is in: whoever makes it act is in that Organization, and who in it does is not read."
+			const grantCaption = "The service acts for this account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make it act is not read."
 			if r.caption != grantCaption {
 				t.Errorf("owners %+q, %s: the grant's caption is %q, want %q", c.owners, s.service, r.caption, grantCaption)
 			}
@@ -154,12 +164,10 @@ func TestAnOrganisationServicesOwnRoleIsPlacedWithTheOrganisation(t *testing.T) 
 // made for it, and that the table of organisation workloads lists it.
 // GuardDuty and Config work with Organizations too, but each lets an
 // account outside it make the service act for this one, GuardDuty by its
-// invitation and Config by an aggregator's authorization; EKS's row of
-// Organizations' table is its Dashboard, which acts through a role of its
-// own, and EKS's own role manages the account's clusters; EventBridge is a
-// row of Organizations' table without trusted access; IAM Access Analyzer
-// is a row with it that the engine's table does not list; OpenSearch
-// Service is a row of neither; a role this account made trusting IAM
+// invitation and Config by an aggregator's authorization; IAM Access
+// Analyzer is a row of Organizations' table with trusted access that the
+// engine's does not list; OpenSearch Service and EC2 Fleet, a name of its
+// own beside EC2's, are rows of neither; a role this account made trusting IAM
 // Identity Center is not AWS's own; and Trusted Advisor's name on another
 // service's path is not its role. Each is a service like any other:
 // placed beside the rings, not known, pinned to nobody, whatever is said
@@ -168,10 +176,9 @@ func TestAServiceActingBeyondTheOrganisationStaysAService(t *testing.T) {
 	roles := []testRole{
 		linkedRoleAt("guardduty.amazonaws.com", "AWSServiceRoleForAmazonGuardDuty"),
 		linkedRoleAt("config.amazonaws.com", "AWSServiceRoleForConfig"),
-		linkedRoleAt("eks.amazonaws.com", "AWSServiceRoleForAmazonEKS"),
-		linkedRoleAt("events.amazonaws.com", "AWSServiceRoleForCloudWatchEvents"),
 		linkedRoleAt("access-analyzer.amazonaws.com", "AWSServiceRoleForAccessAnalyzer"),
 		linkedRoleAt("opensearchservice.amazonaws.com", "AWSServiceRoleForAmazonOpenSearchService"),
+		linkedRoleAt("ec2fleet.amazonaws.com", "AWSServiceRoleForEC2Fleet"),
 		{"sso-automation", serviceLinkedTrust("sso.amazonaws.com")},
 		{"aws-service-role/ecs.amazonaws.com/AWSServiceRoleForTrustedAdvisor", serviceLinkedTrust("trustedadvisor.amazonaws.com")},
 	}
@@ -198,13 +205,14 @@ func TestAServiceActingBeyondTheOrganisationStaysAService(t *testing.T) {
 }
 
 // TestAnOrganisationServicesOwnRoleOutsideAnOrganisationIsAService: the
-// same three roles in an account a scan reads in no AWS Organization, or
+// same roles in an account a scan reads in no AWS Organization, or
 // whose Organization AWS refused to describe or the collector did not read,
 // hold the account a member of none: whoever makes the service act is not
 // read, so each is a service like any other, as in a trust policy read
-// alone. Trusted Advisor's own role in an account AWS answered is in no
-// Organization is the one exception: it acts for the account
-// (TestTrustedAdvisorsOwnRoleInNoOrganisationActsForTheAccount).
+// alone. The exception is one whose every way to act across accounts needs
+// an Organization (aws.StandaloneWorkloadOf), in an account AWS answered
+// is in none: it acts for the account
+// (TestAServicesOwnRoleInNoOrganisationActsForTheAccount).
 func TestAnOrganisationServicesOwnRoleOutsideAnOrganisationIsAService(t *testing.T) {
 	var roles []testRole
 	for _, s := range actingForTheOrganisation {
@@ -223,7 +231,7 @@ func TestAnOrganisationServicesOwnRoleOutsideAnOrganisationIsAService(t *testing
 			t.Fatalf("%s: error %q, %d roles", c.name, f.Error, len(f.Roles))
 		}
 		for i, r := range roles {
-			if c.name == "in no Organization" && strings.HasSuffix(r.name, "/"+standaloneRole) {
+			if _, alone := aws.StandaloneWorkloadOf(actingForTheOrganisation[i].service); alone && c.name == "in no Organization" {
 				continue
 			}
 			got, ok := organisationRoleOf(t, f.Roles[i].Answer)

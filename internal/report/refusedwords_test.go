@@ -117,7 +117,7 @@ func TestOnlyADenyThatRefusesIsSaidToRefuse(t *testing.T) {
 		{"two accounts of any", denyLeaves(anyAWSPrincipal, accounts(one), accounts(two)), "Grants 5 and 6 together refuse", both},
 		{"beside a pattern that matches one", denyLeaves(anyAWSPrincipal, accounts(one), like, accounts(two)), "Grants 6 and 7 together refuse", both},
 		{"two organisations beside an account", denyLeaves(ofOne, organisation(org), organisation(second)), "Grants 4 and 5 together refuse", both},
-		{"two accounts beside an organisation", denyLeaves(under("aws:PrincipalOrgID", `"`+org+`"`), accounts(one), accounts(two)), "Grants 5 and 6 together refuse", both},
+		{"two accounts beside an organisation", denyLeaves(under("aws:PrincipalOrgID", `"`+org+`"`), accounts(one), accounts(two)), "Grants 4 and 5 together refuse", both},
 		{"beside one that spares both the Allow asks for", denyLeaves(under("aws:PrincipalAccount", `"`+one+`","`+two+`"`), accounts(one), accounts(one, two, three), accounts(two)), "Grants 6 and 8 together refuse", both},
 	} {
 		kept := AdmitsFor(c.policy, nil)

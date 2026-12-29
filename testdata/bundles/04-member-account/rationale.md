@@ -24,11 +24,11 @@ Four roles at `/`:
   aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through
   aws:111122223333."*: the bundle holds that `111122223333` is in `o-exampleorgid` (see below), so declaring
   the Organization moves this role too.
-- `organization-reader` still reads *"A named outsider can assume this role; so can cloud
-  services."* Its `would_move` asks *"Is every account in this AWS Organization yours?"* and says
-  *"If aws:o-exampleorgid is yours, this role reads: Not ruled out: anyone, through
-  aws:o-exampleorgid; cloud services can assume it."*: the statement names every principal, so the
-  line of cloud services stays, and only the grant pinned to the Organization would move.
+- `organization-reader` still reads *"A named outsider can assume this role."* Its `would_move` asks
+  *"Is every account in this AWS Organization yours?"* and says *"If aws:o-exampleorgid is yours,
+  this role reads: Not ruled out: anyone, through aws:o-exampleorgid."* The statement names every
+  principal, and no AWS service is among those it lets in: a service's request carries no
+  `aws:PrincipalOrgID` (case 19 of the rings).
 - `partner-audit` reads *"A named outsider can assume this role."*, and nothing is asked of it.
 - The findings carry `recognised`, the account read, and `suggested`, the two questions, neither
   declared. Every answer echoes the account recognised, and none echoes it as unmatched; beside

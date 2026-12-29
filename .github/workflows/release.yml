@@ -1,7 +1,8 @@
 # The files of a release, built and attested by GitHub: the collector and
 # the command line for macOS, Linux and Windows on Intel and ARM, the two
-# install scripts, and SHA256SUMS over the fourteen. A push of a v tag starts it. So can a run started by hand, whose
-# files are a rehearsal and are never a release's.
+# install scripts, and SHA256SUMS over the fourteen. A push of a v tag
+# starts it. So can a run started by hand, whose files are a rehearsal and
+# are never a release's.
 #
 # It makes no release, and no job here may write the repository: a person
 # makes the release and uploads these files to it. The files are built
@@ -15,9 +16,33 @@
 # file of a rehearsal started by hand from a branch is refused by that line,
 # since its certificate names the branch, not a tag.
 # Attestations need a public repository, so a private copy of this
-# repository builds and compares the files and skips that step. Last, the
-# install scripts install the run's own files on Linux and on Windows, and
-# refuse a binary whose SHA-256 is not the one SHA256SUMS names.
+# repository builds and compares the files and skips that step.
+#
+# Then the mac job signs the four macOS binaries with the Developer ID of
+# the Apple team and has Apple notarise them, when its environment,
+# macos-signing, holds the six Apple secrets scripts/release/mac-sign.sh
+# names; it writes SHA256SUMS again, keeps the fifteen as
+# release-files-signed, and attest-mac attests them. With none of the
+# secrets set, nothing is signed, a warning says so, and the release's
+# files are the build's own. No other job reads a secret. The Windows files
+# are not signed. A release carries one of the two
+# sets, whole.
+#
+# The wheels job puts each command line, byte for byte, in a wheel of its
+# own (scripts/pypi/wheels.py), so pip install cloudarq installs the binary
+# the one-line install does. Last, the install scripts install the run's
+# own files on Linux, macOS and Windows, and refuse a binary whose SHA-256
+# is not the one SHA256SUMS names, and pip installs the wheels on each.
+#
+# Only on a tag's push, and only once that is green, the pypi job publishes
+# the wheels to PyPI by trusted publishing: PyPI takes the upload because
+# its project names this repository, this workflow and the environment
+# pypi, on the job's own OIDC token, so no token is stored anywhere; the
+# upload carries attestations made with the same identity. The pypi
+# environment's required reviewer is the press: the job waits for that
+# approval, which is a setting of the repository and not of this file, so the
+# environments job reads that it is set before anything else runs
+# (scripts/release/environments.sh).
 name: release
 on:
   push:
@@ -40,7 +65,28 @@ defaults:
     shell: bash
 
 jobs:
+  # Two jobs below name an environment, and GitHub makes one nobody made,
+  # with no rule, the moment a job names it: pypi would then publish with
+  # nobody asked. So this looks first, and every other job comes after it. A
+  # private copy publishes nothing, and does not look.
+  environments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !github.event.repository.private }}
+        with:
+          persist-credentials: false
+      - name: both environments stand with their rules
+        if: ${{ !github.event.repository.private }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release/environments.sh "$GITHUB_REPOSITORY"
+
   check:
+    needs: environments
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +107,8 @@ jobs:
     permissions:
       id-token: write
       attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: check out the commit and its tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,28 +187,150 @@ jobs:
           path: first/dist/release/${{ steps.version.outputs.version }}/
           if-no-files-found: error
 
-  # The run's own files, installed by the run's own install scripts, as a
-  # person on Linux and on Windows would install them; and the same files
-  # with SHA256SUMS naming another sum for the binary, which each script
-  # must refuse, installing nothing. It needs no checkout and no grant.
-  install:
+  # The four macOS binaries, signed by the Developer ID of the Apple team
+  # and notarised by Apple, when the six Apple secrets are set; with none
+  # set, nothing is signed and a warning says so. The secrets are read here
+  # and nowhere else, each by name, and the job holds no grant. They are
+  # secrets of the environment macos-signing, not of the repository, so no
+  # other job can read them, and its deployment rules name the refs that
+  # may: the v tags and main. The job runs only on those refs: GitHub fails,
+  # and does not skip, a job whose environment refuses its ref, so a
+  # rehearsal started by hand from another branch skips it, and its files
+  # go on unsigned.
+  mac:
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: macos-signing
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: release
+      - name: sign and notarise the four macOS binaries, when the Apple secrets are set
+        id: sign
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/release/mac-sign.sh release
+      - name: keep the fifteen files, the macOS ones signed, with the run
+        if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-files-signed
+          path: release/
+          if-no-files-found: error
+
+  # The fifteen files as signed: the ten the build attested are the same
+  # bytes, and the four signed macOS binaries and the new SHA256SUMS are
+  # attested here, by this workflow, from the same commit.
+  attest-mac:
+    needs: mac
+    if: ${{ needs.mac.outputs.signed == 'true' && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files-signed
+          path: release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+
+  # One wheel for each command line, holding the release's binary byte for
+  # byte, the macOS ones as signed when they are. A rehearsal's wheels carry
+  # a local version, which PyPI refuses. It goes on when the mac job is
+  # skipped, as in a rehearsal from a branch, and not when it failed.
+  wheels:
+    needs: [build, mac]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the release's files, the macOS ones signed
+        if: needs.mac.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files-signed
+          path: release
+      - name: the release's files as the build wrote them
+        if: needs.mac.outputs.signed != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: one wheel for each command line, after checking each against SHA256SUMS
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: python3 -I scripts/pypi/wheels.py "$VERSION" release wheels
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pypi-wheels
+          path: wheels
+          if-no-files-found: error
+
+  # The run's own files, installed by the run's own install scripts, as a
+  # person on Linux, macOS and Windows would install them, and by pip from
+  # the run's own wheels; and the same files with SHA256SUMS naming another
+  # sum for the binary, which each script must refuse, installing nothing.
+  # On macOS, a signed binary must verify as signed by a Developer ID with
+  # the hardened runtime. It needs no checkout and no grant.
+  install:
+    needs: [build, mac, wheels]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.wheels.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: the release's files, the macOS ones signed
+        if: needs.mac.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files-signed
+          path: release
+      - name: the release's files as the build wrote them
+        if: needs.mac.outputs.signed != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-wheels
+          path: wheels
       - name: install.sh installs the run's binary, and refuses a wrong sum
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           set -u
-          file=cloudarq_linux_amd64
+          case $(uname -s)/$(uname -m) in
+            Linux/x86_64) file=cloudarq_linux_amd64 ;;
+            Linux/aarch64) file=cloudarq_linux_arm64 ;;
+            Darwin/arm64) file=cloudarq_darwin_arm64 ;;
+            Darwin/x86_64) file=cloudarq_darwin_amd64 ;;
+            *) echo "::error::no file is built for $(uname -s) $(uname -m)"; exit 1 ;;
+          esac
           CLOUDARQ_DOWNLOAD_BASE=$PWD/release CLOUDARQ_INSTALL_DIR=$RUNNER_TEMP/bin sh < release/install.sh
           cmp release/$file "$RUNNER_TEMP/bin/cloudarq"
           mkdir wrong && cp release/$file wrong/ && printf '%064d  %s\n' 0 $file > wrong/SHA256SUMS
@@ -168,6 +338,29 @@ jobs:
             echo "::error::install.sh installed a binary SHA256SUMS does not confirm"; exit 1
           fi
           [ ! -e "$RUNNER_TEMP/refused" ] || { echo "::error::install.sh made $RUNNER_TEMP/refused"; exit 1; }
+      - name: on macOS, the installed binary is signed by a Developer ID with the hardened runtime
+        if: runner.os == 'macOS' && needs.mac.outputs.signed == 'true'
+        run: |
+          set -u
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/bin/cloudarq"
+          shown=$(codesign -dvv "$RUNNER_TEMP/bin/cloudarq" 2>&1)
+          echo "$shown"
+          grep -q '^Authority=Developer ID Application: ' <<< "$shown"
+          grep -q '^CodeDirectory .*flags=0x[0-9a-f]*(.*runtime' <<< "$shown"
+          grep -q '^Timestamp=' <<< "$shown"
+      - name: pip installs the run's wheel for this machine, holding the same binary
+        if: runner.os != 'Windows'
+        run: |
+          set -u
+          file=$(cd release && for f in cloudarq_*; do cmp -s "$f" "$RUNNER_TEMP/bin/cloudarq" && echo "$f"; done)
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --no-index --find-links wheels cloudarq
+          cmp "release/$file" "$RUNNER_TEMP/venv/bin/cloudarq"
+          said=$("$RUNNER_TEMP/venv/bin/cloudarq" --version)
+          echo "$said"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$said" != "cloudarq ${VERSION#v}" ]; then
+            echo "::error::the cloudarq pip installed says '$said', not 'cloudarq ${VERSION#v}'"; exit 1
+          fi
       - name: install.ps1 installs the run's binary, and refuses a wrong sum
         if: runner.os == 'Windows'
         shell: pwsh
@@ -189,3 +382,45 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw 'install.ps1 installed a binary SHA256SUMS does not confirm' }
           if (Test-Path $env:CLOUDARQ_INSTALL_DIR) { throw "install.ps1 made $env:CLOUDARQ_INSTALL_DIR" }
           $global:LASTEXITCODE = 0
+      - name: pip installs the run's wheel for this machine, holding the same binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'venv'
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { throw "python -m venv failed (exit $LASTEXITCODE)" }
+          & (Join-Path $venv 'Scripts/python.exe') -m pip install --no-index --find-links wheels cloudarq
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed (exit $LASTEXITCODE)" }
+          $exe = Join-Path $venv 'Scripts/cloudarq.exe'
+          $want = (Get-FileHash -Algorithm SHA256 -LiteralPath 'release/cloudarq_windows_amd64.exe').Hash
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          if ($got -ne $want) { throw "the cloudarq.exe pip installed is not the run's cloudarq_windows_amd64.exe" }
+          $said = & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "cloudarq --version failed (exit $LASTEXITCODE)" }
+          Write-Output $said
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $said -ne "cloudarq $($env:VERSION.Substring(1))") {
+            throw "the cloudarq pip installed says '$said', not 'cloudarq $($env:VERSION.Substring(1))'"
+          }
+
+  # The wheels on PyPI, by trusted publishing, only for a tag's push and
+  # only once every file is installed on every system. The job waits for
+  # the approval the pypi environment requires; it reads no secret.
+  pypi:
+    needs: [wheels, install]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/p/cloudarq
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true

@@ -956,7 +956,11 @@ func (r *reading) issuerOf(f filed) (written string, issuer trust.IssuerRef) {
 		r.note(trust.Anomaly{Kind: IssuerWhitespace, Construct: "issuerUri", Message: "issuerUri " + quote(written) + " has leading or trailing whitespace; Google says the issuer must be an HTTPS endpoint, and it is read as the issuer it resembles with the whitespace removed", Source: "oidc.issuerUri"})
 	}
 	if !strings.HasPrefix(trimmed, "https://") {
-		r.note(trust.Anomaly{Kind: IssuerScheme, Construct: "issuerUri", Message: "issuerUri " + quote(written) + " does not begin with https://; Google says the issuer must be an HTTPS endpoint, and it is read as the issuer it resembles", Source: "oidc.issuerUri"})
+		read := "it is read as the issuer it resembles"
+		if trust.WithoutScheme(trimmed) == trimmed && strings.Contains(trimmed, "://") {
+			read = "the whole of it is read as the issuer's name"
+		}
+		r.note(trust.Anomaly{Kind: IssuerScheme, Construct: "issuerUri", Message: "issuerUri " + quote(written) + " does not begin with https://; Google says the issuer must be an HTTPS endpoint, and " + read, Source: "oidc.issuerUri"})
 	}
 	return written, issuer
 }

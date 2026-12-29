@@ -53,8 +53,12 @@ const (
 // {} or only none. A job named here must exist and hold exactly this set, so
 // an entry cannot outlive the job it was written for.
 //
-// release.yml's build job asks GitHub for a signing identity (id-token) to
-// attest the files it built (attestations). ci.yml's check job and
+// release.yml's environments job reads the repository's environments, which
+// GitHub gives a token that may read actions. Its build job asks GitHub for a signing identity (id-token) to
+// attest the files it built (attestations), and its attest-mac job to attest
+// the macOS files once they are signed and notarised; its pypi job asks for
+// one to publish to PyPI by trusted publishing, which is how PyPI knows the
+// upload came from this workflow, so that no token is stored. ci.yml's check job and
 // windows.yml's windows job read the repository's contents, since a token
 // that holds nothing cannot clone a private copy of it. No workflow here writes the repository's contents,
 // packages or releases.
@@ -63,7 +67,10 @@ var jobGrants = map[string]map[string]map[string]string{
 		"check": {"contents": "read"},
 	},
 	"release.yml": {
-		"build": {"id-token": "write", "attestations": "write"},
+		"environments": {"actions": "read"},
+		"build":        {"id-token": "write", "attestations": "write"},
+		"attest-mac":   {"id-token": "write", "attestations": "write"},
+		"pypi":         {"id-token": "write"},
 	},
 	"windows.yml": {
 		"windows": {"contents": "read"},

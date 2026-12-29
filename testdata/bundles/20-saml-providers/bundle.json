@@ -1,0 +1,79 @@
+{
+  "format": "cloudarq.collect/v1",
+  "provider": "aws",
+  "account": "123456789012",
+  "partition": "aws",
+  "alias": null,
+  "organization": {
+    "status": "not-a-member"
+  },
+  "collected_at": "2026-12-26T00:00:00Z",
+  "collector": "cloudarq-collect dev",
+  "pages": [
+    {
+      "Roles": [
+        {
+          "Path": "/",
+          "RoleName": "engineers",
+          "RoleId": "AROAEXAMPLEENGINEERS",
+          "Arn": "arn:aws:iam::123456789012:role/engineers",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:saml-provider/Okta\"},\"Action\":\"sts:AssumeRoleWithSAML\",\"Condition\":{\"StringEquals\":{\"SAML:aud\":\"https://signin.aws.amazon.com/saml\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/",
+          "RoleName": "finance",
+          "RoleId": "AROAEXAMPLEFINANCE",
+          "Arn": "arn:aws:iam::123456789012:role/finance",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:saml-provider/Entra\"},\"Action\":\"sts:AssumeRoleWithSAML\",\"Condition\":{\"StringEquals\":{\"SAML:aud\":\"https://signin.aws.amazon.com/saml\"}}}]}",
+          "MaxSessionDuration": 3600
+        },
+        {
+          "Path": "/",
+          "RoleName": "old-staff",
+          "RoleId": "AROAEXAMPLEOLDSTAFF",
+          "Arn": "arn:aws:iam::123456789012:role/old-staff",
+          "CreateDate": "2024-01-02T03:04:05Z",
+          "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:saml-provider/Ping\"},\"Action\":\"sts:AssumeRoleWithSAML\",\"Condition\":{\"StringEquals\":{\"SAML:aud\":\"https://signin.aws.amazon.com/saml\"}}}]}",
+          "MaxSessionDuration": 3600
+        }
+      ],
+      "IsTruncated": false
+    }
+  ],
+  "saml_providers": [
+    {
+      "Arn": "arn:aws:iam::123456789012:saml-provider/Okta",
+      "entity_id": "http://www.okta.com/exk1fcia6d6EMsf331d8",
+      "sign_in_host": "acme.okta.com",
+      "keys": [
+        "sha256:b634d5396b141daee4c246822607840af64227ec72902459de8eee5b9b083548",
+        "sha256:f497ec9daf48a2944223689821c73c97171fecef2c73e183fd8855157aa02083"
+      ]
+    },
+    {
+      "Arn": "arn:aws:iam::123456789012:saml-provider/Entra",
+      "entity_id": "https://sts.windows.net/00000000-0000-0000-0000-000000000000/",
+      "keys": [
+        "sha256:aafdc8329315102343ece5a2603b7b2212fd58e50f56268732a3fcc6f329aa5a"
+      ],
+      "other_keys": [
+        "signature:sha256:156a952d15fae25caf6f7ced2252210928fe985c1c76428c1618fa3a2d969d8d"
+      ]
+    },
+    {
+      "Arn": "arn:aws:iam::123456789012:saml-provider/Ping",
+      "keys_not_read": "AWS refused iam:GetSAMLProvider with the code AccessDenied"
+    }
+  ],
+  "refused": [
+    {
+      "call": "iam:GetSAMLProvider",
+      "code": "AccessDenied",
+      "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized to perform: iam:GetSAMLProvider on resource: arn:aws:iam::123456789012:saml-provider/Ping"
+    }
+  ],
+  "limits": []
+}

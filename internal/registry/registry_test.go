@@ -73,7 +73,7 @@ func TestTheCensusIsTheRequiredModule(t *testing.T) {
 	}
 }
 
-// TestLookupBySpelling: a URL, a bare host, a scheme and host in capitals,
+// TestLookupBySpelling: a URL, a bare host, an http or https scheme and a host in capitals,
 // and a trailing slash all reach the same entry, because the engine
 // normalises before the census, which keys by host, is asked.
 func TestLookupBySpelling(t *testing.T) {
@@ -81,7 +81,7 @@ func TestLookupBySpelling(t *testing.T) {
 		"https://token.actions.githubusercontent.com",
 		"token.actions.githubusercontent.com",
 		"HTTPS://Token.Actions.GitHubUserContent.com/",
-		"oidc://token.actions.githubusercontent.com/",
+		"Http://token.actions.githubusercontent.com/",
 	} {
 		e, ok := Lookup(trust.IssuerRef(spelling))
 		if !ok {

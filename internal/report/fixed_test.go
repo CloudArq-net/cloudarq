@@ -52,6 +52,12 @@ func TestFixedIsThePolicyTheProvenFixNames(t *testing.T) {
 	if again := read(AppendFixed(nil, bundle, nil, arn+"partner", fix.Edit.Leaf.Start, fix.Edit.Leaf.End)); again.Policy == nil || *again.Policy != partnerRemoved {
 		t.Errorf("with no owner declared the fixed policy is %+v", again)
 	}
+	// owners the role's answer refuses: its reason, and no policy
+	pastTheirBounds := []byte(strings.Repeat("1", 513))
+	why := b.AnswerFor(b.Roles[0], pastTheirBounds).Error
+	if refused := read(AppendFixed(nil, bundle, pastTheirBounds, arn+"partner", fix.Edit.Leaf.Start, fix.Edit.Leaf.End)); why == "" || refused.Policy != nil || refused.Error != why {
+		t.Errorf("with owners past their bounds the fixed policy is %+v, want the answer's own reason %q", refused, why)
+	}
 	// the partner alone in the policy: the policy that lets no one in, with
 	// the digest the fix names
 	alone := fixOf(t, b.AnswerFor(b.Roles[3], owners), "arn:aws:iam::111122223333:root")

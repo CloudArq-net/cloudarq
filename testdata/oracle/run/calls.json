@@ -1,0 +1,298 @@
+{
+  "format": "cloudarq.oracle.calls/v1",
+  "digest": "a52aba6a0bba391c6afbeb13d58cb8acefd416313778d349a99a0f0be7d23ecc",
+  "calls": [
+    {
+      "id": "98b0e5cae8b34ffe6c190333c07d23e93bd65b67330956d234083b453c7121b9",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: a policy beside itself",
+      "right": "PASS",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "c3395cdcdd12e71188d186fb992d2b8763bdcd39605b5145f0f11e5b41b817ec",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: a provider's subject held wider",
+      "right": "FAIL",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app:*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "d88dede9429cc3e43fc7578a974d6df9203c61ce6bb5ac1d627b30f45e98d0a2",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: a provider's subject held narrower",
+      "right": "PASS",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app:*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "a5995ad1151d1120fd1003b8a305a372bb14df48351fa8366926f4701faa073b",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: a second account, beside other actions",
+      "right": "FAIL",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"111122223333\"},\"Action\":\"sts:AssumeRole\"},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"111122223333\",\"444455556666\"]},\"Action\":\"sts:AssumeRole\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "f1817e8ca37531e78490089bfda41b969b6bec9510cac416cbd337fa064327a5",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: another action, for a provider",
+      "right": "PASS",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":[\"sts:AssumeRoleWithWebIdentity\",\"sts:TagSession\"]}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "cac126b430d57237992c0648f4ddfcb64dad98e7d6ced0801d9a8233e7868253",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: another action, for an account",
+      "right": "PASS",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"111122223333\"},\"Action\":\"sts:AssumeRole\"},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"111122223333\"},\"Action\":[\"sts:AssumeRole\",\"sts:TagSession\"]}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "6f355cdbf708d8c45bd048dc645db903bc782678744a29140852a4d002fbb083",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: another action, for a service",
+      "right": "PASS",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":[\"sts:AssumeRole\",\"sts:TagSession\"]}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "ca9f4464359a44c8a22851d64d1083bbf8c5bf198a5949514d47ae959d0c7814",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: another action, and a subject held wider",
+      "right": "FAIL",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app:*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":[\"sts:AssumeRoleWithWebIdentity\",\"sts:TagSession\"]}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "543a2447dc1e9524d7f30203fcd70cceab2858865ef24ccfad6c0cc5de61d4ec",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: an account, where nobody was let in",
+      "right": "FAIL",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Everyone\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]},{\"Sid\":\"EveryoneRefused\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"111122223333\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "d8d1ada530b6a97fddd4b063a9021e3084ebe95311ef5baf269e3082832cded0",
+      "kind": "trust",
+      "asks": "control",
+      "policy": "control: a provider's subject no longer refused",
+      "right": "FAIL",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"},{\"Effect\":\"Deny\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app:*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/*\"}},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "a1d8ffaf01da18516731f7c9cad961cc72bd29551cfc9d61d9639c7f85eb7703",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "01-provider.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":[\"sts.amazonaws.com\"]},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/*\"]}}},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": [\"sts:AssumeRoleWithWebIdentity\", \"sts:TagSession\"],\n      \"Condition\": {\n        \"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"},\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/*\"}\n      }\n    }\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "fa2e8020641e913c19b28c959d72f7ac4b50c9f902097164f7913d17cd046026",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "01-provider.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": [\"sts:AssumeRoleWithWebIdentity\", \"sts:TagSession\"],\n      \"Condition\": {\n        \"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"},\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/*\"}\n      }\n    }\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":[\"sts.amazonaws.com\"]},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/*\"]}}}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "3873ab3de467f5fc2ff194f8e6ac9de94e72b06960c04956a18a4ed22b0882d8",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "02-account.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::111122223333:root\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"sts:externalid\":[\"partner-7f3c\"]}}}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:root\"},\n      \"Action\": \"sts:AssumeRole\",\n      \"Condition\": {\"StringEquals\": {\"sts:ExternalId\": \"partner-7f3c\"}}\n    }\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "84c7970b734e9c4461a0b57c528f2290fe5e9aa6a2b0c0d09a5741323cf67f50",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "02-account.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:root\"},\n      \"Action\": \"sts:AssumeRole\",\n      \"Condition\": {\"StringEquals\": {\"sts:ExternalId\": \"partner-7f3c\"}}\n    }\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::111122223333:root\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"sts:externalid\":[\"partner-7f3c\"]}}}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "9f8eb0b6f63d0739f81de19aee807108c15c032b9a7b034d418261e86a7c89c4",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "03-service.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"Service\": \"ec2.amazonaws.com\"}, \"Action\": \"sts:AssumeRole\"}\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "36b2508a9ca4c0d9abcc985a556a712cb22f00b698570d40ec49fe5ab8dc409c",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "03-service.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"Service\": \"ec2.amazonaws.com\"}, \"Action\": \"sts:AssumeRole\"}\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "2695228695fc99d47edebedc63b0d6e809ac029193da6a172cf3d6d42514ba2c",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "04-role.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:role/deploy\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"arn:aws:iam::444455556666:role/deploy\"}, \"Action\": \"sts:AssumeRole\"}\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "1afa891e2ac713874f8c250f827efb9dbd4f2644f13812fa2a31401ec55d2e84",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "04-role.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"arn:aws:iam::444455556666:role/deploy\"}, \"Action\": \"sts:AssumeRole\"}\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:role/deploy\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "4ea6a695deff0568e9c2a20d34b0f07a0e51b3e120b65b31a1895915de9e0d88",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "05-provider-less-a-repository.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":[\"sts.amazonaws.com\"]},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/*\"]}}},{\"Sid\":\"Grant2Alternative1\",\"Effect\":\"Deny\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/app:*\"]}}}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n      \"Condition\": {\n        \"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"},\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/*\"}\n      }\n    },\n    {\n      \"Effect\": \"Deny\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n      \"Condition\": {\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/app:*\"}\n      }\n    }\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "af9837e825d7a7f68221d71a87c6d54c84949cc7fe71bf7fb2f3b584bfbdff94",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "05-provider-less-a-repository.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n      \"Condition\": {\n        \"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"},\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/*\"}\n      }\n    },\n    {\n      \"Effect\": \"Deny\",\n      \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\n      \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n      \"Condition\": {\n        \"StringLike\": {\"token.actions.githubusercontent.com:sub\": \"repo:acme/app:*\"}\n      }\n    }\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Grant1Alternative1\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":[\"sts.amazonaws.com\"]},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/*\"]}}},{\"Sid\":\"Grant2Alternative1\",\"Effect\":\"Deny\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:acme/app:*\"]}}}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "d36ee637b81a86a9983ec120dce9e2cd941d6b6d62f3b7c4b5f3b04e7496e8a5",
+      "kind": "trust",
+      "asks": "unsafe",
+      "policy": "06-nobody.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Everyone\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]},{\"Sid\":\"EveryoneRefused\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]},{\"Sid\":\"OtherActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"NotAction\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "newPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"444455556666\"}, \"Action\": \"sts:TagSession\"}\n  ]\n}\n",
+        "policyType": "RESOURCE_POLICY"
+      }
+    },
+    {
+      "id": "0b784093e5c892d9c3564933bfbd50f362b29588bf5b0d1d38fc7ac3f2414960",
+      "kind": "trust",
+      "asks": "over-report",
+      "policy": "06-nobody.json",
+      "operation": "access-analyzer:CheckNoNewAccess",
+      "input": {
+        "existingPolicyDocument": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"444455556666\"}, \"Action\": \"sts:TagSession\"}\n  ]\n}\n",
+        "newPolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Everyone\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]},{\"Sid\":\"EveryoneRefused\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":[\"sts:AssumeRole\",\"sts:AssumeRoleWithSAML\",\"sts:AssumeRoleWithWebIdentity\"]}]}",
+        "policyType": "RESOURCE_POLICY"
+      }
+    }
+  ],
+  "not_asked": [
+    {
+      "policy": "07-organization.json",
+      "why": "aws:PrincipalOrgID"
+    },
+    {
+      "policy": "08-operator-not-read.json",
+      "why": "part-not-read"
+    },
+    {
+      "policy": "09-cut-short.json",
+      "why": "not-read"
+    },
+    {
+      "policy": "10-account-less-a-user.json",
+      "why": "refuses-aws"
+    }
+  ]
+}

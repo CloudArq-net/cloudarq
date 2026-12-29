@@ -145,7 +145,18 @@ type Inputs struct {
 	DanglingIssuer string `json:"danglingIssuer"`
 	// Reach is what the role may do once assumed. Values: not-read.
 	Reach string `json:"reach"`
-	// Used is whether the way in has been used. Values: not-read.
+	// Used is whether the way in has been used, as a scan's bundle says
+	// when AWS last recorded its role used (use.go): no where the role
+	// went unused for the 90 days before the read in every Region its
+	// account has enabled now, all of which AWS tracks, so no way into it
+	// was used there then; not-known where the role was used, since through which
+	// way in needs the account's CloudTrail events, which are not read, and
+	// where no record cannot say 90 days passed unused (a role made since,
+	// a time not known, a Region AWS does not track or Regions not read);
+	// not-read where the role's use was not read, and for a policy read
+	// alone. A no leaves open what the role's use says in its sentence that
+	// it does (Use.LeftOpen). A re-mark says it again as the answer kept
+	// it (keptUsed). Values: no, not-known, not-read.
 	Used string `json:"used"`
 }
 
@@ -270,14 +281,14 @@ var rules = [...]rule{
 func wholePlatform(*wayIn) []Caller { return []Caller{{Kind: callerPlatform}} }
 
 // outsideAccounts is whom a way in placed as a named outsider lets in that
-// the reader does not hold: each AWS account among its owners that is
-// neither declared nor recognised, by its id. An account the reader holds
-// is let in too, and is theirs, not the finding's; one not proven to get in
-// (ring.Owner.Unproven) is no finding's.
+// the reader does not hold: each AWS account among the owners it names
+// (namedBy) that is neither declared nor recognised, by its id. An account
+// the reader holds is let in too, and is theirs, not the finding's; one not
+// proven to get in (ring.Owner.Unproven) is no finding's.
 func outsideAccounts(w *wayIn) []Caller {
 	var out []Caller
-	for i, o := range w.owners {
-		if o.Scope == ring.ScopeAccount.String() && !o.Declared && !o.Recognised && !w.pop.Owners[i].Unproven {
+	for _, o := range namedBy(w.pop) {
+		if o.Scope == ring.ScopeAccount && !o.Declared && !o.Unproven {
 			id := o.Value
 			out = append(out, Caller{Kind: callerAWSAccount, Value: &id})
 		}

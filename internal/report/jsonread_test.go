@@ -270,20 +270,16 @@ func TestAConditionsValuesReadAsEncodingJSONReadsThem(t *testing.T) {
 func TestTheTokenStreamsReadAsEncodingJSONReadsThem(t *testing.T) {
 	docs := append(testdataJSON(t, "policies/*.json"), testdataJSON(t, "bundles/*/bundle.json")...)
 	for _, data := range mutants(docs, 20000, 5) {
-		for _, useNumber := range []bool{false, true} {
-			lib, ours := json.NewDecoder(bytes.NewReader(data)), jsonread.NewDecoder(data)
-			if useNumber {
-				lib.UseNumber()
-				ours.UseNumber()
-			}
-			if w, g := tokenStream(lib.Token, lib.InputOffset), tokenStream(ours.Token, ours.InputOffset); w != g {
-				t.Fatalf("tokens of %.300q:\nencoding/json %s\njsonread %s", data, w, g)
-			}
-			lib, ours = json.NewDecoder(bytes.NewReader(data)), jsonread.NewDecoder(data)
-			w := memberStream(lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
-			if g := memberStream(ours.Token, ours.More, ours.InputOffset, ours.Decode); w != g {
-				t.Fatalf("members of %.300q:\nencoding/json %s\njsonread %s", data, w, g)
-			}
+		lib, ours := json.NewDecoder(bytes.NewReader(data)), jsonread.NewDecoder(data)
+		lib.UseNumber()
+		if w, g := tokenStream(lib.Token, lib.InputOffset), tokenStream(ours.Token, ours.InputOffset); w != g {
+			t.Fatalf("tokens of %.300q:\nencoding/json %s\njsonread %s", data, w, g)
+		}
+		lib, ours = json.NewDecoder(bytes.NewReader(data)), jsonread.NewDecoder(data)
+		lib.UseNumber()
+		w := memberStream(lib.Token, lib.More, lib.InputOffset, func(raw *json.RawMessage) error { return lib.Decode(raw) })
+		if g := memberStream(ours.Token, ours.More, ours.InputOffset, ours.Decode); w != g {
+			t.Fatalf("members of %.300q:\nencoding/json %s\njsonread %s", data, w, g)
 		}
 	}
 }
@@ -338,4 +334,35 @@ func TestTheTypesReadAreOfTheKindsJSONReadReads(t *testing.T) {
 		reflect.TypeFor[[]string](),
 		reflect.TypeFor[[]vendors.Account](),
 	)
+}
+
+// numbers no float64 keeps as they are written, or holds at all.
+var numbers = []string{"1e400", "-1e400", "-0", "1E+2", "9007199254740993", strings.Repeat("9", 400)}
+
+// Where text, an object or a list is expected, a number is not one, as it
+// is not one whatever its size: the readers that look at a document's first
+// token, at a bundle's members and at an Organization's say so of a number
+// no float64 holds as they say it of 1.
+func TestANumberWhereSomethingElseIsExpectedReadsAsAnyNumber(t *testing.T) {
+	for _, n := range numbers {
+		for _, form := range []string{"%s", "%s {}", "[%s]", `{"Role":%s}`, `{"Version":"2012-10-17","Statement":%s}`, `{"Statement":[%s]}`} {
+			raw, one := fmt.Appendf(nil, form, n), fmt.Appendf(nil, form, "1")
+			_, got := topOf(raw)
+			_, want := topOf(one)
+			if got != want {
+				t.Errorf("topOf(%.80s) is %t, and %t of %s", raw, got, want, one)
+			}
+			items, gotList := elementsAt(raw, 0)
+			ones, wantList := elementsAt(one, 0)
+			if gotList != wantList || len(items) != len(ones) {
+				t.Errorf("elementsAt(%.80s) is %d elements, %t, and %d, %t of %s", raw, len(items), gotList, len(ones), wantList, one)
+			}
+		}
+		for _, form := range []string{"%s", `{"account":%s}`, `{"organization":%s}`, `{"organization":{"id":%s}}`, `{"organization":{"id":%s,"ID":1}}`} {
+			raw, one := fmt.Appendf(nil, form, n), fmt.Appendf(nil, form, "1")
+			if got, want := organizationWrittenOnce(raw), organizationWrittenOnce(one); got != want {
+				t.Errorf("organizationWrittenOnce(%.80s) is %t, and %t of %s", raw, got, want, one)
+			}
+		}
+	}
 }

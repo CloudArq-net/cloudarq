@@ -200,16 +200,21 @@ func TestARoleTheOrganizationDeclaredMovedIsAskedNeitherQuestion(t *testing.T) {
 }
 
 func TestARoleWhosePolicyIsNotReadIsExit1AndNamedAndTheRestAreAnswered(t *testing.T) {
-	path, _ := writtenBundle(t, map[string]string{"deploy": bundleGitHubTrust, "broken": "not json"}, []any{}, []any{})
+	path, _ := writtenBundle(t, map[string]string{"deploy": bundleGitHubTrust, "worker": "not json", "broken": "not json"}, []any{}, []any{})
 	got := ask(t, "--bundle", path, "--json")
 	var findings struct {
 		Roles []struct{ Name string } `json:"roles"`
 	}
-	if err := json.Unmarshal([]byte(got.stdout), &findings); err != nil || len(findings.Roles) != 2 {
+	if err := json.Unmarshal([]byte(got.stdout), &findings); err != nil || len(findings.Roles) != 3 {
 		t.Fatalf("the findings were not written whole: %v %s", err, got.stdout)
 	}
-	if got.code != exitUnread || !strings.Contains(got.stderr, `cloudarq admits: the role "arn:aws:iam::123456789012:role/broken": parse trust policy:`) {
-		t.Fatalf("exit %d, stderr %q", got.code, got.stderr)
+	if got.code != exitUnread {
+		t.Errorf("exit %d", got.code)
+	}
+	for _, unread := range []string{"worker", "broken"} {
+		if !strings.Contains(got.stderr, `cloudarq admits: the role "arn:aws:iam::123456789012:role/`+unread+`": parse trust policy:`) {
+			t.Errorf("stderr %q does not name the role %s", got.stderr, unread)
+		}
 	}
 }
 
@@ -276,6 +281,10 @@ func TestExplainNamesTheBundleItReads(t *testing.T) {
 	if !strings.Contains(got.stderr, "  reads "+path+", and no other file\n") || !strings.Contains(got.stderr, "makes no network request and no API call") {
 		t.Fatalf("stderr %q", got.stderr)
 	}
+	// Beside the findings, each role is still explained.
+	if !strings.Contains(got.stderr, `who and how, for the role "worker":`) {
+		t.Fatalf("stderr %q does not say who gets in and how", got.stderr)
+	}
 	if !bytes.HasPrefix([]byte(got.stdout), []byte(`{"format":"cloudarq.findings/v1"`)) {
 		t.Fatalf("stdout %q", got.stdout)
 	}
@@ -312,10 +321,10 @@ func bundleCaseNames(t *testing.T) []string {
 			names = append(names, e.Name())
 		}
 	}
-	// Fifteen cases: one fewer, its goldens taken with it, and every test
+	// Seventeen cases: one fewer, its goldens taken with it, and every test
 	// that walks the corpus would pass over what is left.
-	if len(names) < 15 {
-		t.Fatalf("%d bundle cases, and the corpus holds fifteen; the goldens would cover too little", len(names))
+	if len(names) < 17 {
+		t.Fatalf("%d bundle cases, and the corpus holds seventeen; the goldens would cover too little", len(names))
 	}
 	return names
 }

@@ -1,11 +1,11 @@
 package report
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 )
 
@@ -49,10 +49,10 @@ func constraintOf(s eval.StringSet) (Constraint, error) {
 	text := s.String()
 	c, rest, err := parseConstraint(text)
 	if err == nil && rest != "" {
-		err = fmt.Errorf("trailing %+q", rest)
+		err = errorf.Errorf("trailing %+q", rest)
 	}
 	if err != nil {
-		return Constraint{}, fmt.Errorf("read the constraint %s: %w", text, err)
+		return Constraint{}, errorf.Errorf("read the constraint %s: %w", text, err)
 	}
 	return c, nil
 }
@@ -75,7 +75,7 @@ func parseConstraint(text string) (Constraint, string, error) {
 	case strings.HasPrefix(text, "("):
 		return parseMembers(text[1:])
 	}
-	return Constraint{}, "", fmt.Errorf("no constraint at %+q", text)
+	return Constraint{}, "", errorf.Errorf("no constraint at %+q", text)
 }
 
 func parseMembers(text string) (Constraint, string, error) {
@@ -96,12 +96,12 @@ func parseMembers(text string) (Constraint, string, error) {
 		members = append(members, m)
 	}
 	if len(members) < 2 || !strings.HasPrefix(rest, ")") {
-		return Constraint{}, "", fmt.Errorf("unclosed list at %+q", rest)
+		return Constraint{}, "", errorf.Errorf("unclosed list at %+q", rest)
 	}
 	// eval intersects patterns only, a glob or a value ignoring case;
 	// anything else in one is not its rendering
 	if kind == kindIntersection && slices.ContainsFunc(members, func(m Constraint) bool { return m.Kind != kindLike && m.Kind != kindAnycase }) {
-		return Constraint{}, "", fmt.Errorf("an intersection of something other than patterns at %+q", text)
+		return Constraint{}, "", errorf.Errorf("an intersection of something other than patterns at %+q", text)
 	}
 	return Constraint{Kind: kind, Members: members}, rest[1:], nil
 }
@@ -110,7 +110,7 @@ func parseMembers(text string) (Constraint, string, error) {
 func unquote(text string) (string, string, error) {
 	q, err := strconv.QuotedPrefix(text)
 	if err != nil {
-		return "", "", fmt.Errorf("no quoted string at %+q", text)
+		return "", "", errorf.Errorf("no quoted string at %+q", text)
 	}
 	v, err := strconv.Unquote(q)
 	return v, text[len(q):], err

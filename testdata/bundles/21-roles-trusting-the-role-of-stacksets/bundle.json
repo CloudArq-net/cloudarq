@@ -1,0 +1,53 @@
+{
+ "format": "cloudarq.collect/v1",
+ "provider": "aws",
+ "account": "123456789012",
+ "partition": "aws",
+ "alias": null,
+ "organization": {
+  "status": "member",
+  "id": "o-exampleorgid",
+  "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+  "management_account": "111122223333",
+  "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+  "feature_set": "ALL"
+ },
+ "collected_at": "2026-12-27T00:00:00Z",
+ "collector": "cloudarq-collect 0.2.0",
+ "pages": [
+  {
+   "Roles": [
+    {
+     "Path": "/",
+     "RoleName": "stacksets-exec-0123456789abcdef0123456789abcdef",
+     "RoleId": "AROAEXAMPLESTACKSETSEXEC",
+     "Arn": "arn:aws:iam::123456789012:role/stacksets-exec-0123456789abcdef0123456789abcdef",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/",
+     "RoleName": "stacksets-and-another-account",
+     "RoleId": "AROAEXAMPLESTACKSETSBOTH",
+     "Arn": "arn:aws:iam::123456789012:role/stacksets-and-another-account",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"arn:aws:iam::111122223333:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin\",\"arn:aws:iam::999988887777:root\"]},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    },
+    {
+     "Path": "/",
+     "RoleName": "stacksets-role-of-another-account",
+     "RoleId": "AROAEXAMPLESTACKSETSOTHER",
+     "Arn": "arn:aws:iam::123456789012:role/stacksets-role-of-another-account",
+     "CreateDate": "2024-01-02T03:04:05Z",
+     "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::999988887777:role/aws-service-role/stacksets.cloudformation.amazonaws.com/AWSServiceRoleForCloudFormationStackSetsOrgAdmin\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "MaxSessionDuration": 3600
+    }
+   ],
+   "IsTruncated": false
+  }
+ ],
+ "refused": [],
+ "limits": []
+}

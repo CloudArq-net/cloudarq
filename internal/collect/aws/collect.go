@@ -1,6 +1,7 @@
 // Package aws reads one AWS account for the engine: who the account is, its
 // roles with their trust policies, its alias, and the AWS Organization it is
-// in, kept as AWS answered them.
+// in, kept as AWS answered them, and the keys its SAML sign-in providers sign
+// with.
 //
 // It only reads. Every call is named on the explain writer before it is
 // made, so a person can see what was asked of their account before it is
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	sdk "github.com/aws/aws-sdk-go-v2/aws"
+	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
@@ -32,16 +34,19 @@ import (
 // PageSize is the most roles ListRoles returns in one answer.
 const PageSize = 1000
 
-// MaxPages bounds the paging. IAM holds at most 5,000 roles in an account,
-// five pages at PageSize, so a marker still asking for more after this many
-// pages is not ending, and the collector stops and says so.
+// MaxPages bounds the paging. IAM holds up to 10,000 roles in an account,
+// ten pages at PageSize: its quotas give "Roles per account" a default of
+// 1000 and a maximum of 10000
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html,
+// read on 2026-12-22). A marker still asking for more after this many pages
+// is not ending, and the collector stops and says so.
 const MaxPages = 100
 
 // Reader holds what a collection needs: the three clients, the clock it
-// stamps the bundle with, where to name each call (nil names nothing), the
-// collector's own name and version, and the home directory of whoever runs
-// it, which the SDK's words for a call that was never answered can name
-// (empty replaces nothing).
+// stamps the bundle with where AWS gave no hour, where to name each call
+// (nil names nothing), the collector's own name and version, and the home
+// directory of whoever runs it, which the SDK's words for a call that was
+// never answered can name (empty replaces nothing).
 type Reader struct {
 	STS           *sts.Client
 	IAM           *iam.Client
@@ -50,6 +55,18 @@ type Reader struct {
 	Explain       io.Writer
 	Collector     string
 	Home          string
+	// LastUse asks iam:GetRole of every role listed, for when AWS last
+	// recorded it used and its permissions boundary (lastuse.go), and runs
+	// IAM's service last-accessed job for each, for which services it was
+	// used with (services.go); false asks nothing more than the roles'
+	// pages.
+	LastUse bool
+	// Wait waits d between reads of a last-accessed job still running, or
+	// until ctx is done; nil waits on the clock.
+	Wait func(ctx context.Context, d time.Duration) error
+	// Regions answers which Regions the account has, asked with LastUse
+	// (regions.go); nil asks nothing, and the bundle carries no regions.
+	Regions RegionLister
 }
 
 // Collect reads the account the credentials belong to. Without that
@@ -67,12 +84,18 @@ func (r Reader) Collect(ctx context.Context) (Bundle, error) {
 	if account == "" || !ok {
 		return Bundle{}, fmt.Errorf("STS answered without an account and an ARN to read the partition from (account %+q, ARN %+q)", account, arn)
 	}
+	// The hour is AWS's own, from the answer just given: two files of one
+	// account are put in order by it, and a computer's clock can be wrong.
+	collectedAt, ok := awsmiddleware.GetServerTime(caller.ResultMetadata)
+	if !ok {
+		collectedAt = r.Clock()
+	}
 	bundle := Bundle{
 		Format:      Format,
 		Provider:    "aws",
 		Account:     account,
 		Partition:   partition,
-		CollectedAt: r.Clock().UTC(),
+		CollectedAt: collectedAt.UTC(),
 		Collector:   r.Collector,
 		Pages:       []Page{},
 		Refused:     []Refused{},
@@ -81,14 +104,23 @@ func (r Reader) Collect(ctx context.Context) (Bundle, error) {
 	r.alias(ctx, &bundle)
 	r.organization(ctx, &bundle)
 	r.roles(ctx, &bundle)
-	for i := range bundle.Refused {
-		bundle.Refused[i].Message = r.withoutTheCaller(bundle.Refused[i], sdk.ToString(caller.UserId))
+	words := func(aws string) string { return r.withoutTheCaller(Refused{Message: aws}, sdk.ToString(caller.UserId)) }
+	r.providers(ctx, &bundle, words)
+	if r.LastUse {
+		r.regions(ctx, &bundle)
+		bundle.regionsAsAnswered()
+		r.uses(ctx, &bundle, words)
+	}
+	for i, refused := range bundle.Refused {
+		bundle.Refused[i].Message = r.withoutTheCaller(refused, sdk.ToString(caller.UserId))
+		bundle.Refused[i].Code = words(refused.Code)
 	}
 	return bundle, nil
 }
 
 // withoutTheCaller is what the bundle says of a refusal: its message
-// without whoever ran the collector, or anyone else an ARN in it names.
+// without whoever ran the collector, or anyone else an ARN in it names. Its
+// code is read as a message is, on its own.
 // The passes run in this order:
 //
 //  1. The caller's exact principal ID, when it holds a colon with something
@@ -192,16 +224,35 @@ func withoutHome(message, home string) string {
 }
 
 func (r Reader) alias(ctx context.Context, bundle *Bundle) {
-	r.explain("iam:ListAccountAliases", "the account's alias, its default name")
-	answer, err := r.IAM.ListAccountAliases(ctx, &iam.ListAccountAliasesInput{})
-	if err != nil {
-		bundle.Refused = append(bundle.Refused, refusal("iam:ListAccountAliases", err))
-		return
+	const call = "iam:ListAccountAliases"
+	var marker *string
+	for page := 1; page <= MaxPages; page++ {
+		r.explain(call, "the account's alias, its default name")
+		answer, err := r.IAM.ListAccountAliases(ctx, &iam.ListAccountAliasesInput{Marker: marker})
+		if err != nil {
+			bundle.Refused = append(bundle.Refused, refusal(call, err))
+			return
+		}
+		// An account has at most one alias, and a page before it can have none.
+		if len(answer.AccountAliases) > 0 {
+			bundle.Alias = sdk.String(answer.AccountAliases[0])
+			return
+		}
+		if !moreFollows(answer.IsTruncated, answer.Marker) {
+			return
+		}
+		if marker = answer.Marker; sdk.ToString(marker) == "" {
+			bundle.Limits = append(bundle.Limits, unmarked(call, page))
+			return
+		}
 	}
-	// An account has at most one alias.
-	if len(answer.AccountAliases) > 0 {
-		bundle.Alias = sdk.String(answer.AccountAliases[0])
-	}
+	bundle.Limits = append(bundle.Limits, fmt.Sprintf(
+		"%s was still truncated after %d pages; an account has at most one alias, so the collector stopped there", call, MaxPages))
+}
+
+// unmarked is the limit of a list that ends before AWS says that it does.
+func unmarked(call string, page int) string {
+	return fmt.Sprintf("%s said that more follows page %d and gave no marker to ask for it by, so the collector stopped there", call, page)
 }
 
 // organization asks which AWS Organization the account is in, which any
@@ -241,7 +292,7 @@ func (r Reader) roles(ctx context.Context, bundle *Bundle) {
 	for page := 1; ; page++ {
 		if page > MaxPages {
 			bundle.Limits = append(bundle.Limits, fmt.Sprintf(
-				"iam:ListRoles was still truncated after %d pages; IAM holds at most 5,000 roles in an account, so the collector stopped there", MaxPages))
+				"iam:ListRoles was still truncated after %d pages; IAM holds up to 10,000 roles in an account, so the collector stopped there", MaxPages))
 			return
 		}
 		r.explain("iam:ListRoles", fmt.Sprintf("page %d of the roles and their trust policies", page))
@@ -269,10 +320,13 @@ func (r Reader) roles(ctx context.Context, bundle *Bundle) {
 			})
 		}
 		bundle.Pages = append(bundle.Pages, kept)
-		if !answer.IsTruncated {
+		if !moreFollows(answer.IsTruncated, answer.Marker) {
 			return
 		}
-		marker = answer.Marker
+		if marker = answer.Marker; sdk.ToString(marker) == "" {
+			bundle.Limits = append(bundle.Limits, unmarked("iam:ListRoles", page))
+			return
+		}
 	}
 }
 

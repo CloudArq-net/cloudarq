@@ -363,6 +363,11 @@ func admitsBundle(path string, stdin io.Reader, stdout, stderr io.Writer, declar
 	return exitUnread
 }
 
+// unread says why a role of a bundle has no answer.
+func unread(stderr io.Writer, role report.BundleRole, why string) {
+	fmt.Fprintf(stderr, "cloudarq admits: the role %s: %s\n", strconv.QuoteToASCII(role.Arn), why)
+}
+
 // admitsAccount answers every role of an AWS account's bundle with the
 // owners declared, and the account the bundle was read from recognised as
 // the reader's: as the findings JSON, or as each role's answer under its
@@ -389,6 +394,15 @@ func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, wrote 
 	asked := b.Suggested(declared)
 	b = b.Following(declared)
 	for i, role := range b.Roles {
+		// The findings are written, so all that is left to say of a role is
+		// why it has no answer.
+		if asJSON && !explain {
+			if why := b.WhyUnread(role, declared); why != "" {
+				unread(stderr, role, why)
+				code = exitUnread
+			}
+			continue
+		}
 		answer, moves := b.Finding(role, declared)
 		if !asJSON {
 			if i > 0 {
@@ -418,7 +432,7 @@ func admitsAccount(raw []byte, stdout, stderr io.Writer, declared []byte, wrote 
 			lines(stderr, answer.Asking(asked).Managing(role.Managed).ExplainWays(role.Name))
 		}
 		if answer.Error != "" {
-			fmt.Fprintf(stderr, "cloudarq admits: the role %s: %s\n", strconv.QuoteToASCII(role.Arn), answer.Error)
+			unread(stderr, role, answer.Error)
 			code = exitUnread
 		}
 	}

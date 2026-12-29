@@ -5,10 +5,10 @@ cloudarq admits, before it answers:
   writes the answer to standard output and nothing to any file
 cloudarq admits, who and how:
   grant 1
-    who  ec2.amazonaws.com can assume this role for instances in this account; which ones, and who can make them act, is not read.
+    who  ec2.amazonaws.com can assume this role; for whom, and who can make it act, a policy alone does not say.
          written ec2.amazonaws.com at line 7 Principal.Service
     how  Statement 1 ("InAList"), lines 4-9, names this service, with no condition.
-    fix  ec2.amazonaws.com acts for this account's instances given this role, which whoever may pass it (iam:PassRole) chooses; the engine does not read who that is and proves no change to this policy that narrows it.
+    fix  Where ec2.amazonaws.com sends aws:SourceAccount, a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet.
   grant 2
     who  lambda.amazonaws.com can assume this role for functions in this account, among other uses; who can make it act is not read.
          written lambda.amazonaws.com at line 13 Principal.Service
@@ -34,14 +34,6 @@ cloudarq admits, who and how:
          sha256 of the policy after it: 81415d13c3761c74a06aad91456573efe3d0730a293e0bdb902f0027184f1db1
 cloudarq admits, after it answers:
   Cloud services rests on the engine's reading of what AWS writes:
-    "In the role's trust policy, the administrator specifies that only Amazon EC2 instances can assume the role."
-      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
-    "The instance profile contains the role and can provide the role's temporary credentials to an application that runs on the instance."
-      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
-    "To restrict which roles a user can pass to an Amazon EC2 instance, you create a policy that allows the PassRole action."
-      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html
-    "You can only use the PassRole permission to pass an IAM role to a service that shares the same AWS account."
-      https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html
     "Lambda automatically assumes your execution role when you invoke your function."
       https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html
     "In order for Lambda to properly assume your execution role, the role's trust policy must specify the Lambda service principal (lambda.amazonaws.com) as a trusted service."

@@ -219,6 +219,10 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 	if !ok {
 		return Answer{}, false
 	}
+	used, ok := keptUsed(a)
+	if !ok {
+		return Answer{}, false
+	}
 	mine := owning(declared, recognised)
 	grants := make([]trust.Grant, len(a.Grants))
 	paths := make([]*aws.PathReading, len(a.Grants))
@@ -251,6 +255,7 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 	// answer kept hold it, as the scan placed every grant with it (place);
 	// and the account being in no Organization, as the answer kept it
 	organisation, inNone := ring.HeldIn(accountRead(recognised), recognised), keptInNoOrganisation(a)
+	managedBy := ring.ManagedBy(accountRead(recognised), recognised)
 	// what the Denies kept do to the grants of AWS principals, as the scan
 	// read them (denials)
 	denied := denialsAgain(a.Grants, grants)
@@ -262,9 +267,10 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 		// Organization its account was read in, or its being in none; and
 		// what the conditions on aws:PrincipalOrgPaths of the grant's
 		// statement say, as the grant kept it
-		facts.ServiceLinked, facts.Organisation, facts.InNoOrganisation, facts.Paths = a.RCPsDoNotApply == rcpsServiceLinked, organisation, inNone, paths[i]
-		heldAgain(&facts, grant.Issuer, g.Unread, recognised)
-		facts.Bound = boundAgain(grants, a.Grants, i, accountRead(recognised))
+		facts.ServiceLinked, facts.Organisation, facts.ManagedBy, facts.InNoOrganisation, facts.Paths = a.RCPsDoNotApply == rcpsServiceLinked, organisation, managedBy, inNone, paths[i]
+		facts.Path, facts.Partition = keptPathOf(g.Populations, accountRead(recognised)), a.Partition
+		heldAgain(&facts, grant.Issuer, g.Unread, accountRead(recognised))
+		facts.Bound = boundAgain(grants, a.Grants, i, facts, accountRead(recognised))
 		denied.facts(&facts, grant)
 		// an answer kept carries no other role's trust, so no grant to a
 		// role is followed further than the scan did
@@ -278,6 +284,7 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 		}
 		kept, keptExact := g.Populations, g.PlacementState == ring.StateExact.String()
 		g.Placement, g.PlacementState, g.Populations = placements[i].stated(grant, refusals)
+		g.captionThrough()
 		if !onlyOwnersMoved(kept, g.Populations, grant, facts, mine.all(), either) || !placements[i].wayAgain(g.Populations, kept) || !keysAgain(g.Populations, kept) || !heldWordsAgain(g, &placements[i], accountRead(recognised)) || !sentenceAgain(g, grant, keptExact, &placements[i]) {
 			return Answer{}, false
 		}
@@ -293,6 +300,9 @@ func remark(a Answer, declared ring.Declarations, recognised []ring.Declaration)
 	a.locate(where)
 	a.Headline, a.Rings, a.Beside, a.Refused, a.Nobody, a.Declarations, a.Bounds, a.Remarks = nil, nil, nil, nil, nil, nil, nil, nil
 	a.rings(placements, grants, declared)
+	// after the rings, which make the echo that keeps it where no finding
+	// does
+	a.markUsed(used)
 	return a, true
 }
 
@@ -371,6 +381,38 @@ func keptManagement(a Answer, held string) (string, bool) {
 	}
 	where = cmp.Or(where, said, held, inputNotKnown)
 	return where, true
+}
+
+// keptUsed is whether the role an answer is of was used, as the answer kept
+// it, which owners move nothing of: the findings of a scan say it alike of
+// every way in, and an answer with no finding keeps it beside the owners
+// declared (Answer.markUsed), so each finding placed again says it again.
+// Neither says it of a role whose use was not read, nor of a policy read
+// alone, and a finding met once marked again says not-read. ok is false
+// where two findings kept disagree, or one says what no finding this build
+// writes says; and where the owners' echo says what this build does not
+// write there, or says it beside a finding or with no account read.
+func keptUsed(a Answer) (string, bool) {
+	used := ""
+	for _, g := range a.Grants {
+		for _, p := range g.Populations {
+			if p.Finding == nil {
+				continue
+			}
+			u := p.Finding.Inputs.Used
+			if u != inputNo && u != inputNotKnown && u != inputNotRead || used != "" && u != used {
+				return "", false
+			}
+			used = u
+		}
+	}
+	if d := a.Declarations; d != nil && d.Used != "" {
+		if used != "" || d.Memberships == nil || d.Used != inputNo && d.Used != inputNotKnown {
+			return "", false
+		}
+		used = d.Used
+	}
+	return cmp.Or(used, inputNotRead), true
 }
 
 // heldManagement is whether the account read is the management account of
@@ -684,9 +726,13 @@ func settledAgain(kept *Grant, grant trust.Grant, p *placed) bool {
 	if again.settle(grant, p, writtenAsKept(kept.Terms)) != nil {
 		return false
 	}
+	settled := again.Caption
+	again.captionThrough()
 	var k, a encoder
 	k.grant(kept)
 	a.grant(&again)
+	// the caption the placement now made may change (captionThrough)
+	kept.through, kept.Caption = again.through, settled
 	return string(k.b) == string(a.b)
 }
 
@@ -858,6 +904,25 @@ func factsOf(grant trust.Grant, populations []Population) (ring.Facts, string) {
 	return facts, platformName(grant.Issuer, names)
 }
 
+// keptPathOf is whose path of IAM's the role an answer is of is on, which the
+// answer carries in its populations alone: a service resting on IAM's rule
+// on passing, or placed with nobody, was placed for a role on the account's
+// own path, and one resting on nothing for one that was not, or whose path
+// was not read, which places it alike; and a path is read with its account,
+// so where the answer names none it was not read. The answer of a role AWS
+// made says so of itself (ring.Facts.ServiceLinked).
+func keptPathOf(populations []Population, account string) ring.RolePath {
+	if slices.ContainsFunc(populations, func(p Population) bool {
+		return p.Ground != ring.PassRule.String() && p.Basis != ring.ServiceAccountWorkload.String()
+	}) {
+		if account == "" {
+			return ring.PathNotRead
+		}
+		return ring.AWSsPath
+	}
+	return ring.AccountsPath
+}
+
 // keptInNoOrganisation is whether AWS answered the scan that the account
 // read is in no AWS Organization, as an answer kept it: it says so of
 // itself where nothing else keeps the resource control policies off its
@@ -967,13 +1032,15 @@ func organisationStart(s string) bool {
 // answer keeps them unread (keptSourceConditions). Nothing is taken from
 // the basis kept: a population kept as acting for the account's own
 // resources whose conditions do not place it so with the account
-// recognised is placed otherwise again, and so declined.
-func heldAgain(facts *ring.Facts, issuer trust.IssuerRef, unread []string, recognised []ring.Declaration) {
+// recognised is placed otherwise again, and so declined. What the grant's
+// other conditions say of whose resources it acts for is read of the same
+// list, by the function a scan reads it with (besides).
+func heldAgain(facts *ring.Facts, issuer trust.IssuerRef, unread []string, account string) {
 	if !sourcesRead(issuer, *facts) {
 		return
 	}
-	reading := aws.SourceReadingOf(keptSourceConditions(unread))
-	facts.Account, facts.Sources = accountRead(recognised), &reading
+	reading := aws.SourceReadingOf(keptSourceConditions(unread, issuer, *facts))
+	facts.Account, facts.Sources, facts.Besides = account, &reading, besides(unread, facts.Organisation)
 }
 
 // boundAgain is whether the trust binds the service kept grant i names to
@@ -989,12 +1056,12 @@ func heldAgain(facts *ring.Facts, issuer trust.IssuerRef, unread []string, recog
 // alone (aws.SparedAccounts), is taken as the Deny the scan read. Kept
 // bound beside no such Deny, the grant is placed again on whatever else
 // binds it, and the answer declined.
-func boundAgain(grants []trust.Grant, kept []Grant, i int, account string) bool {
+func boundAgain(grants []trust.Grant, kept []Grant, i int, facts ring.Facts, account string) bool {
 	g := grants[i]
 	if !toldBound(g, account) {
 		return false
 	}
-	if aws.SourceReadingOf(keptSourceConditions(kept[i].Unread)).HoldsTo(account) {
+	if aws.SourceReadingOf(keptSourceConditions(kept[i].Unread, g.Issuer, facts)).HoldsTo(account) {
 		return true
 	}
 	if len(kept[i].Populations) == 0 || slices.ContainsFunc(kept[i].Populations, func(p Population) bool { return p.Ground != ring.TrustCondition.String() }) {
@@ -1013,10 +1080,7 @@ func boundAgain(grants []trust.Grant, kept []Grant, i int, account string) bool 
 // negated operator sparing account alone (aws.SparedAccounts).
 func sparesAlone(unread []string, account string) bool {
 	for _, entry := range unread {
-		operator, rest, _ := strings.Cut(entry, " ")
-		key, values, _ := strings.Cut(rest, " ")
-		texts, ok := quotedList(values)
-		if !ok || key != "aws:sourceaccount" && key != "aws:sourcearn" || !slices.Equal(aws.SparedAccounts(operator, key, texts), []string{account}) {
+		if c := keptConditionOf(entry); !c.ofSource() || !slices.Equal(aws.SparedAccounts(c.operator, c.key, c.values), []string{account}) {
 			return false
 		}
 	}
@@ -1042,43 +1106,20 @@ func accountRead(recognised []ring.Declaration) string {
 }
 
 // keptSourceConditions are the conditions on aws:SourceAccount and
-// aws:SourceArn an answer keeps unread, each with what it pins and needs
-// read by the rule the statement's were (aws.SourceConditionOf), and read
-// together (aws.ReadTogether), as aws.SourceConditions gives a
-// statement's, for the classifier (heldAgain) and the words check
-// (heldWordsAgain) alike: a key kept twice under one operator, as a
-// statement writing it twice is kept, pins and needs nothing. Twice means
-// another entry with the same operator, the same key exactly and values
-// that are a list; an entry whose key only begins with the key and runs on
-// past it with a space is another key, not this one written again. An
-// entry whose values are not a list as unreadOf writes one is not a
-// condition on the key at all: its key or operator ran on past it with a
-// space, so it is skipped.
-func keptSourceConditions(unread []string) []aws.SourceCondition {
+// aws:SourceArn an answer keeps unread of a grant of issuer, each read by
+// the rule the statement's were (sourceConditionAt), and read together of
+// that service's requests (aws.ReadTogether), as aws.SourceConditions
+// gives a statement's, for the classifier (heldAgain) and the words check
+// (heldWordsAgain) alike.
+func keptSourceConditions(unread []string, issuer trust.IssuerRef, facts ring.Facts) []aws.SourceCondition {
 	var out []aws.SourceCondition
 	for i, entry := range unread {
-		operator, rest, _ := strings.Cut(entry, " ")
-		key, values, _ := strings.Cut(rest, " ")
-		if key != "aws:sourceaccount" && key != "aws:sourcearn" {
-			continue
+		if keptConditionOf(entry).ofSource() {
+			out = append(out, sourceConditionAt(unread, i))
 		}
-		texts, ok := quotedList(values)
-		if !ok {
-			continue
-		}
-		c := aws.SourceCondition{Key: key}
-		twice := func(e string) bool {
-			o, rest, _ := strings.Cut(e, " ")
-			k, v, _ := strings.Cut(rest, " ")
-			_, ok := quotedList(v)
-			return o == operator && k == key && ok
-		}
-		if !slices.ContainsFunc(unread[:i], twice) && !slices.ContainsFunc(unread[i+1:], twice) {
-			c = aws.SourceConditionOf(operator, key, texts)
-		}
-		out = append(out, c)
 	}
-	return aws.ReadTogether(out)
+	service := strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)
+	return aws.ReadTogether(out, facts.SourceKeys(service))
 }
 
 // heldWordsAgain reports whether the words the grant of a service whose
@@ -1089,12 +1130,12 @@ func keptSourceConditions(unread []string) []aws.SourceCondition {
 // conditions kept unread (heldAgain), so an answer whose basis and
 // conditions were edited together would otherwise say the service acts
 // for the account's own resources in its who line and that no condition
-// holds it in the rest, or the other way round. A population of a held
-// workload service placed as acting for the account's own resources by
-// the conditions kept keeps heldHow, followed by what howWords writes
-// after it for the population's term, and heldFix; any other, ECS tasks
-// acting for them by passing alone and every service the held table does
-// not list among them, keeps none of heldHow, heldNoOther and heldFix. A
+// holds it in the rest, or the other way round. Each population keeps the
+// how line that says what the conditions kept say of whose resources its
+// service acts for, and nothing else of that (whoseHow.keptAs); and
+// heldFix where a condition holds the service to the account,
+// organisationFix on the population of its Organization where one holds it
+// to that, and neither anywhere else. A
 // note, whatever it claims, ends as sourceNotes ends one, held, admitting
 // none or shut out, only where the grant's placement again turns on the
 // conditions kept as that ending says (sourceEnding) and sourceNoteEnds
@@ -1112,36 +1153,23 @@ func heldWordsAgain(g *Grant, again *placed, account string) bool {
 		return true
 	}
 	service := strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)
-	w, held := aws.HeldWorkloadOf(service)
-	fix, clause := heldFix(Span{Text: service, Mark: "code"}, w), heldHow()
-	conditions := keptSourceConditions(g.Unread)
-	// held by the statement, as heldAgain reads it, which a held workload
-	// service's words say; one placed so by passing alone, or a service
-	// the held table does not list, says none of them
-	byStatement := held && aws.SourceReadingOf(conditions).HoldsTo(account)
+	conditions := keptSourceConditions(g.Unread, issuer, again.facts)
+	name := Span{Text: service, Mark: "code"}
+	w, _ := again.facts.Held(service)
 	for _, p := range g.Populations {
-		own := p.Basis == ring.ServiceAccountWorkload.String() && byStatement
+		whose := again.whoseHow(p.Basis, g.Unread, func(key string) string { return key })
 		var how []Span
 		if p.Way.How != nil {
 			how = p.Way.How.Spans
 		}
-		at := spansAt(how, clause)
-		if own {
-			next := ", on condition that "
-			if p.Term < 0 || p.Term >= len(g.Terms) || !slices.ContainsFunc(g.Terms[p.Term], func(c Claim) bool { return len(c.Written) > 0 }) {
-				next = heldNoOther
-			}
-			if at < 0 || at+len(clause) >= len(how) || how[at+len(clause)] != (Span{Text: next}) {
-				return false
-			}
-		} else if at >= 0 || slices.Contains(how, Span{Text: heldNoOther}) {
-			return false
-		}
-		if sameFix(p.Way.Fix, fix) != own {
+		conditioned := p.Term >= 0 && p.Term < len(g.Terms) && slices.ContainsFunc(g.Terms[p.Term], func(c Claim) bool { return len(c.Written) > 0 })
+		if !whose.keptAs(how, conditioned) ||
+			sameFix(p.Way.Fix, heldFix(name, w)) != (again.heldByStatement() && p.Basis == ring.ServiceAccountWorkload.String()) ||
+			sameFix(p.Way.Fix, organisationFix(name, again.facts)) != (whose.holds && p.Basis == ring.ServiceOrganisationWorkload.String()) {
 			return false
 		}
 	}
-	ending := sourceEnding(issuer, again.facts.ActsForTheAccountAlone(issuer), conditions, account, again.placement)
+	ending := sourceEnding(issuer, again.facts, conditions, account, again.placement)
 	for _, n := range g.Notes {
 		var want, said noteEnding
 		if sourceNoteEnds(conditions, n.Claim, ending) {
@@ -1278,11 +1306,14 @@ func quotedList(text string) ([]string, bool) {
 // answer settles whether the owner is theirs, which a declaration, a
 // recognition or an Organization's members may otherwise leave not known,
 // so the place may go from not known to known as it is said, and back as
-// it no longer is. The rest follows from the grant
+// it no longer is; and for one beside a condition on a key that may be of
+// the provider or of another (aws.ProviderNotTold), which is known only
+// while it is the reader's. The rest follows from the grant
 // and the facts factsOf read from the populations kept, so a grant whose
 // populations say otherwise, or were lost, was not placed by this build
 // from what the answer states, and is not placed again.
 func onlyOwnersMoved(kept, placed []Population, grant trust.Grant, facts ring.Facts, declared, either []ring.Declaration) bool {
+	notTold := slices.ContainsFunc(grant.Admits.Caveats(), aws.ProviderNotTold)
 	caseUnsettled := facts.Tenancy != nil && !facts.Tenancy.NamesCaseKnown
 	oneInEveryCase := facts.Tenancy != nil && facts.Tenancy.NamesCaseKnown && facts.Tenancy.NamesIgnoreCase
 	terms := grant.Admits.Terms()
@@ -1304,8 +1335,11 @@ func onlyOwnersMoved(kept, placed []Population, grant trust.Grant, facts ring.Fa
 		// followed a role its bundle lists as the reader's own is
 		// re-marked with no bundle, which follows none (callers.follow)
 		followed := notFollowedMove(k.Basis, p.Basis)
+		if k.Basis != p.Basis && !followed {
+			return k.Term == p.Term && facts.OrganisationRole(terms[p.Term]) != nil && managingMove(k, p.Basis, facts)
+		}
 		pinned := p.Basis == ring.Pinned.String() || p.Basis == ring.ServiceOrganisationWorkload.String()
-		stateMoves := doubted || followed || !oneInEveryCase && ignoresCase(terms[p.Term]) || saidNotYours(k.Owners) || saidNotYours(p.Owners) ||
+		stateMoves := doubted || followed || notTold || !oneInEveryCase && ignoresCase(terms[p.Term]) || saidNotYours(k.Owners) || saidNotYours(p.Owners) ||
 			pinned && (ring.UnreadBesidePins(grant, facts, p.Term) || nameBesideAnID(p.Owners, either) || idBesideAName(p.Owners, either) || memberBeside(p.Owners, either))
 		return k.Term == p.Term && (k.State == p.State || stateMoves) && (k.Basis == p.Basis || followed) && k.Ground == p.Ground &&
 			slices.EqualFunc(k.Owners, p.Owners, func(a, b Owner) bool {
@@ -1325,6 +1359,20 @@ func onlyOwnersMoved(kept, placed []Population, grant trust.Grant, facts ring.Fa
 func notFollowedMove(kept, again string) bool {
 	pinned, notFollowed := ring.Pinned.String(), ring.CallersNotFollowed.String()
 	return kept == pinned && again == notFollowed || kept == notFollowed && again == pinned
+}
+
+// managingMove reports whether a population k kept and placed again on
+// another basis, of a term held to a role AWS made in the account that
+// manages the Organization, moved between that Organization and that
+// account, as a No about the account, or its undoing, moves one: it was
+// pinned to the one it leaves.
+func managingMove(k Population, again string, facts ring.Facts) bool {
+	pinned, acting, left := ring.Pinned.String(), ring.ServiceOrganisationWorkload.String(), facts.ManagedBy
+	if k.Basis == acting {
+		left = facts.Organisation
+	}
+	return (k.Basis == pinned && again == acting || k.Basis == acting && again == pinned) &&
+		slices.ContainsFunc(k.Owners, func(o Owner) bool { return o.Value == left })
 }
 
 // saidNotYours reports whether the reader said one of a population's

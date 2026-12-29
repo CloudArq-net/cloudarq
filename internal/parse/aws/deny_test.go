@@ -2,6 +2,7 @@ package aws
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,6 +105,103 @@ func TestADenySparesAWSPrincipalsByTheirTenancyAlone(t *testing.T) {
 	} {
 		if got := statement(c.effect, c.principal, c.action, c.w).SparesAWSPrincipals(); got != c.want {
 			t.Errorf("a Deny %s: spares AWS principals by their tenancy alone %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestTokenSpareOfReadsFourNegatedComparisonsOfTheProvidersOwnKeys: a
+// negated comparison of a claim of the provider spares the tokens it names;
+// one under another operator, on another provider's key or a global one, with
+// no value, an empty one or one that may be a policy variable is not read.
+func TestTokenSpareOfReadsFourNegatedComparisonsOfTheProvidersOwnKeys(t *testing.T) {
+	const issuer, host = trust.IssuerRef("https://token.actions.githubusercontent.com"), "token.actions.githubusercontent.com"
+	for _, c := range []struct {
+		operator, key string
+		values        []string
+		want          eval.StringSet
+	}{
+		{"stringnotequals", host + ":sub", []string{"repo:acme/*"}, eval.Exact("repo:acme/*")},
+		{"stringnotequalsifexists", host + ":repository_owner_id", []string{"42"}, eval.Exact("42")},
+		{"stringnotlike", host + ":sub", []string{"repo:acme/*"}, eval.Glob("repo:acme/*")},
+		{"stringnotlikeifexists", host + ":sub", []string{"repo:acme/*", "repo:beta/*"}, eval.Glob("repo:acme/*").Join(eval.Glob("repo:beta/*"))},
+	} {
+		s, ok := TokenSpareOf(issuer, c.operator, c.key, c.values)
+		if _, claim, _ := strings.Cut(c.key, ":"); !ok || string(s.Claim) != claim || !reflect.DeepEqual(s.Values, c.want) {
+			t.Errorf("%s %s %q: read as %v, %v", c.operator, c.key, c.values, s, ok)
+		}
+	}
+	for _, c := range []struct {
+		issuer        trust.IssuerRef
+		operator, key string
+		values        []string
+	}{
+		{issuer, "stringlike", host + ":sub", []string{"repo:acme/*"}},
+		{issuer, "stringnotequalsignorecase", host + ":sub", []string{"repo:acme/infra"}},
+		{issuer, "arnnotlike", host + ":sub", []string{"repo:acme/*"}},
+		{issuer, "foranyvalue:stringnotlike", host + ":sub", []string{"repo:acme/*"}},
+		{issuer, "forallvalues:stringnotlike", host + ":sub", []string{"repo:acme/*"}},
+		{issuer, "null", host + ":sub", []string{"true"}},
+		{issuer, "stringnotlike", "gitlab.com:sub", []string{"project_path:acme/*"}},
+		{issuer, "stringnotequals", "aws:principalaccount", []string{"444455556666"}},
+		{issuer, "stringnotlike", host + ":sub", nil},
+		{issuer, "stringnotlike", host + ":sub", []string{"repo:acme/*", ""}},
+		{issuer, "stringnotlike", host + ":sub", []string{"repo:${aws:username}/*"}},
+		{AWSPrincipalIssuer, "stringnotequals", host + ":sub", []string{"repo:acme/infra"}},
+	} {
+		if s, ok := TokenSpareOf(c.issuer, c.operator, c.key, c.values); ok {
+			t.Errorf("%s: %s %s %q is read, as %v", c.issuer, c.operator, c.key, c.values, s)
+		}
+	}
+}
+
+// TestADenySparesAProvidersTokensByItsOwnersAlone: a Deny read whole, on the
+// provider itself, through sts:AssumeRoleWithWebIdentity, whose every
+// condition is one TokenSpareOf reads under an operator as AWS writes it,
+// spares the provider's tokens by those alone. One with another condition
+// beside them, a condition written twice, a value not text, another action,
+// another provider or principal, no condition, an operator in another case, a
+// comparison that is not a negated one, or an Allow does not.
+func TestADenySparesAProvidersTokensByItsOwnersAlone(t *testing.T) {
+	const (
+		host     = "token.actions.githubusercontent.com"
+		provider = `"Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + host + `"}`
+		web      = `"sts:AssumeRoleWithWebIdentity"`
+		owner    = `"StringNotLike":{"` + host + `:sub":"repo:acme/*"}`
+	)
+	for _, c := range []struct {
+		name                         string
+		effect, principal, action, w string
+		want                         bool
+	}{
+		{"on the provider", "Deny", provider, web, owner, true},
+		{"through every action of STS", "Deny", provider, `"sts:*"`, owner, true},
+		{"on a subject or an owner's number", "Deny", provider, web, owner + `,"StringNotEqualsIfExists":{"` + host + `:repository_owner_id":"42"}`, true},
+		{"beside a branch it asks for", "Deny", provider, web, owner + `,"StringEquals":{"` + host + `:ref":"refs/heads/main"}`, false},
+		{"beside an address range", "Deny", provider, web, owner + `,"NotIpAddress":{"aws:SourceIp":"203.0.113.0/24"}`, false},
+		{"under an operator in another case", "Deny", provider, web, `"stringnotlike":{"` + host + `:sub":"repo:acme/*"}`, false},
+		{"written twice", "Deny", provider, web, `"StringNotLike":{"` + host + `:sub":"repo:acme/*","` + host + `:SUB":"repo:beta/*"}`, false},
+		{"on a value not text", "Deny", provider, web, `"StringNotLike":{"` + host + `:sub":{"a":"b"}}`, false},
+		{"on no value", "Deny", provider, web, `"StringNotLike":{"` + host + `:sub":[]}`, false},
+		{"through another action", "Deny", provider, `"sts:TagSession"`, owner, false},
+		{"through a role's action", "Deny", provider, `"sts:AssumeRole"`, owner, false},
+		{"through actions not read", "Deny", provider, `7`, owner, false},
+		{"on another provider", "Deny", `"Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/gitlab.com"}`, web, owner, false},
+		{"on an account", "Deny", `"Principal":{"AWS":"arn:aws:iam::111122223333:root"}`, web, owner, false},
+		{"on NotPrincipal", "Deny", `"NotPrincipal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + host + `"}`, web, owner, false},
+		{"with no condition", "Deny", provider, web, ``, false},
+		{"under a comparison, not its negation", "Deny", provider, web, `"StringLike":{"` + host + `:sub":"repo:acme/*"}`, false},
+		{"an Allow", "Allow", provider, web, owner, false},
+	} {
+		raw := `{"Effect":"` + c.effect + `",` + c.principal + `,"Action":` + c.action
+		if c.w != "" {
+			raw += `,"Condition":{` + c.w + `}`
+		}
+		d, err := ParseTrustPolicy([]byte(`{"Version":"2012-10-17","Statement":[` + raw + `}]}`))
+		if err != nil || len(d.Statements) != 1 {
+			t.Fatalf("%s: the policy is not read: %v", c.name, err)
+		}
+		if got := d.Statements[0].SparesTokens("https://" + host); got != c.want {
+			t.Errorf("a Deny %s: spares the provider's tokens by its owners alone %v, want %v", c.name, got, c.want)
 		}
 	}
 }

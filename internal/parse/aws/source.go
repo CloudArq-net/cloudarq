@@ -24,6 +24,10 @@ type SourceReading struct {
 	// statement writes them, each once: no request it admits comes from a
 	// resource of one.
 	Refused []string
+	// Named holds, for each condition the statement writes on either key,
+	// read or not, the accounts it names (SourceCondition.Names), nil for
+	// one that names none.
+	Named [][]string
 }
 
 // sourceAccountKey and sourceArnKey are the keys as this parser files a
@@ -79,21 +83,26 @@ const (
 // (ReadTogether). Nothing read says a request carrying one key carries the
 // other, so a key needed present says nothing of the other's presence.
 //
+// What a condition does turns on service too, the one whose requests it is
+// read of: one that never sends the keys, or one that always sends its
+// role's own account in them (ReadTogether).
+//
 // A statement the parser does not read whole, and a key written twice,
 // pin nothing and need nothing. Pins only narrow: the conditions of a
 // statement hold together, so a condition left unread beside a pin leaves
 // no request outside it.
-func SourceAccounts(statement []byte) SourceReading {
-	return SourceReadingOf(SourceConditions(statement))
+func SourceAccounts(statement []byte, sent SourceKeys) SourceReading {
+	return SourceReadingOf(SourceConditions(statement, sent))
 }
 
 // SourceReadingOf is what conditions of one statement on aws:SourceAccount
 // and aws:SourceArn, as ReadTogether gives them, say together: the pins of
-// those that pin, the keys one needs absent and another present, and the
-// accounts each refusal refuses.
+// those that pin, the keys one needs absent and another present, the
+// accounts each refusal refuses, and those each condition names.
 func SourceReadingOf(conditions []SourceCondition) SourceReading {
 	var out SourceReading
 	for _, c := range conditions {
+		out.Named = append(out.Named, c.Names)
 		if c.Pin != nil {
 			out.Pins = append(out.Pins, c.Pin)
 		}
@@ -110,12 +119,15 @@ func SourceReadingOf(conditions []SourceCondition) SourceReading {
 }
 
 // SourceCondition is one condition of a statement on aws:SourceAccount or
-// aws:SourceArn: its key, lower-cased; the accounts it pins, nil where it
-// pins none; the accounts it refuses wherever its key is present, nil
-// where it refuses none; and whether it needs the key present in the
-// request, or absent from it.
+// aws:SourceArn: its key, lower-cased; the accounts its values name, nil
+// where it is no comparison or a value names none whole; those it pins,
+// the same ones where every request must carry the key, and else nil; the
+// accounts it refuses wherever its key is present, nil where it refuses
+// none; and whether it needs the key present in the request, or absent
+// from it.
 type SourceCondition struct {
 	Key      string
+	Names    []string
 	Pin      []string
 	Refuses  []string
 	presence presence
@@ -132,19 +144,17 @@ const (
 )
 
 // SourceConditions are the statement's conditions on aws:SourceAccount and
-// aws:SourceArn, each with what it pins, refuses and needs as
-// SourceAccounts reads it, in the order the statement writes them; none
-// where the statement is not read whole. Null reads its value as the
-// parser's note on it does: a JSON boolean as its text.
-func SourceConditions(statement []byte) []SourceCondition {
+// aws:SourceArn, each with what it names, pins, refuses and needs as
+// SourceAccounts reads it of requests that carry the two as sent says, in
+// the order the statement writes them; of a statement not read whole, each
+// with nothing but its key. Null reads its value as the parser's note on it
+// does: a JSON boolean as its text.
+func SourceConditions(statement []byte, sent SourceKeys) []SourceCondition {
 	root, err := parseTree(statement)
 	if err != nil {
 		return nil
 	}
 	s := parseStatement(root, "statement")
-	if len(s.findings.widenings) > 0 {
-		return nil
-	}
 	var out []SourceCondition
 	for _, c := range s.Conditions.constraints {
 		key := fold(c.key)
@@ -156,12 +166,12 @@ func SourceConditions(statement []byte) []SourceCondition {
 		if c.operator == "Null" {
 			texts, bad = valuesWritten(c.value), nil
 		}
-		if c.repeated.message == "" && bad == nil && ReadsSourceOperator(c.operator) {
+		if len(s.findings.widenings) == 0 && c.repeated.message == "" && bad == nil && ReadsSourceOperator(c.operator) {
 			read = SourceConditionOf(fold(c.operator), key, texts)
 		}
 		out = append(out, read)
 	}
-	return ReadTogether(out)
+	return ReadTogether(out, sent)
 }
 
 // SourceConditionOf is one condition on key under operator, both
@@ -187,7 +197,8 @@ func SourceConditionOf(operator, key string, values []string) SourceCondition {
 	case operator == "null" && slices.Equal(values, []string{"false"}):
 		c.presence = present
 	case slices.Contains(comparisons, base) && len(values) > 0:
-		c.Pin = SourcePin(base, key, values)
+		c.Names = SourcePin(base, key, values)
+		c.Pin = c.Names
 		if !ifExists {
 			c.presence = present
 		}
@@ -228,15 +239,37 @@ func refusedAccounts(values []string) []string {
 	return out
 }
 
+// SourceKeys is what is known of how a service's requests carry
+// aws:SourceAccount and aws:SourceArn (ring.Facts.SourceKeys).
+type SourceKeys uint8
+
+const (
+	// SourceKeysNotKnown: a request may carry them or not.
+	SourceKeysNotKnown SourceKeys = iota
+	// SourceKeysNameTheAccount: each request names the role's own account
+	// in them (Workload.NamesAccount).
+	SourceKeysNameTheAccount
+	// SourceKeysNeverSent: no request carries either (NeverSends).
+	SourceKeysNeverSent
+)
+
 // ReadTogether is conditions of one statement, each read alone
-// (SourceConditionOf), as they read together: an IfExists pins, and a
-// refusal refuses, only where another condition needs its key present,
-// since each holds where the key is absent (ShutsOut). A comparison
-// without IfExists needs its key present itself, and so pins.
-func ReadTogether(conditions []SourceCondition) []SourceCondition {
+// (SourceConditionOf), as they read together of a service's requests, which
+// carry the two keys as sent says: an IfExists pins, and a refusal refuses,
+// only where the key is present, since each holds where it is absent
+// (ShutsOut): where another condition needs it so, or where the requests
+// name the role's account in it. A comparison without IfExists needs its
+// key present itself, and so pins. A service that never sends either key is
+// let in by every condition that holds where its key is absent, and by no
+// other, which admits nobody (neverMetBy); so none of them says anything of
+// its requests.
+func ReadTogether(conditions []SourceCondition, sent SourceKeys) []SourceCondition {
+	if sent == SourceKeysNeverSent {
+		return nil
+	}
 	out := slices.Clone(conditions)
 	for i, c := range out {
-		if !neededPresent(conditions, c.Key) {
+		if sent != SourceKeysNameTheAccount && !neededPresent(conditions, c.Key) {
 			out[i].Pin, out[i].Refuses = nil, nil
 		}
 	}
@@ -319,6 +352,13 @@ func (r SourceReading) HoldsTo(account string) bool {
 	return !r.AdmitsNone() && pinned && account != "" && slices.Equal(shared, []string{account})
 }
 
+// NamesOnly reports whether every condition the reading is of names account
+// and no other, as where there is none: nothing then says that a service
+// passed the role acts for anybody else.
+func (r SourceReading) NamesOnly(account string) bool {
+	return !slices.ContainsFunc(r.Named, func(named []string) bool { return account == "" || !slices.Equal(named, []string{account}) })
+}
+
 // ShutsOut reports whether the reading admits no request from a resource
 // of account: account is known, and either some condition pins and the
 // accounts its pins share, one of which every request it admits comes
@@ -344,7 +384,9 @@ func (r SourceReading) HoldsTo(account string) bool {
 // principals aren't impacted". No sentence read says Lambda, EC2 or ECS
 // sends the key when it assumes the role, so a refusal of the account
 // shuts it out only where another condition needs the key present: then
-// every request carries the key, naming the account, and fails it.
+// every request carries the key, naming the account, and fails it. A
+// service whose own page shows it sending the key is shut out by the
+// refusal alone (ReadTogether).
 func (r SourceReading) ShutsOut(account string) bool {
 	shared, pinned := r.shared()
 	return account != "" && (pinned && !slices.Contains(shared, account) || slices.Contains(r.Refused, account))
@@ -404,6 +446,26 @@ func SparedAccounts(operator, key string, values []string) []string {
 		return nil
 	}
 	return SourcePin(negated, key, values)
+}
+
+// sourceOrgKey is aws:SourceOrgID as this parser files a condition key,
+// lower-cased.
+const sourceOrgKey = "aws:sourceorgid"
+
+// SourceOrganisations is the AWS Organizations a condition on
+// aws:SourceOrgID under operator, lower-cased, with values as written,
+// holds every request to a resource of one of: under StringEquals or
+// StringLike, where every value is an Organization's id whole; nil for any
+// other. AWS, on the global condition keys page, read 27 December 2026:
+// "The calling service passes the organization ID of the original resource
+// to the called service.", which is in the request only where the
+// resource's account "is a member of an organization". So an IfExists
+// leaves in every account that is in none, and holds a request to nothing.
+func SourceOrganisations(operator string, values []string) []string {
+	if operator != "stringequals" && operator != "stringlike" || slices.ContainsFunc(values, func(v string) bool { return !isOrganisationID(v) }) {
+		return nil
+	}
+	return values
 }
 
 // RefusesBeyond reports whether the statement, a Deny, refuses every

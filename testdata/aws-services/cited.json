@@ -1,0 +1,503 @@
+{
+ "handed": [
+  "apigateway.amazonaws.com",
+  "batch.amazonaws.com",
+  "batchoperations.s3.amazonaws.com",
+  "events.amazonaws.com",
+  "glue.amazonaws.com",
+  "monitoring.rds.amazonaws.com",
+  "s3.amazonaws.com",
+  "scheduler.amazonaws.com",
+  "states.amazonaws.com"
+ ],
+ "sentences": [
+  {
+   "quote": "The management account uses the AWSServiceRoleForCloudFormationStackSetsOrgAdmin service-linked role.",
+   "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html"
+  },
+  {
+   "quote": "This action allows CloudFormation to create a service-linked role in the management account.",
+   "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html"
+  },
+  {
+   "quote": "With only consolidated billing features enabled, you can't create a StackSet with service-managed permissions.",
+   "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html"
+  },
+  {
+   "quote": "With trusted access activated, the management account and delegated administrator accounts can create and manage service-managed StackSets for their organization.",
+   "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-activate-trusted-access.html"
+  },
+  {
+   "quote": "To be registered as a delegated administrator for your organization, your member account must be in the organization.",
+   "source": "https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/stacksets-orgs-delegated-admin.html"
+  },
+  {
+   "quote": "CloudWatch uses this service-linked role to perform Amazon EC2 alarm actions.",
+   "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/using-service-linked-roles.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to Amazon ECS.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "Replace the Region identifier and specify the AWS account number that you use when launching tasks.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+  },
+  {
+   "quote": "The IAM task role must have a trust policy that specifies the ecs-tasks.amazonaws.com service.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+  },
+  {
+   "quote": "The permissions granted in the IAM role are vended to containers running in the task.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+  },
+  {
+   "quote": "When creating your task IAM role, we recommend that you use the aws:SourceAccount or aws:SourceArn condition keys in the trust relationship policy associated with the role to scope the permissions further to prevent the confused deputy security issue.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+  },
+  {
+   "quote": "The task execution role grants the Amazon ECS container and Fargate agents permission to make AWS API calls on your behalf.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html"
+  },
+  {
+   "quote": "These permissions are made available to the agent running on your instance by Amazon ECS periodically sending it the role's temporary credentials, but they aren't directly accessible by the containers in the task.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html"
+  },
+  {
+   "quote": "Amazon ECS uses the service-linked role named AWSServiceRoleForECS – Role to allow Amazon ECS to manage your cluster.",
+   "source": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles-for-clusters.html"
+  },
+  {
+   "quote": "Only Amazon ElastiCache can assume these roles, and only these roles can use the predefined permissions policy.",
+   "source": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html"
+  },
+  {
+   "quote": "They include all the permissions that the service requires to call AWS services on behalf of your clusters.",
+   "source": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html"
+  },
+  {
+   "quote": "The following example uses the aws:SourceArn and aws:SourceAccount global condition context keys in a trust policy to prevent the confused deputy problem.",
+   "source": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Monitoring.OS.Enabling.html"
+  },
+  {
+   "quote": "The user that enables Enhanced Monitoring must be granted the PassRole permission.",
+   "source": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Monitoring.OS.Enabling.html"
+  },
+  {
+   "quote": "Amazon RDS uses the service-linked role named AWSServiceRoleForRDS to allow Amazon RDS to call AWS services on behalf of your DB instances.",
+   "source": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAM.ServiceLinkedRoles.html"
+  },
+  {
+   "quote": "The same entity that creates the job must also have the iam:PassRole permission to pass the AWS Identity and Access Management (IAM) role that's specified for the job to Batch Operations.",
+   "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/batch-ops-iam-role-policies.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to Amazon S3.",
+   "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "An IAM administrator can view, but not edit the permissions for service-linked roles.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create-service-linked-role.html"
+  },
+  {
+   "quote": "The linked service defines the permissions of its service-linked roles, and unless defined otherwise, only that service can assume the roles.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create-service-linked-role.html"
+  },
+  {
+   "quote": "To pass a role (and its permissions) to an AWS service, a user must have permissions to pass the role to the service.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html"
+  },
+  {
+   "quote": "You can only use the PassRole permission to pass an IAM role to a service that shares the same AWS account.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html"
+  },
+  {
+   "quote": "In the role's trust policy, the administrator specifies that only Amazon EC2 instances can assume the role.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html"
+  },
+  {
+   "quote": "The instance profile contains the role and can provide the role's temporary credentials to an application that runs on the instance.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html"
+  },
+  {
+   "quote": "To restrict which roles a user can pass to an Amazon EC2 instance, you create a policy that allows the PassRole action.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html"
+  },
+  {
+   "quote": "The calling service passes the account ID of the original resource to the called service.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html"
+  },
+  {
+   "quote": "The calling service passes the organization ID of the original resource to the called service.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html"
+  },
+  {
+   "quote": "This key is included in the request context only when the call to your resource is being made directly by an AWS service principal on behalf of a resource for which the configuration triggered the service-to-service request.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html"
+  },
+  {
+   "quote": "This key is included in the request context only when the call to your resource is being made directly by an AWS service principal on behalf of a resource owned by an account which is a member of an organization.",
+   "source": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html"
+  },
+  {
+   "quote": "API Gateway doesn't provide the aws:SourceArn or aws:SourceAccount condition keys when it assumes an IAM role that you create in order to deliver logs to CloudWatch, call an integration, or invoke a Lambda authorizer.",
+   "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/cross-service-confused-deputy-prevention.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to API Gateway.",
+   "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "API Gateway uses the service-linked role named AWSServiceRoleForAPIGateway – Allows API Gateway to access Elastic Load Balancing, Amazon Data Firehose, and other service resources on your behalf.",
+   "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/using-service-linked-roles.html"
+  },
+  {
+   "quote": "Navigate to the API, custom domain name, or VPC link that uses the service-linked role.",
+   "source": "https://docs.aws.amazon.com/apigateway/latest/developerguide/using-service-linked-roles.html"
+  },
+  {
+   "quote": "Amazon EC2 Auto Scaling uses service-linked roles for the permissions that it requires to call other AWS services on your behalf.",
+   "source": "https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html"
+  },
+  {
+   "quote": "This role is automatically assigned to your Auto Scaling groups unless you specify a different service-linked role.",
+   "source": "https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html"
+  },
+  {
+   "quote": "Allows Lambda to describe and terminate managed instances from EC2 on your behalf.",
+   "source": "https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AWSLambdaServiceRolePolicy.html"
+  },
+  {
+   "quote": "Every organization in AWS Organizations has a management account that pays the charges of all the member accounts.",
+   "source": "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html"
+  },
+  {
+   "quote": "You can create an organization event data store by using either the management account or the delegated administrator account.",
+   "source": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-lake-organizations.html"
+  },
+  {
+   "quote": "You must sign in with the management account or a delegated administrator account associated with an organization to create an organization trail.",
+   "source": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/creating-trail-organization.html"
+  },
+  {
+   "quote": "This service linked role is used for managing CloudTrail Event Context and EventBridge rules.",
+   "source": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-context-management.html"
+  },
+  {
+   "quote": "This service linked role is used for supporting organization trails and organization event data stores.",
+   "source": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/using-service-linked-roles-create-slr-for-org-trails.html"
+  },
+  {
+   "quote": "Your accounts must be members of an AWS Organizations.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/organizational-view.html"
+  },
+  {
+   "quote": "Your account must be part of an organization that has enabled all features in AWS Organizations.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/trusted-advisor-priority.html"
+  },
+  {
+   "quote": "Only Support tools can assume this role, which exists within your AWS account.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html"
+  },
+  {
+   "quote": "This policy allows Support to provide billing, administrative, and technical support for your account.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-sup.html"
+  },
+  {
+   "quote": "Also, if you disable Trusted Advisor for a member account, then the separate payer account is also affected, which means you won't receive Trusted Advisor checks that identify ways to save costs.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-ta.html"
+  },
+  {
+   "quote": "Trusted Advisor uses this role to check your usage across AWS and to provide recommendations to improve your AWS environment.",
+   "source": "https://docs.aws.amazon.com/awssupport/latest/user/using-service-linked-roles-ta.html"
+  },
+  {
+   "quote": "The following examples shows how you can use the aws:SourceArn and aws:SourceAccount global condition context keys in AWS Batch to prevent the confused deputy problem.",
+   "source": "https://docs.aws.amazon.com/batch/latest/userguide/cross-service-confused-deputy-prevention.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to AWS Batch.",
+   "source": "https://docs.aws.amazon.com/batch/latest/userguide/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "AWS Batch uses the service-linked role named AWSServiceRoleForBatch – Allows AWS Batch to create and manage AWS resources on your behalf.",
+   "source": "https://docs.aws.amazon.com/batch/latest/userguide/using-service-linked-roles-batch-general.html"
+  },
+  {
+   "quote": "Set the aws:SourceAccount value to your account ID.",
+   "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-iam-role.html"
+  },
+  {
+   "quote": "You can optionally restrict the scope of the permission for cross-service confused deputy prevention by using one or more global condition context keys with the Condition field.",
+   "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-iam-role.html"
+  },
+  {
+   "quote": "A source account can be an individual account or an organization in AWS Organizations.",
+   "source": "https://docs.aws.amazon.com/config/latest/developerguide/aggregate-data.html"
+  },
+  {
+   "quote": "AWS Config assumes the role that you assign to it to write to your S3 bucket, publish to your SNS topic, and make Describe or List API requests to get configuration details for your AWS resources.",
+   "source": "https://docs.aws.amazon.com/config/latest/developerguide/iamrole-permissions.html"
+  },
+  {
+   "quote": "When using the AWS Config service principal, the AWS:SourceArn property will always be set to arn:aws:config:sourceRegion:sourceAccountID:* where sourceRegion is the region of the customer managed configuration recorder and sourceAccountID is the ID of the account containing the customer managed configuration recorder.",
+   "source": "https://docs.aws.amazon.com/config/latest/developerguide/iamrole-permissions.html"
+  },
+  {
+   "quote": "You can use the AWS:SourceAccount condition in the IAM Role Trust relationship above to restrict the Config service principal to only interact with the AWS IAM Role when performing operations on behalf of specific accounts.",
+   "source": "https://docs.aws.amazon.com/config/latest/developerguide/iamrole-permissions.html"
+  },
+  {
+   "quote": "Amazon EFS uses the service-linked role named AWSServiceRoleForAmazonElasticFileSystem to allow Amazon EFS to call and manage AWS resources on behalf of your EFS file systems.",
+   "source": "https://docs.aws.amazon.com/efs/latest/ug/using-service-linked-roles.html"
+  },
+  {
+   "quote": "When you enable trusted access through the EKS console, the system automatically creates the AWSServiceRoleForAmazonEKSDashboard service-linked role.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/cluster-dashboard-orgs.html"
+  },
+  {
+   "quote": "EKS Pod Identity uses AssumeRole to assume the IAM role before passing the temporary credentials to your pods.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/pod-id-role.html"
+  },
+  {
+   "quote": "Each EKS Pod Identity association maps a role to a service account in a namespace in the specified cluster.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html"
+  },
+  {
+   "quote": "Each Kubernetes service account in a cluster can be associated with one IAM role from the same AWS account as the cluster.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html"
+  },
+  {
+   "quote": "If you have the same application in multiple clusters, you can make identical associations in each cluster without modifying the trust policy of the role.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html"
+  },
+  {
+   "quote": "The role allows Amazon EKS to manage clusters in your account.",
+   "source": "https://docs.aws.amazon.com/eks/latest/userguide/using-service-linked-roles-eks.html"
+  },
+  {
+   "quote": "Elastic Load Balancing creates this role for you when you create a load balancer, when you create a Gateway Load Balancer target group, or when you create a Network Load Balancer target group that uses QUIC connection ID encryption.",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html"
+  },
+  {
+   "quote": "Elastic Load Balancing uses the service-linked role named AWSServiceRoleForElasticLoadBalancing to call other AWS services on your behalf.",
+   "source": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html"
+  },
+  {
+   "quote": "EventBridge requires this permission to pass an invocation role to EventBridge to invoke the target of a rule.",
+   "source": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-use-identity-based.html"
+  },
+  {
+   "quote": "AWS Glue sets aws:SourceArn to your catalog's ARN or a table's ARN, and aws:SourceAccount to your account ID.",
+   "source": "https://docs.aws.amazon.com/glue/latest/dg/data-quality-authorization.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to AWS Glue.",
+   "source": "https://docs.aws.amazon.com/glue/latest/dg/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "To manage accounts outside of your organization, you can use the legacy invitation method.",
+   "source": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_invitations.html"
+  },
+  {
+   "quote": "AWS IoT Core has a credentials provider that allows you to use the built-in X.509 certificate as the unique device identity to authenticate AWS requests.",
+   "source": "https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html"
+  },
+  {
+   "quote": "Configure the IAM role that the credentials provider assumes on behalf of your device.",
+   "source": "https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html"
+  },
+  {
+   "quote": "The requested service invokes IAM to validate the signature and authorize the request against access policies attached to the IAM role that you created for the credentials provider.",
+   "source": "https://docs.aws.amazon.com/iot/latest/developerguide/authorizing-direct-aws.html"
+  },
+  {
+   "quote": "In order for Lambda to properly assume your execution role, the role's trust policy must specify the Lambda service principal (lambda.amazonaws.com) as a trusted service.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html"
+  },
+  {
+   "quote": "Lambda automatically assumes your execution role when you invoke your function.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html"
+  },
+  {
+   "quote": "Lambda assumes the operator role when performing these management operations, similar to how Lambda assumes an execution role when your Lambda Event Function runs.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-operator-role.html"
+  },
+  {
+   "quote": "PassRole is used when you assign an execution role to a function.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/permissions-user-function.html"
+  },
+  {
+   "quote": "Lambda uses the service-linked role named AWSServiceRoleForLambda.",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/using-service-linked-roles.html"
+  },
+  {
+   "quote": "The service-linked role trusts the following services to assume the role: lambda.amazonaws.com",
+   "source": "https://docs.aws.amazon.com/lambda/latest/dg/using-service-linked-roles.html"
+  },
+  {
+   "quote": "Multi-VPC private connectivity for Amazon MSK is a connectivity option that enables you to connect Apache Kafka clients that are hosted in different Virtual Private Clouds (VPCs) and AWS accounts to a MSK cluster.",
+   "source": "https://docs.aws.amazon.com/msk/latest/developerguide/aws-access-mult-vpc.html"
+  },
+  {
+   "quote": "Amazon MSK uses this role to access your resources and perform operations such as:",
+   "source": "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html"
+  },
+  {
+   "quote": "create and manage network interfaces in the customer account that make cluster brokers accessible to clients in the customer VPC.",
+   "source": "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html"
+  },
+  {
+   "quote": "manage VPC endpoints in the customer account that make cluster brokers accessible to clients in the customer VPC using AWS PrivateLink.",
+   "source": "https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html"
+  },
+  {
+   "quote": "Your account isn't a member of an organization.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/APIReference/API_DescribeOrganization.html"
+  },
+  {
+   "quote": "These services enable you to register one or more member accounts as administrators that can manage all of the organization's accounts used in the service.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_delegated_admin.html"
+  },
+  {
+   "quote": "The role has permissions that allow AWS Organizations to create service-linked roles for other AWS services.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html"
+  },
+  {
+   "quote": "To make all of this possible, when you create an account in an organization or you accept an invitation to join your existing account to an organization, AWS Organizations provisions the member account with a service-linked role named AWSServiceRoleForOrganizations.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html"
+  },
+  {
+   "quote": "Run Trusted Advisor checks for all of the AWS accounts in your organization.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html"
+  },
+  {
+   "quote": "Users can sign in to the AWS access portal with their corporate credentials and access resources in their assigned management account or member accounts.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html"
+  },
+  {
+   "quote": "You can enable a compatible AWS service to perform operations across all of the AWS accounts in your organization.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services_list.html"
+  },
+  {
+   "quote": "AWS CloudTrail requires trusted access with AWS Organizations to work with organization trails and organization event data stores.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/services-that-can-integrate-cloudtrail.html"
+  },
+  {
+   "quote": "The following service-linked role is automatically created in your organization's management account when you enable trusted access.",
+   "source": "https://docs.aws.amazon.com/organizations/latest/userguide/services-that-can-integrate-servicequotas.html"
+  },
+  {
+   "quote": "Resource Explorer supports only 1 delegated administrator who performs similar actions to the management account.",
+   "source": "https://docs.aws.amazon.com/resource-explorer/latest/userguide/manage-service-multi-account.html"
+  },
+  {
+   "quote": "With multi-account search, you can search for resources across accounts with active indexes in your AWS Organizations or organizational unit (OU).",
+   "source": "https://docs.aws.amazon.com/resource-explorer/latest/userguide/manage-service-multi-account.html"
+  },
+  {
+   "quote": "This role grants permissions to the Resource Explorer service to view resources and AWS CloudTrail events in your AWS account on your behalf and to index those resources to support searching.",
+   "source": "https://docs.aws.amazon.com/resource-explorer/latest/userguide/security_iam_service-linked-roles.html"
+  },
+  {
+   "quote": "Certificates issued by any trust anchor in the account can be used to assume any target role in that same account, unless you specify conditions in the role's trust policy.",
+   "source": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html"
+  },
+  {
+   "quote": "To use IAM Roles Anywhere, your workloads must use X.509 certificates issued by your certificate authority (CA).",
+   "source": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html"
+  },
+  {
+   "quote": "After validating the signature, IAM Roles Anywhere checks that the certificate was issued by a certificate authority configured as a trust anchor in the account using algorithms defined by public key infrastructure X.509 (PKIX) standards.",
+   "source": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html"
+  },
+  {
+   "quote": "Temporary credentials for IAM roles are issued to IAM Roles Anywhere clients via the API method CreateSession.",
+   "source": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html"
+  },
+  {
+   "quote": "IAM Roles Anywhere uses the service-linked role named AWSServiceRoleForRolesAnywhere which allows IAM Roles Anywhere to publish CloudWatch metrics and check the configuration of AWS Private CA in your account.",
+   "source": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/using-service-linked-roles.html"
+  },
+  {
+   "quote": "The following example shows how you can use the aws:SourceArn global condition key to prevent the cross-service confused deputy problem for SageMaker training jobs created by account number 123456789012 in the us-west-2 Region.",
+   "source": "https://docs.aws.amazon.com/sagemaker/latest/dg/security-confused-deputy-prevention.html"
+  },
+  {
+   "quote": "The following example shows how you can use the aws:SourceArn and aws:SourceAccount global condition context keys in your execution role trust policy to prevent the confused deputy problem:",
+   "source": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to EventBridge Scheduler.",
+   "source": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "You can only use quota request templates with AWS accounts that are members of an organization managed by AWS Organizations.",
+   "source": "https://docs.aws.amazon.com/servicequotas/latest/userguide/organization-templates.html"
+  },
+  {
+   "quote": "IAM Identity Center uses the service-linked role named AWSServiceRoleForSSO to grant IAM Identity Center permissions to manage AWS resources, including IAM roles, policies, and SAML IdP on your behalf.",
+   "source": "https://docs.aws.amazon.com/singlesignon/latest/userguide/using-service-linked-roles.html"
+  },
+  {
+   "quote": "Here's an example of a trusted policy that shows how you can use aws:SourceArn and aws:SourceAccount with Step Functions to prevent the confused deputy issue.",
+   "source": "https://docs.aws.amazon.com/step-functions/latest/dg/procedure-create-iam-role.html"
+  },
+  {
+   "quote": "If you receive an error that you're not authorized to perform the iam:PassRole action, your policies must be updated to allow you to pass a role to Step Functions.",
+   "source": "https://docs.aws.amazon.com/step-functions/latest/dg/security_iam_troubleshoot.html"
+  },
+  {
+   "quote": "Using this role, or the Amazon Resource Name (ARN) of an AWS Identity and Access Management (IAM) role, in runbooks allows Automation to perform actions in your environment, such as launch new instances and perform actions on your behalf.",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/automation-setup-iam.html"
+  },
+  {
+   "quote": "When you register a task with a maintenance window, you specify a service role to run the actual task operations. This is the role that the service assumes when it runs tasks on your behalf.",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/configuring-maintenance-window-permissions-console.html"
+  },
+  {
+   "quote": "Non-EC2 (Amazon Elastic Compute Cloud) machines in a hybrid and multicloud environment require an AWS Identity and Access Management (IAM) service role to communicate with the AWS Systems Manager service.",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/hybrid-multicloud-service-role.html"
+  },
+  {
+   "quote": "On a non-EC2 machine, SSM Agent normally gets the needed permissions from the shared credentials file, located at /root/.aws/credentials (Linux and macOS) or %USERPROFILE%\\.aws\\credentials (Windows Server).",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent-technical-details.html"
+  },
+  {
+   "quote": "The needed permissions are added to this file during the hybrid activation process.",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-agent-technical-details.html"
+  },
+  {
+   "quote": "Systems Manager supports on-premises servers, edge devices, and virtual machines running in other cloud environments, including Microsoft Azure.",
+   "source": "https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-hybrid-multicloud.html"
+  },
+  {
+   "quote": "When your user sends an authentication request to your server by using a client, your server first confirms that the user has access to the associated SSH private key.",
+   "source": "https://docs.aws.amazon.com/transfer/latest/userguide/create-user.html"
+  },
+  {
+   "quote": "Execution role – Allows a Transfer Family user to call and launch workflows. Transfer Family assumes this role in the context of a Transfer Family workflow ARN.",
+   "source": "https://docs.aws.amazon.com/transfer/latest/userguide/requirements-roles.html"
+  },
+  {
+   "quote": "Invocation role – For use with Amazon API Gateway as the server's custom identity provider. Transfer Family assumes this role in the context of a Transfer Family server ARN.",
+   "source": "https://docs.aws.amazon.com/transfer/latest/userguide/requirements-roles.html"
+  },
+  {
+   "quote": "Logging role – Used to log entries into Amazon CloudWatch. Transfer Family uses this role to log success and failure details along with information about file transfers. Transfer Family assumes this role in the context of a Transfer Family server ARN.",
+   "source": "https://docs.aws.amazon.com/transfer/latest/userguide/requirements-roles.html"
+  },
+  {
+   "quote": "User role – Allows service-managed users to access the necessary Transfer Family resources. AWS Transfer Family assumes this role in the context of a Transfer Family user ARN.",
+   "source": "https://docs.aws.amazon.com/transfer/latest/userguide/requirements-roles.html"
+  },
+  {
+   "quote": "The source account is the owner of the flow log and the source ARN is the flow log ARN.",
+   "source": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-iam-role.html"
+  },
+  {
+   "quote": "We recommend that you use the aws:SourceAccount and aws:SourceArn condition keys to protect yourself against the confused deputy problem.",
+   "source": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-iam-role.html"
+  }
+ ]
+}

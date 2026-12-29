@@ -204,8 +204,13 @@ export interface Caller {
  *  none; `externalId` is required, absent, not-applicable or not-known;
  *  `management` is yes, no or not-known; `refs` is any-branch,
  *  branch-pattern or not-known for a github/ rule's finding, and not-read
- *  for every other; `reach` and `used` are not-read; `registrableName` and
- *  `danglingIssuer` are not-checked. */
+ *  for every other; `used` is no, not-known or not-read: no where a scan's
+ *  bundle says the role went unused in the 90 days that end four hours
+ *  before its read, in every Region its account has enabled now, all of which
+ *  AWS tracks; not-known where it was used, or where no use recorded cannot
+ *  say so; not-read where its use was not read, and for a policy read
+ *  alone; `reach` is not-read; `registrableName` and `danglingIssuer` are
+ *  not-checked. */
 export interface Inputs {
 	noSecret: string;
 	ownerLeftOpen: string[];
@@ -331,6 +336,8 @@ export interface Answer {
 	 *  not say, from the answer to a policy read alone, and from one that
 	 *  read no statement. */
 	rcpsDoNotApply?: string;
+	/** The partition of AWS the role is in, where a scan read it in another than `aws`: some of what the engine read of AWS's services was read for `aws` alone. */
+	partition?: string;
 	/** What the answer remarks of the recyclable owners of a platform the
 	 *  rings' populations are pinned to: one sentence for each owner, once,
 	 *  in the order of the rows and then of their owners, as "github:acme:

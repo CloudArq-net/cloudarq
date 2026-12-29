@@ -222,7 +222,7 @@ func TestAWaySaysWhoInTheWordsOfItsRow(t *testing.T) {
 		{"an account nobody declared", oneAccount, "", 0, 0, "aws:111122223333 can assume this role and is not declared as yours."},
 		{"an account declared", oneAccount, "aws:111122223333", 0, 0, "Anyone could assume this role: it trusts the principals of aws:111122223333, declared as yours; who can act as them is not followed."},
 		{"two GitHub owners", partners, "", 3, 0, "github:acme and github:other can assume this role and are not declared as yours."},
-		{"a service", oneService, "", 0, 0, "events.amazonaws.com can assume this role; who can make it act is not read."},
+		{"a service", oneService, "", 0, 0, handedLine("events.amazonaws.com")},
 		{"the face of * on services", anyPrincipal, "", 0, 0, "Any cloud service can assume this role; which ones, and for whom, is not read."},
 		{"the face of * on AWS principals", anyPrincipal, "", 1, 0, "Anyone on AWS can assume this role; no condition confines callers to one account or organisation."},
 	}

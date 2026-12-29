@@ -49,13 +49,18 @@ const (
 // region's partition picks.
 const defaultRegion = "us-east-1"
 
-// timeout bounds a whole AWS collection: five pages of roles take seconds,
-// and a run still going after this is waiting on something that will not
-// answer.
-const timeout = 10 * time.Minute
+// awsBounds are how long a whole AWS collection may take: run without
+// --last-use, whose ten pages of roles take seconds, so that a run still going
+// after it is waiting on something that will not answer, and lastUse with it,
+// which asks three calls or more of each role. Tests shorten them.
+var awsBounds = struct{ run, lastUse time.Duration }{10 * time.Minute, 30 * time.Minute}
+
+// mostBundle is the most bytes the engine reads of a bundle, its own
+// MaxBundleBytes (internal/report/findings.go). Tests lower it.
+var mostBundle = 64 << 20
 
 // azureBounds are how long the Azure collector waits. run bounds a whole
-// collection: unlike AWS's five pages of roles, its calls grow with the
+// collection: unlike AWS's ten pages of roles, its calls grow with the
 // tenant, one for every application and every managed identity, and
 // Microsoft's throttling can ask each to wait a minute three times over, so
 // ten minutes would stop the read of a large tenant that is only long; a
@@ -85,18 +90,27 @@ func main() {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `usage: cloudarq-collect aws [--profile NAME] [--region REGION] [--explain] > estate.json
+	fmt.Fprint(w, `usage: cloudarq-collect aws [--profile NAME] [--region REGION] [--last-use] [--explain] > estate.json
        cloudarq-collect azure [--tenant TENANT] [--explain] > tenant.json
        cloudarq-collect gcp --project PROJECT [--explain] > project.json
 
 aws reads the AWS account your credentials belong to - who it is, its roles
-and their trust policies, its alias, and the AWS Organization it is in - and
-writes them as one bundle on standard output. It only reads, with your own
-credentials from AWS's standard chain.
+and their trust policies, its alias, the AWS Organization it is in and the keys
+its SAML sign-in providers sign with - and writes them as one bundle on standard
+output. It only reads, with your own credentials from AWS's standard chain.
 
   --profile NAME    the profile to use, as the AWS CLI's --profile
   --region REGION   the region to ask STS in, whose partition is the one
                     asked; IAM is global
+  --last-use        also ask iam:GetRole of each role, for when AWS last
+                    recorded it used and in which Region, and its
+                    permissions boundary; and run IAM's service
+                    last-accessed job for each, for which services it was
+                    used with (at least the last 400 days, or since AWS
+                    began to track the Region); three calls or more per role.
+                    A bundle this makes larger than the 64 MB cloudarq reads
+                    is written without the services, and one still larger
+                    without anything this adds; standard error says which
 
 azure reads the Entra tenant the Azure CLI is signed in to - its application
 registrations and their federated identity credentials, which of them are
@@ -153,6 +167,7 @@ func runAWS(args []string, stdout, stderr io.Writer) int {
 	profile := flags.String("profile", "", "the profile to use")
 	region := flags.String("region", "", "the region to ask STS in")
 	explain := flags.Bool("explain", false, "name every call before it is made")
+	lastUse := flags.Bool("last-use", false, "ask when each role was last used, and with which services")
 	if err := flags.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -162,7 +177,11 @@ func runAWS(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	bound := awsBounds.run
+	if *lastUse {
+		bound = awsBounds.lastUse
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
 	options := []func(*config.LoadOptions) error{config.WithAppID("cloudarq-collect")}
 	if *profile != "" {
@@ -187,6 +206,7 @@ func runAWS(args []string, stdout, stderr io.Writer) int {
 		Clock:         time.Now,
 		Collector:     "cloudarq-collect " + version,
 		Home:          homeDir(),
+		LastUse:       *lastUse,
 	}
 	if *explain {
 		reader.Explain = stderr
@@ -195,15 +215,32 @@ func runAWS(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, "cloudarq-collect:", withoutControls(err.Error()))
 		if errors.Is(err, context.DeadlineExceeded) {
-			fmt.Fprintf(stderr, "cloudarq-collect: the collection was stopped after %s\n", timeout)
+			fmt.Fprintf(stderr, "cloudarq-collect: the collection was stopped after %s\n", bound)
 		}
 		return exitFailed
 	}
-	if err := bundle.Encode(stdout); err != nil {
+	err = bundle.Encode(upToTheMost{stdout})
+	var large tooLarge
+	if *lastUse && errors.As(err, &large) {
+		// where the services make the bundle too large, they go first
+		bundle.WithoutServices()
+		if err = bundle.Encode(upToTheMost{stdout}); err == nil {
+			fmt.Fprintf(stderr, "cloudarq-collect: with which services each role was used is not in the bundle, which would have been %d bytes, and cloudarq reads at most %d (%d MB)\n", int(large), mostBundle, mostBundle>>20)
+		}
+	}
+	if *lastUse && errors.As(err, &large) {
+		// and then all of it, so that this is a run without --last-use
+		bundle.WithoutLastUse()
+		if err = bundle.Encode(upToTheMost{stdout}); err == nil {
+			fmt.Fprintf(stderr, "cloudarq-collect: nothing --last-use reads is in the bundle, which would have been %d bytes without the services too, and cloudarq reads at most %d (%d MB)\n", int(large), mostBundle, mostBundle>>20)
+			*lastUse = false
+		}
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, "cloudarq-collect: the bundle could not be written:", err)
 		return exitFailed
 	}
-	return report(stderr, bundle)
+	return report(stderr, bundle, *lastUse)
 }
 
 // report says on standard error what the bundle holds, and what it lacks.
@@ -211,7 +248,7 @@ func runAWS(args []string, stdout, stderr io.Writer) int {
 // refusal's code and message, and the role ARN a limit can quote are what
 // AWS answered, so each is printed without the characters a terminal acts
 // on; the bundle keeps them as answered.
-func report(stderr io.Writer, bundle collect.Bundle) int {
+func report(stderr io.Writer, bundle collect.Bundle, lastUse bool) int {
 	name := withoutControls(bundle.Account)
 	if bundle.Alias != nil {
 		name = fmt.Sprintf("%s (%s)", name, withoutControls(sdk.ToString(bundle.Alias)))
@@ -229,10 +266,25 @@ func report(stderr io.Writer, bundle collect.Bundle) int {
 	for _, limit := range bundle.Limits {
 		fmt.Fprintln(stderr, "cloudarq-collect:", withoutControls(limit))
 	}
+	// which roles, and why of each, the bundle says on the role
+	uses, services := bundle.NotRead()
+	if uses > 0 {
+		fmt.Fprintf(stderr, "cloudarq-collect: the last use of %d of %s was not read, and the bundle says why on each\n", uses, counted(bundle.Roles(), "role", "roles"))
+	}
+	if services > 0 {
+		fmt.Fprintf(stderr, "cloudarq-collect: which services were used was not read for %d of %s, and the bundle says why on each\n", services, counted(bundle.Roles(), "role", "roles"))
+	}
+	if n, of := bundle.ProvidersNotRead(); n > 0 {
+		fmt.Fprintf(stderr, "cloudarq-collect: the keys of %d of %s were not read, and the bundle says why on each\n", n, counted(of, "sign-in provider", "sign-in providers"))
+	}
 	if !bundle.Partial() {
 		return exitWhole
 	}
-	fmt.Fprintln(stderr, "cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases and organizations:DescribeOrganization")
+	if lastUse {
+		fmt.Fprintln(stderr, "cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases, iam:ListSAMLProviders, iam:GetSAMLProvider, organizations:DescribeOrganization and, with --last-use, iam:GetRole, iam:GenerateServiceLastAccessedDetails and iam:GetServiceLastAccessedDetails")
+		return exitPartial
+	}
+	fmt.Fprintln(stderr, "cloudarq-collect: the bundle is partial, and says what it lacks; a whole read needs iam:ListRoles, iam:ListAccountAliases, iam:ListSAMLProviders, iam:GetSAMLProvider and organizations:DescribeOrganization")
 	return exitPartial
 }
 
@@ -278,7 +330,7 @@ func runAzure(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitFailed
 	}
-	if err := bundle.Encode(stdout); err != nil {
+	if err := bundle.Encode(upToTheMost{stdout}); err != nil {
 		fmt.Fprintln(stderr, "cloudarq-collect: the bundle could not be written:", err)
 		return exitFailed
 	}
@@ -456,7 +508,7 @@ func runGCP(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitFailed
 	}
-	if err := bundle.Encode(stdout); err != nil {
+	if err := bundle.Encode(upToTheMost{stdout}); err != nil {
 		fmt.Fprintln(stderr, "cloudarq-collect: the bundle could not be written:", err)
 		return exitFailed
 	}
@@ -571,6 +623,24 @@ func reportGCP(stderr io.Writer, bundle gcp.Bundle) int {
 	}
 	fmt.Fprintln(stderr, "cloudarq-collect: the bundle is partial, and says what it lacks; "+gcpNeeds)
 	return exitPartial
+}
+
+// upToTheMost writes a bundle, which its Encode writes whole in one call, and
+// writes nothing of one larger than the engine reads.
+type upToTheMost struct{ io.Writer }
+
+func (w upToTheMost) Write(bundle []byte) (int, error) {
+	if len(bundle) > mostBundle {
+		return 0, tooLarge(len(bundle))
+	}
+	return w.Writer.Write(bundle)
+}
+
+// tooLarge is the bytes of a bundle that upToTheMost did not write.
+type tooLarge int
+
+func (n tooLarge) Error() string {
+	return fmt.Sprintf("it is %d bytes, and cloudarq reads a bundle of at most %d (%d MB)", int(n), mostBundle, mostBundle>>20)
 }
 
 // withoutControls is text without the characters a terminal acts on

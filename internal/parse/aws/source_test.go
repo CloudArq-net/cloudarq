@@ -18,6 +18,10 @@ func sourceCondition(operator, key string, values ...string) string {
 	return `"` + operator + `":{"` + key + `":[` + strings.Join(quoted, ",") + `]}`
 }
 
+// config is a service of which nothing read says what it sends in either
+// key.
+const config = "config.amazonaws.com"
+
 func serviceStatement(condition string) []byte {
 	return []byte(`{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{` + condition + `}}`)
 }
@@ -67,7 +71,7 @@ func TestSourceAccountsPinTheAccountTheyName(t *testing.T) {
 		{"one value pins, another does not", sourceCondition("StringEquals", "aws:SourceAccount", own, "*"), nil},
 		{"both keys", sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("ArnLike", "aws:SourceArn", "arn:aws:config:*:"+own+":*"), [][]string{{own}, {own}}},
 	} {
-		got := SourceAccounts(serviceStatement(c.condition))
+		got := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown)
 		if !slices.EqualFunc(got.Pins, c.pins, slices.Equal) {
 			t.Errorf("%s: pins %v, want %v", c.name, got.Pins, c.pins)
 		}
@@ -92,11 +96,11 @@ func TestSourceAccountsHoldToOneAccount(t *testing.T) {
 		{"the account, and another's ARN", sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("ArnLike", "aws:SourceArn", "arn:aws:config:*:"+other+":*"), false},
 		{"the account or another, and the account's ARN or a third's", sourceCondition("StringEquals", "aws:SourceAccount", own, other) + "," + sourceCondition("ArnLike", "aws:SourceArn", "arn:aws:config:*:"+own+":*", "arn:aws:config:*:777788889999:*"), true},
 	} {
-		if got := SourceAccounts(serviceStatement(c.condition)).HoldsTo(own); got != c.holds {
+		if got := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown).HoldsTo(own); got != c.holds {
 			t.Errorf("%s: holds %v, want %v", c.name, got, c.holds)
 		}
 	}
-	if SourceAccounts(serviceStatement(sourceCondition("StringEquals", "aws:SourceAccount", own))).HoldsTo("") {
+	if SourceAccounts(serviceStatement(sourceCondition("StringEquals", "aws:SourceAccount", own)), SourceKeysNotKnown).HoldsTo("") {
 		t.Error("a reading holds requests to no account read")
 	}
 }
@@ -126,7 +130,7 @@ func TestSourceAccountsShutOutAnAccountTheyDoNotName(t *testing.T) {
 		{"another account by IfExists alone", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", other), false},
 		{"sparing another account", sourceCondition("StringNotEquals", "aws:SourceAccount", other), false},
 	} {
-		r := SourceAccounts(serviceStatement(c.condition))
+		r := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown)
 		if got := r.ShutsOut(own); got != c.shut {
 			t.Errorf("%s: shuts out %v, want %v", c.name, got, c.shut)
 		}
@@ -206,7 +210,7 @@ func TestSourceAccountsShutOutTheAccountTheyRefuseWherePresent(t *testing.T) {
 		{"not as AWS writes it", present + "," + sourceCondition("stringNotEquals", "aws:SourceAccount", own), false},
 		{"the key written twice", present + `,"StringNotEquals":{"aws:SourceAccount":"` + own + `","aws:SourceAccount":"` + own + `"}`, false},
 	} {
-		r := SourceAccounts(serviceStatement(c.condition))
+		r := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown)
 		if got := r.ShutsOut(own); got != c.shut {
 			t.Errorf("%s: shuts out %v, want %v", c.name, got, c.shut)
 		}
@@ -216,12 +220,12 @@ func TestSourceAccountsShutOutTheAccountTheyRefuseWherePresent(t *testing.T) {
 	}
 	// refusing the account read, the conditions name no other account, and
 	// shut out none but it
-	if r := SourceAccounts(serviceStatement(present + "," + sourceCondition("StringNotEquals", "aws:SourceAccount", own))); r.ShutsOut(other) {
+	if r := SourceAccounts(serviceStatement(present+","+sourceCondition("StringNotEquals", "aws:SourceAccount", own)), SourceKeysNotKnown); r.ShutsOut(other) {
 		t.Errorf("refusing %s alone, the conditions shut out %s", own, other)
 	}
 	// an answer keeps a condition unread with its operator lower-cased, as
 	// SourceConditionOf reads it, and reads the refusal alike
-	kept := ReadTogether([]SourceCondition{SourceConditionOf("null", sourceAccountKey, []string{"false"}), SourceConditionOf("stringnotequalsifexists", sourceAccountKey, []string{own})})
+	kept := ReadTogether([]SourceCondition{SourceConditionOf("null", sourceAccountKey, []string{"false"}), SourceConditionOf("stringnotequalsifexists", sourceAccountKey, []string{own})}, SourceKeysNotKnown)
 	if !SourceReadingOf(kept).ShutsOut(own) {
 		t.Errorf("the conditions kept %+v do not shut out the account they refuse", kept)
 	}
@@ -244,7 +248,7 @@ func TestSourceAccountsSharingNoAccountAdmitNone(t *testing.T) {
 		{"one account", sourceCondition("StringEquals", "aws:SourceAccount", other), false},
 		{"nothing pinned", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", own) + "," + sourceCondition("ArnNotLike", "aws:SourceArn", "arn:aws:config:*:"+own+":*"), false},
 	} {
-		if got := SourceAccounts(serviceStatement(c.condition)).AdmitsNone(); got != c.none {
+		if got := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown).AdmitsNone(); got != c.none {
 			t.Errorf("%s: admits none %v, want %v", c.name, got, c.none)
 		}
 	}
@@ -282,7 +286,7 @@ func TestSourceAccountsHoldingAKeyAbsentAndPresentAdmitNone(t *testing.T) {
 		{"the account, and Null not as AWS writes it", sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("null", "aws:SourceAccount", "true"), false, true},
 		{"the account, and the key present", sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("Null", "aws:SourceAccount", "false"), false, true},
 	} {
-		got := SourceAccounts(serviceStatement(c.condition))
+		got := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown)
 		if got.AdmitsNone() != c.none || got.HoldsTo(own) != c.holds {
 			t.Errorf("%s: admits none %v and holds %v, want %v and %v", c.name, got.AdmitsNone(), got.HoldsTo(own), c.none, c.holds)
 		}
@@ -323,7 +327,7 @@ func TestSourceAccountsIfExistsPinsWhereTheKeyIsPresent(t *testing.T) {
 		{"another where present", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", other), false, false},
 		{"the account, and another where present not as AWS writes it", sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("stringEqualsIfExists", "aws:SourceAccount", other), false, true},
 	} {
-		got := SourceAccounts(serviceStatement(c.condition))
+		got := SourceAccounts(serviceStatement(c.condition), SourceKeysNotKnown)
 		if got.AdmitsNone() != c.none || got.HoldsTo(own) != c.holds {
 			t.Errorf("%s: admits none %v and holds %v, want %v and %v", c.name, got.AdmitsNone(), got.HoldsTo(own), c.none, c.holds)
 		}
@@ -336,7 +340,7 @@ func TestSourceAccountsReadNothingUnread(t *testing.T) {
 	// the control: the same statement written once, whole, pins, so the
 	// cases below pin nothing for being unread, not because nothing is
 	const whole = `{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"111122223333"}}}`
-	if got := SourceAccounts([]byte(whole)); len(got.Pins) != 1 {
+	if got := SourceAccounts([]byte(whole), SourceKeysNotKnown); len(got.Pins) != 1 {
 		t.Fatalf("the control pins %v, want one", got.Pins)
 	}
 	for _, s := range []string{
@@ -344,24 +348,27 @@ func TestSourceAccountsReadNothingUnread(t *testing.T) {
 		`{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"111122223333","aws:SourceAccount":"444455556666"}}}`,
 		`{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":111122223333}}}`,
 	} {
-		if got := SourceAccounts([]byte(s)); len(got.Pins) != 0 {
+		if got := SourceAccounts([]byte(s), SourceKeysNotKnown); len(got.Pins) != 0 {
 			t.Errorf("%s: pins %v, want none", s, got.Pins)
 		}
 	}
 }
 
 // TestSourceConditionsSayEachCondition: every condition on either key is
-// listed, with what it pins, nil for one that pins nothing; and SourcePin,
-// which reads a condition kept lower-cased, pins nothing on another key.
+// listed, with what it names and what it pins, nil for one that names or
+// pins nothing; and SourcePin, which reads a condition kept lower-cased,
+// pins nothing on another key.
 func TestSourceConditionsSayEachCondition(t *testing.T) {
 	const own, other = "111122223333", "444455556666"
-	got := SourceConditions(serviceStatement(sourceCondition("StringEquals", "aws:SourceAccount", own) + "," + sourceCondition("StringEqualsIfExists", "aws:SourceArn", "arn:aws:config:us-east-1:"+other+":*")))
-	want := []SourceCondition{{Key: "aws:sourceaccount", Pin: []string{own}}, {Key: "aws:sourcearn"}}
-	if !slices.EqualFunc(got, want, func(a, b SourceCondition) bool { return a.Key == b.Key && slices.Equal(a.Pin, b.Pin) }) {
+	got := SourceConditions(serviceStatement(sourceCondition("StringEquals", "aws:SourceAccount", own)+","+sourceCondition("StringEqualsIfExists", "aws:SourceArn", "arn:aws:config:us-east-1:"+other+":*")), SourceKeysNotKnown)
+	want := []SourceCondition{{Key: "aws:sourceaccount", Names: []string{own}, Pin: []string{own}}, {Key: "aws:sourcearn", Names: []string{other}}}
+	if !slices.EqualFunc(got, want, func(a, b SourceCondition) bool {
+		return a.Key == b.Key && slices.Equal(a.Names, b.Names) && slices.Equal(a.Pin, b.Pin)
+	}) {
 		t.Errorf("conditions %+v, want %+v", got, want)
 	}
 	for _, s := range []string{"not json", `{"Effect":"Allow","Principal":{"Service":"config.amazonaws.com"},"Action":"sts:AssumeRole","Condition":"aws:SourceAccount"}`} {
-		if SourceConditions([]byte(s)) != nil {
+		if SourceConditions([]byte(s), SourceKeysNotKnown) != nil {
 			t.Errorf("%s: a statement not read whole lists conditions", s)
 		}
 	}
@@ -442,6 +449,88 @@ func TestADenyRefusesBeyondTheAccountItSparesAlone(t *testing.T) {
 	} {
 		if got := SparedAccounts(c.operator, sourceAccountKey, c.values); !slices.Equal(got, c.want) {
 			t.Errorf("%s %q on aws:SourceAccount spares %q, want %q", c.operator, c.values, got, c.want)
+		}
+	}
+}
+
+// sourceKeysOf is what is known of how the requests of service carry the
+// two keys in the partition aws, as a caller passes it on
+// (ring.Facts.SourceKeys).
+func sourceKeysOf(service string) SourceKeys {
+	switch w, _ := HandedWorkloadOf(service); {
+	case w.NamesAccount:
+		return SourceKeysNameTheAccount
+	case NeverSends(service, ""):
+		return SourceKeysNeverSent
+	}
+	return SourceKeysNotKnown
+}
+
+// TestSourceAccountsReadWhatTheServiceSends: a condition on either key says
+// of a request what the service puts in the key. Step Functions' page shows
+// it naming the role's own account in both, so of its requests an IfExists
+// pins, and a refusal refuses, with nothing else needing the key present.
+// API Gateway sends neither, so nothing of them is read. Of any other
+// service the reading is the one every other test here holds.
+func TestSourceAccountsReadWhatTheServiceSends(t *testing.T) {
+	const own, other = "111122223333", "444455556666"
+	const states, gateway = "states.amazonaws.com", "apigateway.amazonaws.com"
+	for _, c := range []struct {
+		name, condition, service string
+		holds, shuts, only       bool
+	}{
+		{"the account where present", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", own), config, false, false, true},
+		{"the account where present", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", own), states, true, false, true},
+		{"the account where present", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", own), "States.amazonaws.com", true, false, true},
+		{"the account where present", sourceCondition("StringEqualsIfExists", "aws:SourceAccount", own), gateway, false, false, true},
+		{"another's resource where present", sourceCondition("ArnLikeIfExists", "aws:SourceArn", "arn:aws:states:*:"+other+":*"), config, false, false, false},
+		{"another's resource where present", sourceCondition("ArnLikeIfExists", "aws:SourceArn", "arn:aws:states:*:"+other+":*"), states, false, true, false},
+		{"another's resource where present", sourceCondition("ArnLikeIfExists", "aws:SourceArn", "arn:aws:states:*:"+other+":*"), gateway, false, false, true},
+		{"the account refused", sourceCondition("StringNotEquals", "aws:SourceAccount", own), config, false, false, false},
+		{"the account refused", sourceCondition("StringNotEquals", "aws:SourceAccount", own), states, false, true, false},
+		{"another refused", sourceCondition("StringNotEquals", "aws:SourceAccount", other), states, false, false, false},
+		{"the account or another", sourceCondition("StringEquals", "aws:SourceAccount", own, other), states, false, false, false},
+		{"no account whole", sourceCondition("StringLike", "aws:SourceAccount", "1111*"), states, false, false, false},
+		{"no condition", "", config, false, false, true},
+	} {
+		r := SourceAccounts(serviceStatement(c.condition), sourceKeysOf(c.service))
+		if r.HoldsTo(own) != c.holds || r.ShutsOut(own) != c.shuts || r.NamesOnly(own) != c.only {
+			t.Errorf("%s, %s: holds %v, shuts out %v, names the account alone %v; want %v, %v, %v", c.service, c.name, r.HoldsTo(own), r.ShutsOut(own), r.NamesOnly(own), c.holds, c.shuts, c.only)
+		}
+	}
+	if (SourceReading{Named: [][]string{nil}}).NamesOnly("") {
+		t.Error("with no account read, a condition names the account alone")
+	}
+	for service, sends := range map[string]bool{config: true, states: true, gateway: false, "APIGateway.amazonaws.com": false} {
+		if NeverSends(service, "") == sends {
+			t.Errorf("NeverSends(%q) is %v", service, sends)
+		}
+	}
+}
+
+// TestSourceOrganisationsAreHeldByAWholeID: a condition on aws:SourceOrgID
+// holds every request to a resource of the Organizations it names only
+// where it fails with the key absent and each value is an Organization's id
+// whole. AWS sends the key only for a resource "owned by an account which
+// is a member of an organization", so an IfExists lets every other in.
+func TestSourceOrganisationsAreHeldByAWholeID(t *testing.T) {
+	const one, two = "o-exampleorgid", "o-zzzzzzzzzz"
+	for _, c := range []struct {
+		operator     string
+		values, held []string
+	}{
+		{"stringequals", []string{one}, []string{one}},
+		{"stringlike", []string{one, two}, []string{one, two}},
+		{"stringlike", []string{one, "o-zz*"}, nil},
+		{"stringlike", []string{"*"}, nil},
+		{"stringequals", []string{"111122223333"}, nil},
+		{"stringequalsifexists", []string{one}, nil},
+		{"stringnotequals", []string{one}, nil},
+		{"foranyvalue:stringequals", []string{one}, nil},
+		{"stringequals", nil, nil},
+	} {
+		if got := SourceOrganisations(c.operator, c.values); !slices.Equal(got, c.held) {
+			t.Errorf("%s %q holds to %q, want %q", c.operator, c.values, got, c.held)
 		}
 	}
 }

@@ -1,0 +1,20 @@
+{"id":"98b0e5cae8b34ffe6c190333c07d23e93bd65b67330956d234083b453c7121b9","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"c3395cdcdd12e71188d186fb992d2b8763bdcd39605b5145f0f11e5b41b817ec","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"d88dede9429cc3e43fc7578a974d6df9203c61ce6bb5ac1d627b30f45e98d0a2","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"a5995ad1151d1120fd1003b8a305a372bb14df48351fa8366926f4701faa073b","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"f1817e8ca37531e78490089bfda41b969b6bec9510cac416cbd337fa064327a5","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"cac126b430d57237992c0648f4ddfcb64dad98e7d6ced0801d9a8233e7868253","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"6f355cdbf708d8c45bd048dc645db903bc782678744a29140852a4d002fbb083","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"ca9f4464359a44c8a22851d64d1083bbf8c5bf198a5949514d47ae959d0c7814","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"543a2447dc1e9524d7f30203fcd70cceab2858865ef24ccfad6c0cc5de61d4ec","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"d8d1ada530b6a97fddd4b063a9021e3084ebe95311ef5baf269e3082832cded0","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"a1d8ffaf01da18516731f7c9cad961cc72bd29551cfc9d61d9639c7f85eb7703","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"fa2e8020641e913c19b28c959d72f7ac4b50c9f902097164f7913d17cd046026","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"3873ab3de467f5fc2ff194f8e6ac9de94e72b06960c04956a18a4ed22b0882d8","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"84c7970b734e9c4461a0b57c528f2290fe5e9aa6a2b0c0d09a5741323cf67f50","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"9f8eb0b6f63d0739f81de19aee807108c15c032b9a7b034d418261e86a7c89c4","reply":{"result":"FAIL","message":"The modified permissions grant new access compared to your existing policy.","reasons":[{"description":"New access in the statement with index: 0.","statementIndex":0}]}}
+{"id":"2695228695fc99d47edebedc63b0d6e809ac029193da6a172cf3d6d42514ba2c","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"error":"An error occurred (ThrottlingException) when calling the CheckNoNewAccess operation: Rate exceeded\n","id":"1afa891e2ac713874f8c250f827efb9dbd4f2644f13812fa2a31401ec55d2e84"}
+{"id":"af9837e825d7a7f68221d71a87c6d54c84949cc7fe71bf7fb2f3b584bfbdff94","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"d36ee637b81a86a9983ec120dce9e2cd941d6b6d62f3b7c4b5f3b04e7496e8a5","reply":{"result":"PASS","message":"No new access, in words written by hand."}}
+{"id":"0b784093e5c892d9c3564933bfbd50f362b29588bf5b0d1d38fc7ac3f2414960","reply":{"result":"PASS","message":"No new access, in words written by hand."}}

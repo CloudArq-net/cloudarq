@@ -379,6 +379,13 @@ func (p populationShape) modelled() bool {
 	return !slices.ContainsFunc(p.others, func(m otherMember) bool { return !strings.HasPrefix(m.json, `"Condition"`) })
 }
 
+// shutToServices reports whether the statement lets in AWS principals and
+// AWS services alone, and holds them to an organization, whose id no
+// service's request carries: its "*" then has no face of the services.
+func (p populationShape) shutToServices() bool {
+	return p.effect == "Allow" && p.written() && p.readable() && p.modelled() && !p.unreadBeside() && len(p.others) > 0 && p.named() == AWSServices
+}
+
 // named is the population the assume actions of a written statement name,
 // by the rule as the test states it from the items it drew.
 func (p populationShape) named() Population {
@@ -588,8 +595,9 @@ func TestIssuerlessPopulationIsWhatTheActionsName(t *testing.T) {
 			population, issuerless := parsePopulation(t, raw)
 			want := EveryIssuer
 			if s.written() {
-				if !slices.Contains(issuerless, true) {
-					t.Fatalf("%s names \"*\" and an assume action, and the parser projected no face of \"*\"", raw)
+				shut := s.shutToServices()
+				if slices.Contains(issuerless, true) == shut {
+					t.Fatalf("%s names \"*\" and an assume action, shut to services %v, and the parser projected faces of \"*\": %v", raw, shut, issuerless)
 				}
 				if s.modelled() {
 					want = s.named()
@@ -652,6 +660,12 @@ func TestIssuerlessPopulationAgreesWithTheFace(t *testing.T) {
 			population := d.Statements[0].IssuerlessPopulation()
 			want, exception := faceSentence[population]
 			if !exception {
+				continue
+			}
+			if s.shutToServices() {
+				if slices.ContainsFunc(d.Grants(role, vocabulary), func(g trust.Grant) bool { return g.Issuer == "" }) {
+					t.Fatalf("%s: no service meets its condition, and the parser projected a face of them", raw)
+				}
 				continue
 			}
 			conditioned := slices.ContainsFunc(s.others, func(m otherMember) bool { return m.read && strings.HasPrefix(m.json, `"Condition"`) })

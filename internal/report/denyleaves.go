@@ -7,6 +7,7 @@ import (
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
+	"github.com/CloudArq-net/cloudarq/internal/registry"
 	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
@@ -54,6 +55,16 @@ type denials struct {
 	spared  []ring.Spared
 	unread  bool
 	refused []eval.Term
+	tokens  []tokenDeny
+}
+
+// tokenDeny is a Deny that refuses every token of its issuer but those of
+// the owners it names (ring.SparesOwners), by the number of its grant, and
+// whether it names them, or an enterprise or a repository by its number.
+type tokenDeny struct {
+	number int
+	issuer trust.IssuerRef
+	named  bool
 }
 
 // awsDenials reads the Denies of a policy as denials. One read exactly is
@@ -89,6 +100,18 @@ func awsDenials(denies []denyRead) (out denials) {
 			case n.Anomaly == aws.DuplicateKey, n.Anomaly != "" && n.Claim == "":
 				beside++
 			}
+		}
+		if d.issuer != "" && d.issuer != aws.AWSPrincipalIssuer {
+			// a Deny on another account's provider, or on one spelled
+			// otherwise, has a note saying so beside the one that it is not
+			// applied
+			if alternatives, ok := spares(d); ok && beside < 2 {
+				facts, _ := registry.Facts(d.issuer)
+				if leaves, named := ring.SparesOwners(d.issuer, facts, alternatives); leaves {
+					out.tokens = append(out.tokens, tokenDeny{d.number, d.issuer, named})
+				}
+			}
+			continue
 		}
 		few, refused := false, uint64(0)
 		for _, condition := range d.unread {
@@ -217,7 +240,11 @@ func spares(d denyRead) ([]aws.Spare, bool) {
 		texts, ok := quotedList(values)
 		var s aws.Spare
 		if ok {
-			s, ok = aws.SpareOf(operator, key, texts)
+			if d.issuer == "" || d.issuer == aws.AWSPrincipalIssuer {
+				s, ok = aws.SpareOf(operator, key, texts)
+			} else {
+				s, ok = aws.TokenSpareOf(d.issuer, operator, key, texts)
+			}
 		}
 		if ok {
 			_, err := constraintOf(s.Values)
@@ -298,7 +325,11 @@ func (r *reading) denials() denials {
 		if unread, _, found := r.read.Unread(s, r.written[j], d.Issuer); found {
 			read.unread = unreadOf(unread)
 		}
-		read.whole = r.doc.Statements[s].SparesAWSPrincipals()
+		if d.Issuer == aws.AWSPrincipalIssuer {
+			read.whole = r.doc.Statements[s].SparesAWSPrincipals()
+		} else {
+			read.whole = r.doc.Statements[s].SparesTokens(d.Issuer)
+		}
 		denies = append(denies, read)
 	}
 	return awsDenials(denies)
@@ -318,7 +349,7 @@ func denialsAgain(kept []Grant, grants []trust.Grant) denials {
 		if g.Effect != string(trust.Deny) {
 			continue
 		}
-		denies = append(denies, denyRead{number: g.Number, statement: g.Statement, issuer: trust.IssuerRef(g.Issuer), refused: grants[i].Admits.Terms(), exact: g.Exact, notes: g.Notes, unread: g.Unread, whole: g.Caption == sparesCaption})
+		denies = append(denies, denyRead{number: g.Number, statement: g.Statement, issuer: trust.IssuerRef(g.Issuer), refused: grants[i].Admits.Terms(), exact: g.Exact, notes: g.Notes, unread: g.Unread, whole: g.Caption == sparesCaption || g.Caption == tokensCaption})
 	}
 	return awsDenials(denies)
 }
@@ -338,9 +369,10 @@ func pinnedByDenies(placement ring.Placement) bool {
 }
 
 // sparing reports whether the grant numbered number is a Deny awsDenials
-// reads as sparing AWS principals.
+// reads as sparing AWS principals, or as sparing the owners of tokens.
 func (d denials) sparing(number int) bool {
-	return slices.ContainsFunc(d.spared, func(s ring.Spared) bool { return s.Number == number })
+	return slices.ContainsFunc(d.spared, func(s ring.Spared) bool { return s.Number == number }) ||
+		slices.ContainsFunc(d.tokens, func(t tokenDeny) bool { return t.number == number })
 }
 
 // holding are the numbers of the Denies, of those that spare AWS principals,
@@ -364,15 +396,25 @@ func holding(denies []ring.Spared) (out []int) {
 // condition of each Allow of AWS principals beside it.
 const sparesCaption = "A Deny subtracts from what the Allow statements admit: this one refuses every AWS principal but those its conditions spare, and the rings read those conditions as an Allow's own."
 
-// facts sets, on the facts of a grant of AWS principals, what the Denies
-// of its policy do to it; a grant of any other issuer, or a Deny, is told
-// nothing. Denies read exactly leave anyone on AWS anyone on AWS where they
+// tokensCaption is sparesCaption for a Deny read as sparing a provider's
+// tokens by the owners it names, or by the number of an enterprise or of a
+// repository.
+const tokensCaption = "A Deny subtracts from what the Allow statements admit: this one refuses every token but those its conditions name."
+
+// facts sets, on the facts of a grant, what the Denies of its policy do to
+// it: of a grant of a provider's tokens, whether one leaves only the owners
+// it names; a Deny is told nothing. On AWS principals, Denies read exactly leave anyone on AWS anyone on AWS where they
 // leave callers of accounts spread over every id
 // (aws.LeavesEveryOtherAccount); where they may not, as by patterns that
 // match every account id but one, whom they leave is not read, as beside a
 // Deny not read whole.
 func (d denials) facts(facts *ring.Facts, g trust.Grant) {
-	if g.Issuer != aws.AWSPrincipalIssuer || g.Effect == trust.Deny {
+	if g.Effect == trust.Deny {
+		return
+	}
+	if g.Issuer != aws.AWSPrincipalIssuer {
+		facts.DeniedUnread = slices.ContainsFunc(d.tokens, func(t tokenDeny) bool { return t.issuer == g.Issuer })
+		facts.OwnersUnnamed = facts.DeniedUnread && !slices.ContainsFunc(d.tokens, func(t tokenDeny) bool { return t.issuer == g.Issuer && t.named })
 		return
 	}
 	facts.Spared = d.spared
@@ -663,6 +705,28 @@ func byStatement(denies []wayOut, statement func(number int) (int, Statement)) [
 // one refusing them by patterns that may match every account but a few.
 const deniedUnreadWords = "a Deny of this policy may refuse every caller but a few, and whom it spares is not read as one account or organisation"
 
+// ownersLeftWords is deniedUnreadWords for the tokens of a provider: the
+// Deny is read whole, and refuses every owner but those it names. It follows
+// what the grant's own statement allows, and the Deny is another one.
+const ownersLeftWords = "another one refuses every owner but those it names, and who is left is not worked out"
+
+// tokensLeftWords is ownersLeftWords where no such Deny names an owner: one
+// that leaves an enterprise's tokens, or a repository's, by its number says
+// nothing of whose they are.
+const tokensLeftWords = "another one refuses some of them, and who is left is not worked out"
+
+// leftWords is why an alternative of p nothing pins is not known for a Deny
+// of its policy.
+func leftWords(p *placed) string {
+	switch {
+	case p.issuer == aws.AWSPrincipalIssuer:
+		return deniedUnreadWords
+	case p.facts.OwnersUnnamed:
+		return tokensLeftWords
+	}
+	return ownersLeftWords
+}
+
 // heldWords are what is said, after the statement of a grant of AWS
 // principals, of the Denies of its policy that hold who it lets in: that
 // they hold it to those they spare, where they change whom one of its
@@ -684,7 +748,7 @@ func heldWords(p *placed) string {
 	}
 	for _, pop := range p.placement.Populations {
 		held = held || pop.DeniesNarrow || len(pop.SparedBy) > 0 && slices.ContainsFunc(p.facts.Spared, func(d ring.Spared) bool { return !sparesTerm(d, terms[pop.Term]) })
-		unread = unread || pop.Place == ring.Platform && p.facts.DeniedUnread
+		unread = unread || pop.DeniedUnread || p.issuer == aws.AWSPrincipalIssuer && pop.Place == ring.Platform && p.facts.DeniedUnread
 	}
 	switch {
 	case p.placement.Denied:
@@ -694,7 +758,7 @@ func heldWords(p *placed) string {
 	case held:
 		return "a Deny of this policy holds it to those it spares"
 	case unread:
-		return deniedUnreadWords
+		return leftWords(p)
 	}
 	return ""
 }

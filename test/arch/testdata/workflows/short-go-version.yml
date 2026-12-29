@@ -42,3 +42,26 @@ jobs:
         run: |
           make release VERSION="$GITHUB_REF_NAME"
           cat dist/release/*/SHA256SUMS
+  attest-mac:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - run: echo the signed macOS files are attested here
+  pypi:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+    steps:
+      - run: echo the wheels are published here
+  environments:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - run: echo the environments are looked at here

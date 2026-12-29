@@ -111,7 +111,7 @@ func TestAServiceKeepsWhatBindsItToTheAccount(t *testing.T) {
 	account := func(a string) string { return `"StringEquals":{"aws:SourceAccount":"` + a + `"}` }
 	type want struct{ basis, ground string }
 	// ECS tasks are given their role by passing it, as Lambda's functions
-	// and EC2's instances are, so they act for the account's own tasks on
+	// are, so they act for the account's own tasks on
 	// whatever ground binds them
 	passed, held, none := want{"service-account-workload", "pass-rule"}, want{"service-account-workload", "trust-condition"}, want{"service-principal", ""}
 	workload, bound := passed, want{"service-principal", "trust-condition"}
@@ -128,7 +128,10 @@ func TestAServiceKeepsWhatBindsItToTheAccount(t *testing.T) {
 		{"Lambda held to another account", trustOf("lambda.amazonaws.com", account(other)), own, nil},
 		{"Lambda held to the account, read alone", trustOf("lambda.amazonaws.com", account(own)), "", []want{{"service-principal", "pass-rule"}}},
 		{"Lambda held to the account read", trustOf("lambda.amazonaws.com", account(own)), own, []want{{"service-account-workload", "trust-condition"}}},
-		{"EC2 in a scan", trustOf("ec2.amazonaws.com", ""), own, []want{workload}},
+		// AWS makes a role of its own with the trust of one passed to EC2,
+		// and here nobody said on whose path this one is
+		{"EC2, its role's path not read", trustOf("ec2.amazonaws.com", ""), own, []want{none}},
+		{"Step Functions, handed its role", trustOf("states.amazonaws.com", ""), own, []want{passed}},
 		{"ECS tasks with no condition, read alone", trustOf("ecs-tasks.amazonaws.com", ""), "", []want{passed}},
 		{"ECS tasks with no condition, in a scan", trustOf("ecs-tasks.amazonaws.com", ""), own, []want{passed}},
 		{"ECS tasks written in capitals", trustOf("ECS-Tasks.amazonaws.com", ""), own, []want{passed}},
@@ -302,7 +305,7 @@ func TestTheLineOfECSTasksWithNoConditionSaysItRestsOnPassing(t *testing.T) {
 }
 
 // TestAServicePassedItsRoleAndHeldToAnotherAccountAdmitsNobody: IAM lets
-// only the role's own account pass it to Lambda, EC2 or ECS ("You can only
+// only the role's own account pass it to Lambda or ECS ("You can only
 // use the PassRole permission to pass an IAM role to a service that shares
 // the same AWS account."), so the service assumes it for a resource of
 // that account alone, which it sends as aws:SourceAccount ("The calling
@@ -335,7 +338,7 @@ func TestAServicePassedItsRoleAndHeldToAnotherAccountAdmitsNobody(t *testing.T) 
 		{"ecs-tasks.amazonaws.com", both, "This statement admits nobody through ecs-tasks.amazonaws.com: aws:SourceArn names " + other + " and aws:SourceAccount names " + other + ", and only this account, " + own + ", can pass the role to the service, so a request comes from a resource of this account alone."},
 		{"ecs-tasks.amazonaws.com", one, "This statement admits nobody through ecs-tasks.amazonaws.com: aws:SourceAccount names " + other + ", and only this account, " + own + ", can pass the role to the service, so a request comes from a resource of this account alone."},
 		{"lambda.amazonaws.com", one, "This statement admits nobody through lambda.amazonaws.com: aws:SourceAccount names " + other + ", and only this account, " + own + ", can pass the role to the service, so a request comes from a resource of this account alone."},
-		{"ec2.amazonaws.com", `"StringEquals":{"aws:SourceAccount":["` + other + `","444455556666"]}`, "This statement admits nobody through ec2.amazonaws.com: aws:SourceAccount names " + other + " or 444455556666, and only this account, " + own + ", can pass the role to the service, so a request comes from a resource of this account alone."},
+		{"lambda.amazonaws.com", `"StringEquals":{"aws:SourceAccount":["` + other + `","444455556666"]}`, "This statement admits nobody through lambda.amazonaws.com: aws:SourceAccount names " + other + " or 444455556666, and only this account, " + own + ", can pass the role to the service, so a request comes from a resource of this account alone."},
 	} {
 		name := c.service + " under " + c.conditions
 		kept := admitsWith(nil, trust(c.service, c.conditions), nil, own, Bundle{Account: own}.recognised())
@@ -431,7 +434,7 @@ func TestAServicePassedItsRoleAndRefusingTheAccountWhereItIsSentAdmitsNobody(t *
 	for _, c := range []struct{ service, conditions, alone string }{
 		{"lambda.amazonaws.com", present + `"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"ecs-tasks.amazonaws.com", `"StringLike":{"aws:SourceAccount":"*"},"StringNotEqualsIfExists":{"aws:SourceAccount":"` + own + `"}`, workload},
-		{"ec2.amazonaws.com", present + `"StringNotLike":{"aws:SourceAccount":["` + other + `","` + own + `"]}`, workload},
+		{"ecs-tasks.amazonaws.com", present + `"StringNotLike":{"aws:SourceAccount":["` + other + `","` + own + `"]}`, workload},
 		// read alone, the ARN's account is not known to be the role's own
 		{"lambda.amazonaws.com", present + `"StringNotEqualsIgnoreCase":{"aws:SourceAccount":"` + own + `"},"ArnLike":{"aws:SourceArn":"arn:aws:lambda:*:` + own + `:function:*"}`, principal},
 	} {
@@ -481,11 +484,11 @@ func TestAServicePassedItsRoleAndRefusingTheAccountWhereItIsSentAdmitsNobody(t *
 		{"refusing the account read, nothing needing the key", "lambda.amazonaws.com", `"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"refusing it where present, nothing needing the key", "ecs-tasks.amazonaws.com", `"StringNotEqualsIfExists":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"refusing another account", "lambda.amazonaws.com", present + `"StringNotEquals":{"aws:SourceAccount":"` + other + `"}`, workload},
-		{"needing the other key", "ec2.amazonaws.com", `"Null":{"aws:SourceArn":"false"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
+		{"needing the other key", "ecs-tasks.amazonaws.com", `"Null":{"aws:SourceArn":"false"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"refusing every ARN of the account read", "ecs-tasks.amazonaws.com", `"Null":{"aws:SourceArn":"false"},"ArnNotLike":{"aws:SourceArn":"arn:*:*:*:` + own + `:*"}`, workload},
 		{"refusing a pattern", "lambda.amazonaws.com", present + `"StringNotLike":{"aws:SourceAccount":"1234*"}`, workload},
 		{"refusing it beside ForAllValues naming it", "lambda.amazonaws.com", `"ForAllValues:StringEquals":{"aws:SourceAccount":"` + own + `"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
-		{"refusing it beside naming it where present", "ec2.amazonaws.com", `"StringEqualsIfExists":{"aws:SourceAccount":"` + own + `"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
+		{"refusing it beside naming it where present", "ecs-tasks.amazonaws.com", `"StringEqualsIfExists":{"aws:SourceAccount":"` + own + `"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"refusing it beside an ARN of it alone", "lambda.amazonaws.com", `"ArnLike":{"aws:SourceArn":"arn:aws:lambda:*:` + own + `:function:*"},"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, workload},
 		{"Config, refusing the account read", "config.amazonaws.com", present + `"StringNotEquals":{"aws:SourceAccount":"` + own + `"}`, principal},
 	} {

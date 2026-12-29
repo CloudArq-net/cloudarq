@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CloudArq-net/cloudarq/internal/ring"
 )
 
 // linkedServices are the services whose own pages say what they use their
@@ -15,26 +17,31 @@ import (
 // whom AWS writes it acts for.
 var linkedServices = []struct{ service, role, actsFor string }{
 	{"autoscaling.amazonaws.com", "AWSServiceRoleForAutoScaling", "Auto Scaling groups in this account"},
+	{"batch.amazonaws.com", "AWSServiceRoleForBatch", "resources in this account"},
 	{"ecs.amazonaws.com", "AWSServiceRoleForECS", "clusters in this account"},
+	{"eks.amazonaws.com", "AWSServiceRoleForAmazonEKS", "clusters in this account"},
 	{"elasticache.amazonaws.com", "AWSServiceRoleForElastiCache", "clusters in this account"},
 	{"elasticfilesystem.amazonaws.com", "AWSServiceRoleForAmazonElasticFileSystem", "file systems in this account"},
 	{"elasticloadbalancing.amazonaws.com", "AWSServiceRoleForElasticLoadBalancing", "load balancers in this account"},
+	{"events.amazonaws.com", "AWSServiceRoleForCloudWatchEvents", "alarm actions in this account"},
 	{"kafka.amazonaws.com", "AWSServiceRoleForKafka", "clusters, network interfaces and VPC endpoints in this account"},
+	{"lambda.amazonaws.com", "AWSServiceRoleForLambda", "managed instances in this account"},
 	{"ops.apigateway.amazonaws.com", "AWSServiceRoleForAPIGateway", "APIs, custom domain names and VPC links in this account"},
 	{"rds.amazonaws.com", "AWSServiceRoleForRDS", "DB instances in this account"},
+	{"rolesanywhere.amazonaws.com", "AWSServiceRoleForRolesAnywhere", "metrics and private certificate authorities of this account"},
 	{"support.amazonaws.com", "AWSServiceRoleForSupport", "support of this account"},
 }
 
 // organizationServices are services that act across an AWS Organization's
 // accounts: AWS Organizations itself, which has no row in its table of the
 // services that work with it and makes its own role in every member
-// account; Trusted Advisor, Config, GuardDuty, IAM Identity Center and EKS,
-// rows of that table an Organization can give trusted access, so its
-// management account or a delegated administrator may make each act
-// through the service-linked roles it makes in them; and EventBridge, a
-// row without trusted access, which can share its events across them all.
-// Their own roles stay services like any other.
-var organizationServices = []string{"organizations.amazonaws.com", "trustedadvisor.amazonaws.com", "config.amazonaws.com", "guardduty.amazonaws.com", "sso.amazonaws.com", "eks.amazonaws.com", "events.amazonaws.com"}
+// account; and Trusted Advisor, Config, GuardDuty, IAM Identity Center,
+// CloudTrail and CloudFormation's StackSets, rows of that table an
+// Organization can give trusted access, so its management account or a
+// delegated administrator may make each act through the service-linked
+// roles it makes in them. Their own roles stay services like any other in
+// an account whose Organization was not read.
+var organizationServices = []string{"organizations.amazonaws.com", "trustedadvisor.amazonaws.com", "config.amazonaws.com", "guardduty.amazonaws.com", "sso.amazonaws.com", "cloudtrail.amazonaws.com", "member.org.stacksets.cloudformation.amazonaws.com"}
 
 // linkedCitations are the sentences every linked service's line rests on
 // after its own: IAM's two on service-linked roles, then Organizations'
@@ -56,7 +63,15 @@ func linkedRoleAt(service, role string) testRole {
 // the account the bundle was read from recognised: as a role AWS made,
 // which the resource control policies do not reach.
 func asAWSsOwn(policy, owners []byte) []byte {
-	a, _ := answerPlaced(policy, owners, bundleRead.Account, "", bundleRead.recognised(), rcpsServiceLinked)
+	return listedOn(ring.AWSsPath, policy, owners, bundleRead.Account, rcpsServiceLinked)
+}
+
+// listedOn is the answer a trust policy gives as the trust of a role a
+// scan's bundle lists on a path, with the account the bundle was read from
+// recognised.
+func listedOn(path ring.RolePath, policy, owners []byte, account, rcps string) []byte {
+	a, p := answerUnfixed(policy, owners, account, "", Bundle{Account: account}.recognised(), rcps, path, false, nil)
+	a.prove(p)
 	e := &encoder{}
 	e.answer(a)
 	return e.b
@@ -65,8 +80,11 @@ func asAWSsOwn(policy, owners []byte) []byte {
 // linkedCaption is what the findings say of a linked service's own role
 // under its name, after the sentence that AWS made it.
 func linkedCaption(service, actsFor string) string {
-	return "Who gets in through it is " + service + ", acting for " + actsFor + ". " +
-		"AWS Organizations gives the service no trusted access, so no management account or delegated administrator makes it act across accounts through trusted access. The engine does not read who makes it act."
+	reach := "AWS Organizations gives the service no trusted access, so no management account or delegated administrator makes it act across accounts through trusted access."
+	if service == "eks.amazonaws.com" {
+		reach = "AWS Organizations can give the service trusted access for its dashboard, which acts through another role, so no management account or delegated administrator makes it act through this one."
+	}
+	return "Who gets in through it is " + service + ", acting for " + actsFor + ". " + reach + " The engine does not read who makes it act."
 }
 
 // accountsOwnWords is "clusters in this account" as "this account's
@@ -171,7 +189,7 @@ func TestALinkedServiceElsewhereIsPlacedAsBefore(t *testing.T) {
 		}
 		for i, r := range roles {
 			role := f.Roles[i]
-			want := admitsWith(nil, []byte(r.document), []byte(owners), bundleRead.Account, bundleRead.recognised())
+			want := listedOn(whosePath("arn:aws:iam::"+bundleRead.Account+":role/"+r.name), []byte(r.document), []byte(owners), bundleRead.Account, "")
 			if string(role.Managed) != "null" {
 				want = rcpsLifted(want, rcpsServiceLinked)
 			}

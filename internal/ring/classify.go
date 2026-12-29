@@ -108,6 +108,9 @@ type classifier struct {
 	// after the owner's, as repositoryOwner reads it, in the alternative
 	// being read, and "" where none does.
 	like string
+	// ofADeny is whether what is read is what a Deny spares by
+	// (SparesOwners), not a condition of an Allow's own.
+	ofADeny bool
 }
 
 // place is where one alternative of the admitted set lands. A principal the
@@ -116,7 +119,12 @@ type classifier struct {
 // predicates: a grant with no issuer stands for whoever its statement
 // admits, a SAML provider's sign-ins and a service's callers are read from
 // no trust policy, and an AWS principal's tenancy facts are the parser's.
-// Every other issuer is an OIDC issuer the census may know.
+// Every other issuer is an OIDC issuer the census may know, and its place
+// is never exact beside a condition on a key of which it is not known
+// whether it is the principal's provider's: the key may name nothing, and
+// the condition then refuses every token, whichever claim it is of and
+// whatever owner is pinned beside it. Only the user's own place stays as it
+// is, since nobody else gets in whichever key it is.
 func (c *classifier) place(term eval.Term) []Population {
 	issuer := c.grant.Issuer
 	switch {
@@ -127,11 +135,18 @@ func (c *classifier) place(term eval.Term) []Population {
 	case aws.IsSAMLIssuer(issuer):
 		return []Population{c.samlProvider()}
 	case strings.HasPrefix(string(issuer), aws.ServiceIssuerPrefix):
-		return []Population{c.service(issuer)}
+		return c.service(issuer)
 	case issuer == aws.AWSPrincipalIssuer:
 		return []Population{c.awsPrincipal(term)}
 	}
-	return []Population{c.oidc(term)}
+	pop := c.oidc(term)
+	if pop.Place != Yours && slices.ContainsFunc(c.grant.Admits.Caveats(), aws.ProviderNotTold) {
+		if pop.Basis == Unpinned {
+			pop = Population{Place: Platform, Basis: UnreadConstraint}
+		}
+		pop.State = StateUnknown
+	}
+	return []Population{pop}
 }
 
 // service places a service's callers beside the rings, and never exactly:
@@ -140,7 +155,9 @@ func (c *classifier) place(term eval.Term) []Population {
 // which AWS documents as assuming a role for identities outside IAM, is
 // placed as that. A condition naming the account or the trust anchor it
 // acts for would not change the state: it names nobody who receives the
-// session, as a certificate holder does from IAM Roles Anywhere. A service
+// session, as a certificate holder does from IAM Roles Anywhere; the role
+// AWS made for such a service lets in no such holder, and is read as any
+// linked workload's. A service
 // acting for the account's own resources alone (Facts.ActsForTheAccountAlone)
 // is placed so whatever its statement writes, but for a condition naming
 // accounts where nobody said which account was read (Facts.PinsUnread),
@@ -149,42 +166,67 @@ func (c *classifier) place(term eval.Term) []Population {
 // aws:SourceAccount present and refuse the account read in it, admits none
 // of its requests (mintsNone). Any other service the table of held
 // workloads lists acts for them where the statement's conditions hold
-// every request to the account read (Facts.HeldByStatement); where nobody
-// said which account was read, or no condition was read, it is a service
-// like any other. A service acting through its own role for the AWS
-// Organization the account read is in (Facts.ActsForTheOrganisation) is
-// placed with that Organization, whoever makes it act being in it, as an
-// aws:PrincipalOrgID condition naming it places an AWS principal: the
-// user's once they declare it, another company's once they answer that it
-// is not theirs, and a named outsider while they have said neither.
+// every request to the account read (Facts.HeldByStatement), and, where
+// its row is Handed and the role was passed to it, where no condition of
+// the statement says or may say that it acts for somebody else
+// (Facts.actsForTheAccount); otherwise it is a service like any other. A
+// service acting for the AWS Organization the account read is in, through
+// its own role or by a condition (Facts.ActsForTheOrganisation), is
+// placed with that Organization, as an aws:PrincipalOrgID condition naming
+// it places an AWS principal: the user's once they declare it, another
+// company's once they answer that it is not theirs, and a named outsider
+// while they have said neither. That is all of it where the role is the
+// one AWS made for the service, since whoever makes it act is in the
+// Organization. A condition says whose resource the service acts for and
+// not who makes it act, so a service one holds to the Organization is also
+// placed as any other handed its role, whatever is said of the
+// Organization.
 //
 // The ground is one rule for every service, apart from the place: where
 // the trust binds the service to the account read by a condition of its
 // own (Facts.Bound), the condition binds it; otherwise, where a row records
-// that the role is passed to it (aws.Passed), IAM's rule on passing does,
+// that the role is passed to it (Facts.passed), IAM's rule on passing does,
 // whatever the statement writes; otherwise, where the role is a linked
 // workload's service-linked role, AWS's making it so does; otherwise
 // nothing read binds it.
-func (c *classifier) service(issuer trust.IssuerRef) Population {
-	pop := Population{Place: Service, Basis: ServicePrincipal}
+func (c *classifier) service(issuer trust.IssuerRef) []Population {
 	name := strings.TrimPrefix(string(issuer), aws.ServiceIssuerPrefix)
-	if c.facts.ActsForTheOrganisation(issuer) {
-		organisation := Owner{Issuer: issuer, Namespace: NamespaceAWS, Scope: ScopeOrganisation, Kind: KindID, Value: c.facts.Organisation}
-		pop = c.pinned([]pin{{owners: []Owner{organisation}}}, nil, subjectRead{}, ServiceOrganisationWorkload)
-	} else if _, ok := aws.IntermediaryOf(name); ok {
-		pop.Basis = ServiceIntermediary
-	} else if _, held := aws.HeldWorkloadOf(name); c.facts.ActsForTheAccountAlone(issuer) && !c.facts.PinsUnread() || held && c.facts.HeldByStatement() {
-		pop.Basis = ServiceAccountWorkload
+	service := Population{Place: Service, Basis: ServicePrincipal}
+	_, intermediary := aws.IntermediaryOf(name)
+	organisation := c.facts.ActsForTheOrganisation(issuer)
+	switch {
+	case organisation, c.facts.actsForTheAccount(name):
+		service.Basis = ServiceAccountWorkload
+	case intermediary:
+		service.Basis = ServiceIntermediary
 	}
+	pops := []Population{service}
+	if organisation {
+		pops = []Population{c.forTheOrganisation()}
+		if !c.facts.ServiceLinked {
+			pops = append(pops, service)
+		}
+	}
+	ground := GroundNotRead
 	switch {
 	case c.facts.Bound:
-		pop.Ground = TrustCondition
-	case aws.Passed(name):
-		pop.Ground = PassRule
+		ground = TrustCondition
+	case c.facts.passed(name):
+		ground = PassRule
 	case c.facts.linked(name):
-		pop.Ground = ServiceLinked
+		ground = ServiceLinked
 	}
-	return pop
+	for i := range pops {
+		pops[i].Ground = ground
+	}
+	return pops
+}
+
+// forTheOrganisation is the place of a service acting for the AWS
+// Organization the account read is in: pinned to that Organization.
+func (c *classifier) forTheOrganisation() Population {
+	organisation := Owner{Issuer: c.grant.Issuer, Namespace: NamespaceAWS, Scope: ScopeOrganisation, Kind: KindID, Value: c.facts.Organisation}
+	return c.pinned([]pin{{owners: []Owner{organisation}}}, nil, subjectRead{}, ServiceOrganisationWorkload)
 }
 
 // issuerless places a grant that names no issuer by who its statement
@@ -282,7 +324,11 @@ func (c *classifier) sharedReading(term eval.Term, t *Tenancy) reading {
 		if claim.Scope == ScopeNone || t.namesNoTenant(claim.Claim) {
 			continue
 		}
-		read := c.confine(term, claim.Claim, exactly(c.claimOwner(t, claim)), patternOn(claim))
+		pattern := patternOn(claim)
+		if pattern == nil && c.ofADeny {
+			pattern = c.repositoriesOf(t)
+		}
+		read := c.confine(term, claim.Claim, exactly(c.claimOwner(t, claim)), pattern)
 		if s := eval.ShapeOf(term[claim.Claim]); patternOn(claim) == nil && s.Kind == eval.ShapeGlob {
 			if owner, read := t.repositoryOwner(s.Text); read {
 				c.like = s.Text[len(owner):]
@@ -305,6 +351,55 @@ func (c *classifier) sharedReading(term eval.Term, t *Tenancy) reading {
 	return r
 }
 
+// SparesOwners reports whether a Deny that refuses every token of a shared
+// issuer but those that meet one of alternatives leaves only the owners its
+// values name. Each alternative is read as a condition of an Allow's own
+// asking for its values would be (sharedReading), and names owners where
+// that pins them, every value of it, read exactly; a pattern on a
+// repository's name names its owner where it writes the name through the
+// slash that ends it (repositoriesOf). One that pins none, as a
+// pattern an owner's name runs past or a claim that names no owner, spares
+// whoever meets it; one read only as a bound, as a * StringNotEquals
+// compares as written, is in doubt, and so spares anyone too.
+//
+// named is whether what it leaves is an owner named by a name or an id of
+// its own, and not by the number of an enterprise or of a repository, which
+// says nothing of whose it is: an owner's own, or the one a repository's
+// name begins with.
+func SparesOwners(issuer trust.IssuerRef, facts Facts, alternatives []aws.Spare) (leaves, named bool) {
+	c := classifier{grant: trust.Grant{Issuer: issuer}, facts: facts, ofADeny: true}
+	if facts.Tenancy == nil {
+		return false, false
+	}
+	named = true
+	for _, alt := range alternatives {
+		r := c.sharedReading(eval.Term{alt.Claim: alt.Values}, facts.Tenancy)
+		if len(r.pins) == 0 || r.unread || r.bounded || r.caseOpen {
+			return false, false
+		}
+		named = named && slices.ContainsFunc(r.pins, func(p pin) bool {
+			return !slices.ContainsFunc(p.owners, func(o Owner) bool {
+				return o.Scope != ScopeOwner && (o.Scope != ScopeRepository || o.Kind != KindName)
+			})
+		})
+	}
+	return true, named
+}
+
+// repositoriesOf reads the literal prefix of a pattern on a repository's
+// name for the owner it writes whole: an owner's name holds no slash, so
+// what begins with acme/ is acme's. An Allow's own pattern there is left
+// unread (patternOn), as every release has read it.
+func (c *classifier) repositoriesOf(t *Tenancy) func(string) confinement {
+	return exactly(func(prefix string) []Owner {
+		owner, read := t.repositoryOwner(prefix)
+		if !read {
+			return nil
+		}
+		return []Owner{{Issuer: c.grant.Issuer, Namespace: c.facts.Namespace, Scope: ScopeOwner, Kind: KindName, Value: owner, Recyclable: true}}
+	})
+}
+
 // awsPrincipal places an AWS principal's alternative by the tenancy facts
 // the parser keeps for its pseudo-issuer: an account or an organisation an
 // exact value names, or an ARN whose prefix runs through the account's
@@ -319,9 +414,29 @@ func (c *classifier) sharedReading(term eval.Term, t *Tenancy) reading {
 // only those Denies name is not proven to get in (Owner.Unproven). So where
 // its own pins hold it to owners declared as the user's, a No about one that
 // is not proven says nothing of who gets in: it stays the user's, not known.
+//
+// An alternative held to the role AWS made for a service in the account that
+// manages the Organization the account read is in (Facts.OrganisationRole)
+// lets in that service, acting for that Organization, and is placed as the
+// service's own role is (ServiceOrganisationWorkload), whatever else narrows
+// it: but where that account is said not to be the user's, and the
+// Organization is not said to be another's, it is that account's. Where the
+// Organization is said not to be the user's and that account is, it is not
+// known: the service acts there for that account or for a member account
+// registered to manage it, and whether any is registered is not read.
 func (c *classifier) awsPrincipal(term eval.Term) Population {
 	r := c.awsReading(term)
 	pop := c.decide(r)
+	if role := c.facts.OrganisationRole(term); role != nil {
+		acting := c.forTheOrganisation()
+		if acting.Owners[0].NotYours || !slices.ContainsFunc(pop.Owners, func(o Owner) bool { return o.NotYours && o.Value == c.facts.ManagedBy }) {
+			if acting.Owners[0].NotYours && slices.ContainsFunc(pop.Owners, func(o Owner) bool { return o.Declared && o.Value == c.facts.ManagedBy }) {
+				acting.State = StateUnknown
+			}
+			acting.Named, acting.Through, r.alone = pop.Owners, role, nil
+			pop = acting
+		}
+	}
 	pop.SparedBy, pop.SparesNone, pop.DeniesNarrow = r.sparedBy, r.sparesNone, r.deniesNarrow
 	pop.RefusedBy, pop.Together, pop.OwnUnread = r.refusedBy, r.together, r.ownDoubt
 	if r.alone == nil {
@@ -1158,8 +1273,9 @@ func (c *classifier) decide(r reading) Population {
 		return Population{Place: Platform, Basis: UnreadConstraint}
 	case c.facts.DeniedUnread:
 		// A Deny whose reading is not whole may refuse every caller but one
-		// account's: the alternative is not known to be anyone's, as one
-		// under a condition of its own that was not read is not.
+		// account's, and one that names the owners of the tokens it spares
+		// refuses every other's: the alternative is not known to be anyone's,
+		// as one under a condition of its own that was not read is not.
 		return Population{Place: Platform, Basis: UnreadConstraint, DeniedUnread: true}
 	}
 	return r.boundedIn(Population{Place: Platform, State: StateExact, Basis: Unpinned, OwnerStarts: r.starts})

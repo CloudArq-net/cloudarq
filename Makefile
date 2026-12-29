@@ -11,7 +11,7 @@ $(error go.mod has no toolchain line, so the Go to run is not known)
 endif
 
 # Packages held to 100% statement coverage. Adding one is deliberate.
-PURE_PKGS = eval trust parse ring
+PURE_PKGS = eval trust parse ring oracle
 PKG   := ./...
 
 .PHONY: all build wasm size jsonread test vet purity licence determinism cover collect release check check-go preflight clean
@@ -43,6 +43,8 @@ size:
 ## encoding/json's decoder into the WebAssembly engine, about 80 KB brotli,
 ## and no other check fails. This fails unless both of the jsontext
 ## reader's files build, for the host and for js/wasm with the tinygo tag.
+## It builds the whole module and tests the reader with the experiment off
+## too: that is how a toolchain before Go 1.27, which go.mod allows, has it.
 JSONREAD_FILES = decoder.go unmarshal.go
 jsonread:
 	@host=$$($(GO) list -f '{{join .GoFiles " "}}' ./internal/jsonread) || exit 1; \
@@ -52,6 +54,8 @@ jsonread:
 		[[ " $$wasm " == *" $$f "* ]] || { echo "internal/jsonread builds from $$wasm for js/wasm with the tinygo tag, not $$f: is the jsonv2 experiment off?"; exit 1; }; \
 	done; \
 	echo "internal/jsonread builds from $$host here and from $$wasm for js/wasm with the tinygo tag"
+	@GOEXPERIMENT=nojsonv2 $(GO) build $(PKG)
+	@GOEXPERIMENT=nojsonv2 $(GO) test ./internal/jsonread
 
 vet:
 	$(GO) vet $(PKG)
@@ -90,17 +94,18 @@ licence:
 
 ## determinism: identical input must produce byte-identical output, in fresh processes.
 # DETERMINISM_TESTS is the number of TestDeterminism* tests the tree holds. The gate
-# counts what each fresh process ran and refuses any other number, so a renamed or
+# counts what the fresh processes ran and refuses any other number, so a renamed or
 # unreachable test fails loudly instead of vanishing from a gate that says "agree".
 DETERMINISM_TESTS = 10
+# go test builds and links each package's tests once and hands the program to
+# this command, which starts it afresh 20 times and stops at the first failure.
+IN_FRESH_PROCESSES = sh -c 'for i in \$$(seq 20); do \"\$$0\" \"\$$@\" || exit 1; done'
 determinism:
-	@for i in $$(seq 1 20); do \
-	  out=$$($(GO) test ./... -count=1 -run TestDeterminism -v 2>&1) || { echo "$$out"; exit 1; }; \
-	  ran=$$(echo "$$out" | grep -cE '^=== RUN   TestDeterminism[^/]*$$'); \
-	  if [ "$$ran" -ne $(DETERMINISM_TESTS) ]; then \
-	    echo "determinism: process $$i ran $$ran TestDeterminism tests, expected $(DETERMINISM_TESTS) - a test was renamed, dropped or not reached"; exit 1; \
-	  fi; \
-	done; echo "determinism: 20/20 fresh processes agree, $(DETERMINISM_TESTS) tests each"
+	@out=$$($(GO) test ./... -count=1 -run TestDeterminism -v -exec "$(IN_FRESH_PROCESSES)" 2>&1) || { echo "$$out"; exit 1; }; \
+	ran=$$(echo "$$out" | grep -cE '^=== RUN   TestDeterminism[^/]*$$'); \
+	if [ "$$ran" -ne $$((20 * $(DETERMINISM_TESTS))) ]; then \
+	  echo "determinism: 20 processes ran $$ran TestDeterminism tests, expected 20 times $(DETERMINISM_TESTS) - a test was renamed, dropped or not reached"; exit 1; \
+	fi; echo "determinism: 20/20 fresh processes agree, $(DETERMINISM_TESTS) tests each"
 
 # Every package in PURE_PKGS must be at 100% statement coverage: every
 # statement of its coverage profile ran. The gate reads the profile itself,

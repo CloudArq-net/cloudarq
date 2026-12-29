@@ -108,10 +108,17 @@ var negatedPrincipalOperators = []string{
 // name; and a Deny on another action refuses no AWS principal's
 // sts:AssumeRole.
 func (s Statement) SparesAWSPrincipals() bool {
-	if s.Effect != trust.Deny || len(s.findings.widenings) > 0 || s.Actions.unknown || !s.Actions.covers(assumeRole) || len(s.Conditions.constraints) == 0 {
+	return s.spares(assumeRole, func(p principal) bool { return p.kind == principalAnyone }, SpareOf)
+}
+
+// spares reports whether the statement is a Deny read whole on action, of a
+// principal refuses holds, whose every condition is one read reads, under a
+// negated operator as AWS writes it.
+func (s Statement) spares(action string, refuses func(principal) bool, read func(operator, key string, values []string) (Spare, bool)) bool {
+	if s.Effect != trust.Deny || len(s.findings.widenings) > 0 || s.Actions.unknown || !s.Actions.covers(action) || len(s.Conditions.constraints) == 0 {
 		return false
 	}
-	if !slices.ContainsFunc(s.Principals.list, func(p principal) bool { return p.kind == principalAnyone && len(p.findings.widenings) == 0 }) {
+	if !slices.ContainsFunc(s.Principals.list, func(p principal) bool { return refuses(p) && len(p.findings.widenings) == 0 }) {
 		return false
 	}
 	for _, c := range s.Conditions.constraints {
@@ -119,11 +126,58 @@ func (s Statement) SparesAWSPrincipals() bool {
 		if c.repeated.message != "" || bad != nil || !slices.Contains(negatedPrincipalOperators, c.operator) {
 			return false
 		}
-		if _, ok := SpareOf(fold(c.operator), fold(c.key), texts); !ok {
+		if _, ok := read(fold(c.operator), fold(c.key), texts); !ok {
 			return false
 		}
 	}
 	return true
+}
+
+// TokenSpareOf is SpareOf for the tokens of an OIDC provider, issuer as the
+// parser spells it: the alternative a condition of a Deny spares its tokens
+// by, on a key of the provider's own, "using the name of the OIDC provider
+// (token.actions.githubusercontent.com) followed by a claim (:aud)"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html,
+// read 24 December 2026). Four operators are read: StringNotEquals and
+// StringNotLike, and each with IfExists, which refuses a request without
+// the key as the one without it does (Spare). Whether AWS documents the key
+// is not asked: a request that never carries it is refused, and one that
+// does is spared by its value alone. An empty value, which no page says
+// how AWS compares with a claim a token leaves out, settles nothing, nor
+// does one that may be a policy variable. Whom a value names is the rings'
+// to say.
+func TokenSpareOf(issuer trust.IssuerRef, operator, key string, values []string) (Spare, bool) {
+	host, provider := strings.CutPrefix(string(issuer), "https://")
+	claim, own := strings.CutPrefix(key, host+":")
+	base, _ := strings.CutSuffix(operator, "ifexists")
+	if !provider || !own || len(values) == 0 || base != "stringnotequals" && base != "stringnotlike" {
+		return Spare{}, false
+	}
+	sets := make([]eval.StringSet, 0, len(values))
+	for _, v := range values {
+		if v == "" || strings.Contains(v, "${") {
+			return Spare{}, false
+		}
+		if base == "stringnotlike" {
+			sets = append(sets, eval.Glob(v))
+		} else {
+			sets = append(sets, eval.Exact(v))
+		}
+	}
+	return Spare{Claim: trust.ClaimKey(claim), Values: joinAll(sets, eval.StringSet.Join)}, true
+}
+
+// SparesTokens is SparesAWSPrincipals for the tokens of an OIDC provider:
+// it reports whether the statement, a Deny, is read whole as sparing the
+// tokens of issuer by alternatives alone (TokenSpareOf). Its principal is
+// the provider itself: whether "*" reaches a provider's token no page read
+// says. Its actions, read whole, cover sts:AssumeRoleWithWebIdentity, the
+// action a token assumes a role through. Whether the provider is the one
+// an Allow names is said of the grant (refusingAs), not here.
+func (s Statement) SparesTokens(issuer trust.IssuerRef) bool {
+	return s.spares(assumeWithWebIdentity, func(p principal) bool { return p.kind == principalOIDC && p.issuer == issuer }, func(operator, key string, values []string) (Spare, bool) {
+		return TokenSpareOf(issuer, operator, key, values)
+	})
 }
 
 // partitions are the partitions an ARN is written in, as AWS lists "the

@@ -231,7 +231,7 @@ func (a *Answer) fixes(r *reading, p *placing) {
 			switch {
 			case pop.Place == ring.Platform:
 				fix = platformFix(&p.placed[i], pop)
-			case pop.Place == ring.Service, pop.Basis == ring.ServiceOrganisationWorkload:
+			case pop.Place == ring.Service, pop.Basis == ring.ServiceOrganisationWorkload && pop.Through == nil:
 				// a service's way in, whatever owner it is pinned to
 				fix = serviceFix(r, i, &p.placed[i], pop)
 			case pop.Place == ring.Outsider, pop.Place == ring.Yours, pop.Basis == ring.CallersNotFollowed:
@@ -253,8 +253,9 @@ func (a *Answer) fixes(r *reading, p *placing) {
 // other than "*", and candidates how many such grants there are up to and
 // including this one. The proof is made once a grant and kept in proof.
 func (r *reading) pinnedFix(i int, pop ring.Population, candidate bool, candidates int, p *placing, proof **Fix) *Fix {
+	owners := namedBy(pop)
 	var targets []ring.Owner
-	for _, o := range pop.Owners {
+	for _, o := range owners {
 		if o.Scope == ring.ScopeAccount {
 			targets = append(targets, o)
 		}
@@ -266,7 +267,7 @@ func (r *reading) pinnedFix(i int, pop ring.Population, candidate bool, candidat
 	case pop.Basis == ring.ControlledTenant || pop.Basis == ring.SAMLProvider:
 		return unproven(checkPrincipal, principalWords(r.written[i]))
 	case !candidate || len(targets) == 0:
-		return unproven(checkLeaf, leafWords(pop.Owners))
+		return unproven(checkLeaf, leafWords(owners))
 	case r.grants[i].Effect != trust.Allow:
 		return unproven(checkEffect, effectWords(r.statements[i]))
 	// The bounds count every grant read from an AWS principal, wherever it
@@ -281,6 +282,16 @@ func (r *reading) pinnedFix(i int, pop ring.Population, candidate bool, candidat
 		*proof = r.prove(i, targets, p)
 	}
 	return *proof
+}
+
+// namedBy are the owners a population's way in names itself: those it is
+// pinned to, or, placed with an Organization a service acts for, those its
+// conditions name (ring.Population.Named).
+func namedBy(pop ring.Population) []ring.Owner {
+	if pop.Through != nil {
+		return pop.Named
+	}
+	return pop.Owners
 }
 
 // prove makes the edit that removes the principal grant i was read from,
@@ -335,7 +346,7 @@ func (r *reading) check(i int, targets []ring.Owner, p *placing, edited []byte, 
 	if fault, ok := newAnomaly(r, again, true); ok {
 		return unproven(checkParse, faultWords(fault))
 	}
-	again.callers = r.callers
+	again.callers, again.path = r.callers, r.path
 	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	gone := r.goneWith(i)
 	var still []ring.Owner
@@ -391,7 +402,7 @@ func (r *reading) checkReplaced(i int, targets []ring.Owner, p *placing, replace
 	if fault, ok := newAnomaly(r, again, false); ok {
 		return unproven(checkParse, replacedFaultWords(fault))
 	}
-	again.callers = r.callers
+	again.callers, again.path = r.callers, r.path
 	placedAgain := again.place(p.declared, p.account, p.recognised...)
 	if slices.ContainsFunc(placedAgain, func(g placed) bool { return len(g.placement.Populations) > 0 }) {
 		return unproven(checkOwner, replacedLetsInWords())
@@ -508,7 +519,7 @@ func lettingIn(placed []placed, skip []int, targets []ring.Owner) []int {
 			continue
 		}
 		if slices.ContainsFunc(g.placement.Populations, func(pop ring.Population) bool {
-			return slices.ContainsFunc(pop.Owners, func(o ring.Owner) bool {
+			return slices.ContainsFunc(namedBy(pop), func(o ring.Owner) bool {
 				return slices.ContainsFunc(targets, func(t ring.Owner) bool { return sameOwner(o, t) })
 			})
 		}) {
@@ -695,16 +706,21 @@ func tenantClaims(g *placed) []string {
 // whose trust only the service can change, so no change is the account's
 // to make; and so does a service acting through its own role for the
 // Organization the account read is in, whose way in is pinned to that
-// Organization.
+// Organization. One that a condition of the statement holds to that
+// Organization is said to be held so (organisationFix), and of one that
+// never sends either key no condition on them is said to narrow it.
 func serviceFix(r *reading, i int, g *placed, pop ring.Population) *Fix {
 	if pop.Basis == ring.AnyService {
 		return inWords(spans(Span{Text: "Naming the one AWS service this role is for, in place of "}, Span{Text: `"*"`, Mark: "code"}, Span{Text: ", would shut every other service out; the engine does not prove that change yet."}))
 	}
 	service := Span{Text: strings.TrimPrefix(string(g.issuer), aws.ServiceIssuerPrefix), Mark: "code"}
+	if w, ok := aws.ServiceLinkedWorkloadOf(service.Text); ok && pop.Ground == ring.ServiceLinked {
+		return inWords(spans(service, Span{Text: " acts for " + accountsOwn(w) + " through this role, which AWS made for it; only the service can change its trust policy, and the engine proves no change to it."}))
+	}
 	if w, ok := aws.WorkloadOf(service.Text); ok && pop.Basis == ring.ServiceAccountWorkload {
 		return workloadFix(service, w)
 	}
-	w, held := aws.HeldWorkloadOf(service.Text)
+	w, held := g.facts.Held(service.Text)
 	if held && pop.Basis == ring.ServiceAccountWorkload {
 		if g.heldByStatement() {
 			return heldFix(service, w)
@@ -712,11 +728,14 @@ func serviceFix(r *reading, i int, g *placed, pop ring.Population) *Fix {
 		// placed so by passing (aws.Passed), as a workload is
 		return workloadFix(service, w)
 	}
+	if pop.Basis == ring.ServiceOrganisationWorkload && !g.facts.ServiceLinked {
+		return organisationFix(service, g.facts)
+	}
 	if pop.Basis == ring.ServiceOrganisationWorkload {
 		return inWords(spans(service, Span{Text: " acts through this role, which AWS made for it, for the AWS Organization this account is in; only the service can change its trust policy, and the engine proves no change to it."}))
 	}
-	if w, ok := aws.ServiceLinkedWorkloadOf(service.Text); ok && pop.Ground == ring.ServiceLinked {
-		return inWords(spans(service, Span{Text: " acts for " + accountsOwn(w) + " through this role, which AWS made for it; only the service can change its trust policy, and the engine proves no change to it."}))
+	if g.facts.SourceKeys(service.Text) == aws.SourceKeysNeverSent {
+		return inWords(append(append(spans(service), neverSends()...), Span{Text: ", so a condition on either cannot hold it to this account's own resources; the engine proves no change to this policy that does."}))
 	}
 	read := sourcesRead(g.issuer, g.facts)
 	for _, k := range r.lay.statements[r.statements[i]].keys {
@@ -730,6 +749,24 @@ func serviceFix(r *reading, i int, g *placed, pop ring.Population) *Fix {
 		}
 	}
 	return inWords(spans(Span{Text: "Where "}, service, Span{Text: " sends "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", a condition on it naming this account keeps the service acting for this account's own resources; the engine does not prove that change yet."}))
+}
+
+// organisationFix is the fix of a service whose statement holds it to the
+// Organization the account read is in by a condition on aws:SourceOrgID:
+// what would hold it to the account instead, unless it never sends the key
+// that does.
+func organisationFix(service Span, facts ring.Facts) *Fix {
+	acts := spans(service, Span{Text: " acts for the AWS Organization this account is in by this statement, as its condition on "}, Span{Text: "aws:SourceOrgID", Mark: "code"}, Span{Text: " holds it; "})
+	if facts.SourceKeys(service.Text) == aws.SourceKeysNeverSent {
+		return inWords(append(append(append(acts, Span{Text: "it"}), neverSends()...), Span{Text: ", so the engine proves no change to this policy that holds it to this account's own resources."}))
+	}
+	return inWords(append(acts, Span{Text: "where the service sends "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: ", a condition on it naming this account keeps the service acting for this account's own resources, and the engine does not prove that change yet."}))
+}
+
+// neverSends is that a service sends neither of the two keys, after its
+// name.
+func neverSends() []Span {
+	return spans(Span{Text: " sends neither "}, Span{Text: "aws:SourceAccount", Mark: "code"}, Span{Text: " nor "}, Span{Text: "aws:SourceArn", Mark: "code"})
 }
 
 // workloadFix is the fix of a service the table of workloads lists, or of

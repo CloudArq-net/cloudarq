@@ -1603,7 +1603,8 @@ func TestSoundnessOracleOnOrganisationPaths(t *testing.T) {
 // pins nothing, ForAllValues, an operator with no set prefix, an IfExists,
 // or a * in the organisation's place, to a policy whose conditions on the
 // key pin no organisation never changes any grant's place or state,
-// whatever is declared. Such a
+// whatever is declared; a form that fails where the key is absent takes the
+// AWS services' grant away whole, since none of them sends it. Such a
 // form standing without a pin may hold of a principal in no organisation,
 // which carries no path: ForAllValues holds where the key is absent, and
 // that a principal in no organisation passes it is the finding, so it
@@ -1656,6 +1657,11 @@ func TestAFormThatPinsNothingLeavesAPolicyWithNoPinInPlace(t *testing.T) {
 			return
 		}
 		dAfter, grantsAfter := parse(t, after)
+		if !strings.Contains(added, "ForAllValues") && !strings.Contains(added, "IfExists") {
+			// a form that needs the key shuts out every AWS service, which
+			// sends none, and with them the face of "*" they come in by
+			grants = slices.DeleteFunc(grants, func(g trust.Grant) bool { return g.Issuer == "" })
+		}
 		if len(grants) != len(grantsAfter) {
 			t.Fatalf("%s holds %d grants, and with %s %d", before, len(grants), added, len(grantsAfter))
 		}

@@ -1018,7 +1018,10 @@ func outward(before, after Placement) bool {
 // principals of one issuer are told apart by nothing their grants carry,
 // and the engine orders grants by what they admit, so a condition can make
 // two of them trade places; every pairing is tried, and a statement
-// projects a handful of grants.
+// projects a handful of grants. A grant after the edit that pairs with none
+// before it is a way in the edit opened, and one way alone can be shut
+// whole by a condition: that of AWS's services through "*", which a
+// condition on aws:PrincipalOrgID that needs its key keeps out.
 func pairOutward(before, after []trust.Grant, from, to []Placement) ([]int, bool) {
 	pairing := make([]int, len(before))
 	used := make([]bool, len(after))
@@ -1039,7 +1042,39 @@ func pairOutward(before, after []trust.Grant, from, to []Placement) ([]int, bool
 		}
 		return false
 	}
-	return pairing, len(before) == len(after) && pair(0)
+	if !pair(0) {
+		return pairing, false
+	}
+	for k, g := range after {
+		if !used[k] && (g.Issuer != "" || !slices.Equal(to[k].Places, []Place{Service})) {
+			return pairing, false
+		}
+	}
+	return pairing, true
+}
+
+// TestRemovingTheOrganizationsConditionOpensAWayToServices keeps, as a
+// fixed case, the draw TestRemovingAConditionNeverMovesAGrantInward failed
+// on once in some hundred runs: "*" held to the reader's Organization is
+// theirs, and no AWS service gets in; without the condition anyone on AWS
+// and every service does. That is a way in opened, and no grant moved
+// inward. Adding the condition back takes a way in away, which the law of
+// removal does not hold of, and pairOutward says so.
+func TestRemovingTheOrganizationsConditionOpensAWayToServices(t *testing.T) {
+	s := policyStatement{sid: "S1", effect: "Allow", principal: `"*"`, action: `"sts:AssumeRole"`, conditions: []policyCondition{{"StringEquals", "aws:PrincipalOrgID", []string{"o-a1b2c3d4e5"}}}}
+	declared := declare(t, "aws:o-a1b2c3d4e5")
+	heldGrants, held := placeAll(t, renderPolicy(t, []policyStatement{s}), declared)
+	s.conditions = nil
+	openGrants, open := placeAll(t, renderPolicy(t, []policyStatement{s}), declared)
+	if len(held) != 1 || !slices.Equal(held[0].Places, []Place{Yours}) || len(open) != 2 {
+		t.Fatalf("held to the Organization %v, and open %v; want one way in, yours, and two", held, open)
+	}
+	if _, ok := pairOutward(heldGrants, openGrants, held, open); !ok {
+		t.Errorf("removing the condition moved a grant inward: before %v, after %v", held, open)
+	}
+	if _, ok := pairOutward(openGrants, heldGrants, open, held); ok {
+		t.Errorf("adding it passed for a removal: before %v, after %v", open, held)
+	}
 }
 
 // githubKey prefixes the condition keys of the claims GitHub's tokens carry.

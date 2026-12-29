@@ -1,5 +1,281 @@
 # Changelog
 
+## v0.8.2
+
+- **An identity provider is the host its name begins with, whatever the rest of the name holds.** A
+  role that trusts `oidc-provider/idp.example.com/x://token.actions.githubusercontent.com` trusts
+  whoever runs `idp.example.com`, who may give a token any subject. Everything before the first `://`
+  was taken for a scheme, wherever it stood, so the provider was read as GitHub's: held to
+  `repo:acme/app:ref:refs/heads/main` under its own key, with `github:acme` declared, the role read
+  "Nothing outside your company can assume this role." and passed `--fail-on outsider`, `platform`
+  and `anyone`. More than one slash at the end was taken off too, and
+  `token.actions.githubusercontent.com//` read the same.
+  A scheme is now `http` or `https`, in any case, before `://` at the very start of the name, and one
+  slash is taken off the end only where it is the only one. AWS holds a provider's name without its
+  scheme, so any other word there may be its host: `ai://token.actions.githubusercontent.com` is a
+  provider at the host `ai`, and was read as GitHub's. AWS says of a provider's name that "letter
+  case and any trailing slash are kept exactly as they appear in the provider URL"
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html). Any
+  other name is kept whole, and is an issuer nobody surveyed: neither the platform it holds nor a
+  tenant of it, whatever subject is pinned under it, and such a role reads "Not ruled out: anyone."
+  A federated identity credential's issuer, a Google Cloud provider's, both in a Terraform plan or
+  state, and a token's `iss` are read by the same rule. An issuer declared as yours begins with
+  `https://`, and is a tenant's only where it is the tenant's whole name. A name written as a host and a path, with or
+  without `https://` before it and one slash after it, is read as it was. **Versions v0.1.0 to v0.8.1
+  could say that nothing outside your company can get in when somebody could: where the name of the
+  provider trusted holds a known platform's after `://`, or a known platform's before two slashes.**
+- **A condition key that may be of the principal's provider or of another is not known.** A
+  provider's name is plain where it is a host of letters, digits and `-` between single dots, one at
+  least, the last label beginning with a letter, with no port, and then a path, if any, of letters,
+  digits, `-`, `.`, `_` and `~`, no segment of it empty or ending in a dot. A key names a provider
+  plainly where one colon follows such a name, and then a claim written as such a path is, whose
+  first character after any digits is a letter, `-`, `_` or `~`. One slash at the end of each
+  provider's name is set aside; then the key is another provider's for certain only where both are
+  plain and differ. Where they differ and one of them is not plain, or they differ by that slash
+  alone, no page read says whose the key is: `idp.example.com:aud` under a role that trusts
+  `oidc-provider/idp.example.com/` or `oidc-provider/idp.example.com:8443`, or a key that writes the
+  provider's whole ARN. A key in the form of AWS's own, as `aws:SourceIp`, is read as it was. AWS
+  says of a provider's name that "letter case and any trailing slash are kept exactly as they appear
+  in the provider URL"
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html). A
+  condition on a key that lacks the slash of the principal's name was read as none, "Anyone on
+  GitHub can assume this role.", and two that no one value meets as letting nobody in, "Nothing
+  outside your company can assume this role." Whom a condition on such a key lets in is now not
+  known, and a note names the key and the provider. So with two providers' names. A Deny on a
+  provider that may be one an Allow names, and that no Allow names as the Deny does, is not applied
+  and says so, in a note that names both without their accounts' numbers. `--narrow` proves nothing
+  that rests on the two being two. `--token` does not say "Not admitted" on the issuer alone where
+  it may be the grant's. With an Allow of every principal, a Deny on `idp.example.com/` and a token
+  of `https://idp.example.com`, `--token` said "Refused"; it now says that the Deny may refuse it,
+  in the answer and in that grant's own paragraph. With a Deny on `idp.example.com:8443` and a token
+  of `https://idp.example.com:8443`, that paragraph said "Refused" too; it now says "Not excluded,
+  and not proven refused: the token may come through a provider of another name." Beside a Deny that
+  refuses the token, an Allow with a claim the token leaves open "may admit it", where the answer
+  said "admits it". A Deny with two conditions on one claim that no one value meets was said not to
+  refuse a token that carries the claim as a list; it now "may refuse it", since AWS documents no
+  rule for such a claim and one member may meet each, but not where the Deny writes its provider with
+  a slash at the end or a scheme before it. Not mended: `--token` still says "Admitted"
+  where the Allow's provider and the token's issuer differ by one slash at the end, and "Refused" of a token that names no issuer where
+  a Deny is on one plain provider and the Allow on another. Nor is a Deny one slash away from the
+  token set apart where another Deny refuses the token for certain: with an Allow of `"Federated": "*"`
+  and Denies on `idp.example.com/` and `idp.example.com`, a token of `https://idp.example.com` is
+  "Refused by grants 2 and 3, though grant 1 admits it.", where the last Deny alone is sure. Corpus
+  cases 24 and 32.
+- **A policy open to a whole platform beside a Deny of every owner but those it names is not read as
+  anyone.** A role that trusts every token of GitHub Actions or HCP Terraform, beside a Deny that refuses
+  each one whose `sub`, or another claim that names its owner, is not one owner's, read "Anyone on GitHub
+  can assume this role." It now reads "Not ruled out: the GitHub owners this policy does not
+  refuse.", and the statement says that "another one refuses every owner but those it names, and who is
+  left is not worked out". One that leaves an enterprise or a repository by its number alone names no
+  owner, so there the statement says that "another one refuses some of them, and who is left is not worked
+  out". Beside another platform that isn't ruled out, each is named by its own Deny. It holds only where
+  the Deny is read whole and names whom it leaves: one that spares a person, by `actor` or `actor_id`, or
+  whose pattern others can meet, leaves anyone, and reads as before. `repo:acme*` is one, and so is
+  `repo:*@123456/*`, which a branch named `x@123456/y` in anyone's repository meets.
+- **A role you hand to an AWS service reads as working for this account.** A role in a scanned account
+  that trusts one of nine services AWS's own pages say you pass it to (API Gateway, AWS Batch,
+  EventBridge, EventBridge Scheduler, Glue, RDS's Enhanced Monitoring, S3, S3 Batch Operations and Step
+  Functions) has basis `service-account-workload`, and its line says who can make the service act, as far
+  as AWS's pages say. Of API Gateway, EventBridge, Glue and S3: "can assume this role, for this account's
+  own resources. Who can make it act is not read, and it could be somebody outside this account." Of AWS
+  Batch, EventBridge Scheduler, RDS's Enhanced Monitoring and Step Functions: "can assume this role, for
+  this account's own resources. AWS gives other accounts no way to make it act directly. Who in this
+  account can is not read." Of S3 Batch Operations: "can assume this role for resources in this account; who
+  can make it act, in this account or outside it, is not read." IAM lets a role be passed only to a service of
+  its own account, so whose resources the service acts for is known. Each was read for that second thing
+  too: `testdata/aws-services/handed.json` holds, for each, whether another account or somebody outside can
+  set it going, in AWS's words with the day, and
+  `scripts/aws-services/check.py` holds every sentence to AWS's page as it stands. CodeBuild was read and
+  left out, since a stranger's pull request can choose what it runs.
+- **A condition only narrows whom such a service works for, and the answer says how each does.** Held to
+  this account by `aws:SourceAccount` or `aws:SourceArn`, the service works for this account, whatever
+  stands beside it. Held to this account's Organization by `aws:SourceOrgID`, it works for the whole
+  Organization, and the answer asks about it once. That condition says whose resource the service works
+  for, not who sets it going, so the service keeps its own line beside the Organization's, which still says
+  that who can make it act is not read, also once you say the Organization is yours.
+  **With `--fail-on outsider`, a role that trusts API Gateway, EventBridge, Glue, S3 or S3 Batch
+  Operations on that condition now exits 3 where it exited 0**; say that the Organization is yours, with
+  `--owner aws:<organization>`, and it exits 0. Step Functions, EventBridge Scheduler, AWS Batch and
+  RDS's Enhanced Monitoring, whose own pages show their requests naming the role's account, still work
+  for this account there, and held to another account alone let nobody in. Under any other condition,
+  one that names another account or another Organization, one on `aws:SourceOrgPaths` or
+  `sts:ExternalId`, or one that isn't read, whose resources the service acts for is not known, and the
+  answer names each such condition and the accounts and Organizations it names.
+- **More of the roles AWS makes are placed.** AWS's own roles for AWS Batch, EKS, EventBridge, Lambda and
+  IAM Roles Anywhere read as acting for this account, and those for CloudTrail, CloudTrail's event data
+  stores, CloudFormation StackSets, Resource Explorer and Service Quotas as acting for the Organization a
+  scan read, as Trusted Advisor's does. In an account that AWS answered is in no Organization, each of
+  these acts for that account alone.
+- **A role AWS made is no longer read as one you passed to a service.** AWS's own role for EC2 read as
+  handed over by you. A policy pasted alone does not say whether AWS made its role, and for EC2 the answer
+  turns on it, so there it reads "ec2.amazonaws.com can assume this role; for whom, and who can make it act,
+  a policy alone does not say."
+- **A role AWS made says why more is not known of it.** Where the service acts for an Organization and
+  the scan could not say which the account is in, the role's `managed` caption says that AWS refused to
+  tell, or that the scan does not say. AWS Config's and GuardDuty's say that an account outside the
+  Organization may make the service act too, by an authorization or an invitation this account accepted.
+- **A service that acts for your Organization says so in two short sentences.** "The service acts for this
+  account's AWS Organization, through this role, which AWS made for it. Who in the Organization can make
+  it act is not read." That line of the answer no longer says that whoever makes it act is in that
+  Organization.
+- **All of this is read for the partition `aws` alone.** AWS's pages were read there and not for China or
+  the US government, so an account in either answers as before, but for the keys a service never sends,
+  below, and its answer says where it is in a new member, `partition`, written only where it is not
+  `aws`. One thing holds in each partition: a role on the path AWS keeps for its own is never read as one
+  you passed to EC2, Lambda or ECS.
+- **`scripts/aws-services/check.py` says when AWS adds a service.** It reads the services AWS's reference
+  says a role is passed to, 190 on 28 December 2026 (`testdata/aws-services/passed.json`), and names one
+  that is new: a role trusting it stays not known until its pages are read. The sentences the tables rest
+  on are written from the tables themselves, in `testdata/aws-services/cited.json`.
+- **A door held to your Organization no longer lists AWS services among those it lets in.** An AWS
+  service's request never carries `aws:PrincipalOrgID` or `aws:PrincipalOrgPaths`, so a condition that
+  needs one of them lets no service in. A role that trusts `"*"` on such a condition read "A named
+  outsider can assume this role; so can cloud services.", and now reads "A named outsider can assume this
+  role." A role that trusts a named service on it, Lambda for one, reads that nobody gets in through that
+  statement, and why, and so does `"*"` on that condition beside one on `aws:SourceAccount`, or another
+  key that only a service sends: no request meets both. API Gateway sends neither `aws:SourceAccount`
+  nor `aws:SourceArn` when it assumes a role, so a condition on either keeps it out, one that names your
+  own account too, and the answer says so. AWS says this of API Gateway in its main partition, in China
+  and in Europe. It does not say it for the US government, and we have read no page for its isolated
+  partitions, so a scanned account in either reads as before. A policy pasted alone does not say which
+  partition its role is in, so it is read as one of the main partition. If yours is in the US
+  government's or an isolated one, the answer can say that API Gateway is kept out where AWS does not
+  say so. A form that holds without its key, `StringEqualsIfExists` for one, reads as before. The note
+  is of a new kind, `condition-never-met`.
+  **With `--fail-on anyone`, a role that met the gate only through those services now exits 0 where it
+  exited 3**; `--fail-on outsider` still exits 3 on it.
+- **A role that trusts StackSets' own role is placed with your AWS Organization.** AWS CloudFormation
+  StackSets makes a role in each account it deploys to that trusts one role AWS made in the account that
+  manages the Organization. Such a role read as open to that account, and once you said that the
+  Organization is yours, as "Not ruled out: anyone", through the role it trusts. It now reads
+  "aws:<organization> can make stacksets.cloudformation.amazonaws.com assume this role", with basis
+  `service-organisation-workload`, and asks whether every account of that Organization is yours. Saying
+  that the managing account is not yours leaves the role open to that account. Saying that the
+  Organization is not yours and that account is leaves it not known, since the member accounts
+  registered to manage StackSets are not read. The ARN must be exactly that role's, and the bundle must
+  say which account manages the Organization. **Once you say that the Organization is yours,
+  `--fail-on-unknown`, `--fail-on outsider` and `--fail-on anyone` exit 0 on such a role, where each
+  exited 3.**
+- **`cloudarq oracle`: check the engine's answers about trust policies with AWS's own reasoner.**
+  `cloudarq oracle write <directory> --out <file>` reads each role trust policy of a directory and
+  writes one file of IAM Access Analyzer calls, two a policy: does the answer show everyone the
+  policy lets in, and does it show anyone the policy does not. It prints how many calls that is and
+  what AWS charges for them first, and past 300 writes no file unless `--max-calls` allows it. You
+  make the calls with the AWS CLI, in an account of your own kept for testing, and
+  `cloudarq oracle score <calls> <replies>` counts what came back: unsafe, where the engine may show
+  fewer than AWS lets in; safe over-report; and not compared, which is never a pass. Ten calls whose
+  right answer is certain check the check, and it exits 3 unless they come back right and nothing
+  is unsafe. The command holds no credential and makes no call.
+- **Which keys each SAML sign-in provider signs with.** `cloudarq-collect aws` now also asks
+  `iam:ListSAMLProviders`, and `iam:GetSAMLProvider` of each provider, and keeps in `saml_providers` its
+  entity ID, the host people sign in at, a SHA-256 fingerprint of every public key its metadata names for
+  signing people in, and in `other_keys` one of every other key it holds, with the place it stands in, so
+  that one Okta set up in several accounts can be told from another of the same name. The metadata itself,
+  which names its contact people, is not kept. Metadata that cannot be read whole gives no key, and the
+  provider says why in `keys_not_read`. The findings carry the same, and no role's answer changes.
+  Credentials without the two permissions still read the account: the refusal is a line in `refused`, the
+  run exits 3, as for any other, and `cloudarq admits --fail-on-unknown` then exits 3 on its bundle.
+- **A file carries AWS's hour, not the computer's.** `cloudarq-collect aws` now takes `collected_at` from
+  AWS's answer to `sts:GetCallerIdentity`, the first call it names. A file made on a computer with a slow
+  clock used to count as older than one made before it, so a door opened in between could go unseen
+  where the two were compared. No call is added. Where AWS's answer gives no hour, the computer's is
+  used, as before.
+- **An empty audience admits no token, and the grant says why.** A value of `""` on `aud` under
+  a plain `StringEquals` or `StringLike` is left out of what the grant admits, for GitHub and HCP
+  Terraform, read through an IAM OpenID Connect provider, whose client IDs AWS gives as 1 to 255
+  characters long, and for an identity pool, whose ID AWS gives as at least one. An issuer whose
+  tokens' claims are not read, GitLab among them, answers as before. Alone it admits nobody, exactly;
+  beside a client ID it is dropped. Either way the grant carries the note `empty-audience`, which
+  names the fact it rests on. Before, `""` was a value, and the way in met the rules its subject
+  met. Google, Facebook and Amazon keep `""` as a value, and every other operator, `oaud` among
+  the keys, reads it as before. This rests on AWS's documented lengths. A provider with no client ID
+  at all can be made, though: tried on AWS with GitHub's tokens, it let none of them in.
+- **A Deny that refuses no token no longer turns off what is found in GitHub's subject.** One read
+  exactly that refuses none, as one on `aud` `""` alone, kept a policy from meeting
+  `github/any-repository`, `github/any-branch` and `github/branch-pattern`.
+- **An empty value is quoted.** A grant's sentence writes `""` where a value is empty, rather
+  than nothing between two spaces, and quotes a value that holds a quote mark, as the claims table
+  does, so a value that is the two characters `""` reads `"\"\""` and not as an empty one.
+
+AWS: when each role was last used.
+
+- **When each role was last used, and by which services.** `cloudarq-collect` does not yet read which
+  Regions an account has enabled, so from a bundle it writes no role is said unused for 90 days and no
+  removal is offered. `cloudarq-collect aws --last-use` asks `iam:GetRole` of each role, keeping when
+  AWS last recorded it used, in which Region, and its permissions boundary, and runs IAM's service
+  last-accessed job for it, keeping every service its policies allow with when AWS last recorded the
+  role used with it. A role read from such a bundle carries `use` and `services` beside its answer,
+  each with a sentence, and its findings' `used` input says `no` where it went unused, `not-known`
+  where it was used, since which way in was used needs CloudTrail events, which are not read, and
+  `not-read` only where its use was not read. A role whose last use or services were not read says why
+  itself, in `last_use_not_read` and `services_not_read`, in the bundle and in the findings: `limits`
+  holds nothing of last use, a refused call stays a line in `refused`, and a role deleted since it was
+  listed or a job that failed leaves the read whole, exit 0. A job can name uses of other roles than
+  its own. Where a use that a job names, of whichever role, shows that the role's old last use is not
+  its latest, that last use can be left out, and `last_use_not_read` says why. A last use that is kept
+  is the one `iam:GetRole` gave, and a job may have recorded a later one. A job AWS names for two
+  roles may be read for neither, and a use that only it names is then not seen. A role is said unused
+  for 90 days only where the bundle's `regions` holds every Region the account has enabled and AWS
+  lists each as tracking a role's use
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_last-accessed.html, read
+  2026-12-21), over the 90 days that end four hours before the read, since "Recent activity usually
+  appears within four hours"
+  (https://docs.aws.amazon.com/IAM/latest/APIReference/API_GenerateServiceLastAccessedDetails.html,
+  read 2026-12-22), and only where a last-accessed job of the bundle ended, which shows AWS's own
+  time: a clock ahead of AWS's, on the machine that read it, would make a use look older. Without
+  `regions` whether it went unused is not known, and the sentence says why. So it is where two facts
+  of the bundle cannot both be true, unless they are of what AWS recorded and a use within the 90 days
+  is on record, which says it was used: a role used before it was made; a service used after the
+  role's last use, or beside none recorded, by more than AWS's own delay explains; a list of Regions
+  that lacks one AWS documents, or one a use is recorded in, or holds another partition's; a
+  last-accessed job that ended more than a day from the time the bundle says it was read, or that AWS
+  answered as completed and with an error; two roles listed under one ID or one name, or a role under
+  no ID. The sentence names both facts. Where a last-accessed job ended less than a day before the
+  time the bundle says it was read, that time is from a clock ahead of AWS's, and the days are counted
+  from the job's end, which each sentence that counts them says. A clock up to a day behind AWS's is
+  not made up for: a role last used up to a day before the 90 days is then said used within them. A
+  role that was assumed and tried no service may have left no record, which a role said unused says
+  too. A role made within the 90 days is never said unused for them, and one whose making has no date
+  is not known. A role said unused also carries a `removal`, unless its trust already lets no one in
+  or IAM no longer held the role: the trust policy that lets no one in, proven by reading it again,
+  offered and never applied, apart from the fixes that narrow a way in, saying what the use leaves
+  open, what the change stops and how to put the trust back; or `unproven` and why. What is proven is
+  that nobody can assume the role then, not that nothing needs it. A re-mark keeps `used` as the scan
+  said it. A role's services are kept only where GetRole, asked after its last-accessed job was read,
+  answers the role listed, and where the job's answer does not contradict itself. A call refused for
+  one role is asked of the rest still, until it is refused for ten in a row. Corpus cases 17, 18 and
+  19.
+- **A bundle of 400 roles that each used 450 services is within the 64 MB `cloudarq` reads of one.**
+  `cloudarq-collect` writes no bundle past that: it says its size and the bound, and exits 1. Where the
+  services that `--last-use` adds are what take it past, it writes the bundle without any of them, each
+  role saying so in `services_not_read`, and exits as it would have. Each role keeps its permissions
+  boundary, always, and its last use: that goes only where the services recorded a later one, and then
+  the role says that, in `last_use_not_read`. Where the bundle is still past it, it writes the one of a
+  run without `--last-use`, byte for byte, says so in one line on standard error, and exits as that run
+  does. A bundle of more than 5,000 roles is no longer refused as
+  more than IAM holds in one account, since its quota can be raised
+  (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html, read 2026-12-22). A
+  collection with `--last-use` has 30 minutes, and one without still has 10.
+
+Not corrected in this release:
+
+- A condition on a date is not worked out. A role that let somebody in only until a day now past still
+  reads as open to them, and the answer says the date was not evaluated.
+- The finding `github/any-branch` isn't always there when any branch can get in. It can be missing
+  where a Deny, or a condition other than the one on the audience, stands beside the pattern; where a
+  star ends the repository's name, as `repo:acme/app*`; where the policy writes the owner with its
+  number, as `acme@123456`; or where you declare the owner in other letters than the policy uses. The
+  statement's own line still says which tokens it lets in.
+- A Deny on every principal is not applied to whoever a sign-in provider vouches for. Where a role
+  trusts GitHub, say, beside a Deny with `"Principal": "*"`, the answer can still begin "Anyone on
+  GitHub can assume this role." The Deny's own paragraph says that it was not applied. A Deny that
+  names the provider, and holds no condition, is applied.
+- A role can trust every account of your AWS Organization, or, with `"Principal": "*"`, your own
+  account and another one by `aws:PrincipalAccount`. Where another role of your account is open to
+  more people, whoever gets into that one may go on into this one, and the answer does not say so.
+  Look at the other role's own answer. Once you say that the Organization is yours, the answer for a
+  role that trusts it begins "Not ruled out: anyone".
+
 ## v0.8.1
 
 What was given, said before any answer.

@@ -531,9 +531,11 @@ type sweptPrincipal struct {
 // in a role's session. A caller of "*" may hold any. A caller who signs in
 // presents one provider's token, which holds that provider's keys and no
 // other's, and a service signs in through none. A key AWS fills may be held
-// beside any of them.
+// beside any of them, but for the organization's: a service is in none
+// (organisationKeys).
 func sweptPrincipals(key sweptKey) []sweptPrincipal {
 	ownIsHost, filledByAWS, inSession := !strings.ContainsAny(key.provider, "/:"), key.provider == "", !key.notInSession
+	ofTheOrganisation := filledByAWS && strings.HasPrefix(strings.ToLower(key.name), "aws:principalorg")
 	another := "token.actions.githubusercontent.com"
 	if key.provider == another {
 		another = "accounts.google.com"
@@ -552,7 +554,7 @@ func sweptPrincipals(key sweptKey) []sweptPrincipal {
 		{`AWS "*"`, `{"AWS": "*"}`, true},
 		{"another provider", `{"Federated": "arn:aws:iam::111122223333:oidc-provider/` + another + `"}`, filledByAWS},
 		{"a SAML provider", `{"Federated": "arn:aws:iam::111122223333:saml-provider/idp"}`, filledByAWS},
-		{"a service", `{"Service": "ec2.amazonaws.com"}`, filledByAWS},
+		{"a service", `{"Service": "ec2.amazonaws.com"}`, filledByAWS && !ofTheOrganisation},
 		{"a canonical user", `{"CanonicalUser": "a-canonical-user"}`, true},
 	}
 	if !filledByAWS {

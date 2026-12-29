@@ -29,12 +29,14 @@ import (
 // several, or writes more than one member a policy would be read from, is
 // named, with what to paste instead, and no grant is read from it. A JSON
 // object that writes a Statement is a policy, whatever else it writes, and
-// is read as one, as before. One that writes none is no policy, since
+// is read as one, as before, unless every statement of it is a permissions
+// policy's (permitsAlone). One that writes none is no policy, since
 // IAM's grammar requires it, so no member it writes is read as a
 // statement; a Statement list with nothing in it is still read, and its
 // answer says the policy holds no statement. What a wrapper holds where
-// the policy is written is held to the same rules, and is never unwrapped
-// again: a get-role written inside a get-role is no policy.
+// the policy is written is that role's trust policy, whatever its
+// statements say, and is held to the other rules here. It is never
+// unwrapped again: a get-role written inside a get-role is no policy.
 
 // pasteGetRole is the one command every refusal here ends on: its output
 // is read whole, its policy unwrapped.
@@ -130,6 +132,12 @@ func recogniseObject(raw []byte) given {
 		return given{policy: raw}
 	}
 	if top.has("Statement") {
+		if permitsAlone(top) {
+			// bytes the policy reader refuses are refused in its words
+			if _, err := readPolicy(raw); err == nil {
+				return shapeNamed("This is " + permissionsWords)
+			}
+		}
 		return given{policy: raw}
 	}
 	// A trust policy is answered from one place it is written, so where
@@ -194,7 +202,7 @@ func after(raw []byte, subject string) string {
 	if d.Decode(&first) != nil {
 		return ""
 	}
-	rest := bytes.TrimLeft(raw[d.InputOffset():], " \t\r\n")
+	rest := jsonread.AfterSpace(raw[d.InputOffset():])
 	if len(rest) == 0 {
 		return ""
 	}
@@ -239,7 +247,44 @@ const resourcePolicy = "This is the shape aws s3api get-bucket-policy, aws kms g
 // permissionsPolicy refuses the output of a command that returns a
 // policy saying what a role can do, which is not who can assume it.
 func permissionsPolicy(command string) given {
-	return shapeNamed("This is the output of " + command + ": a permissions policy. It says what the role can do, not who can get in. " + pasteGetRole)
+	return shapeNamed("This is the output of " + command + ": " + permissionsWords)
+}
+
+// permissionsWords name a permissions policy, and say what to paste instead.
+const permissionsWords = "a permissions policy. It says what the role can do, not who can get in. " + pasteGetRole
+
+// permitsAlone is whether a policy, by its top-level members, is a
+// permissions policy and no role's trust policy: it holds a statement, and
+// every one names a resource and writes no member but those IAM's grammar
+// gives a statement that names no principal. IAM refuses a trust policy
+// that names a resource or no principal, so no role has this one. A
+// statement that writes any other member, a principal misspelled among
+// them, may be meant for a trust policy, and the policy is read as one.
+func permitsAlone(top topMembers) bool {
+	for _, m := range top {
+		if m.name != "Version" && m.name != "Id" && m.name != "Statement" {
+			return false
+		}
+	}
+	written := top.member("Statement")
+	statements, listed := elementsAt(written.value, written.at)
+	if !listed {
+		statements = []topMember{written}
+	}
+	for _, s := range statements {
+		statement, ok := topOf(s.value)
+		if !ok || !statement.has("Resource") && !statement.has("NotResource") {
+			return false
+		}
+		for _, m := range statement {
+			switch m.name {
+			case "Sid", "Effect", "Action", "NotAction", "Resource", "NotResource", "Condition":
+			default:
+				return false
+			}
+		}
+	}
+	return len(statements) > 0
 }
 
 // unwrapRole reads the output of aws iam get-role.
@@ -440,7 +485,7 @@ func topAt(raw []byte, base int) (topMembers, bool) {
 	if t, err := d.Token(); err != nil || t != json.Delim('}') {
 		return nil, false
 	}
-	if len(bytes.TrimLeft(raw[d.InputOffset():], " \t\r\n")) != 0 {
+	if len(jsonread.AfterSpace(raw[d.InputOffset():])) != 0 {
 		return nil, false
 	}
 	return out, true
@@ -652,7 +697,6 @@ func hasPrefixFold(b []byte, prefix string) bool {
 // comment opens a YAML document or writes a mapping key.
 func looksLikeYAML(text string) bool {
 	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimRight(line, "\r")
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue

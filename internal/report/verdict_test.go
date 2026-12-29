@@ -2,6 +2,8 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +30,89 @@ func TestAVerdictNeverReadsWhatItDoesNotKnowAsNearer(t *testing.T) {
 	}
 	if (Verdict{Reaches: true, Outermost: ring.People}).Meets(ring.Yours, true, false) {
 		t.Errorf("the ring of people meets a threshold at yours")
+	}
+}
+
+// TestAGateReadsWhatTheFindingsSay: the gate and the reason a role has no
+// answer come from an answer with no fix said of it, and the findings from
+// one with them. Over every role of every bundle of the corpus, with its
+// owners, with none and with owners past their bounds, which no answer is
+// given for, the two say the same, so a gate passes no bundle its findings
+// would stop.
+func TestAGateReadsWhatTheFindingsSay(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join(testdata, "bundles", "*", "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pastTheirBounds := []byte(strings.Repeat("1", 513))
+	answers, unread := 0, 0
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := ReadBundle(raw)
+		if err != nil {
+			continue
+		}
+		owners, err := os.ReadFile(filepath.Join(filepath.Dir(path), "owners.txt"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		for _, declared := range [][]byte{nil, owners, pastTheirBounds} {
+			var want Verdict
+			for _, role := range b.Roles {
+				said := b.AnswerFor(role, declared)
+				if got := b.WhyUnread(role, declared); got != said.Error {
+					t.Errorf("%s, %s: no answer because %q, and the findings say %q", path, role.Name, got, said.Error)
+				}
+				want = want.join(said.bundled())
+				answers++
+				if said.Error != "" {
+					unread++
+				}
+			}
+			want = want.ofBundle(len(b.Refused) > 0 || len(b.Limits) > 0, b.RolesNotWhole())
+			if got := b.Verdict(declared); got != want {
+				t.Errorf("%s: the gate reads %+v, and the findings say %+v", path, got, want)
+			}
+		}
+	}
+	if answers < 150 || unread < 50 {
+		t.Fatalf("%d answers held against each other, %d of them refused, fewer than the corpus's bundles give", answers, unread)
+	}
+	t.Logf("%d answers held against each other, %d of them refused", answers, unread)
+}
+
+// TestAGateFollowsTheAccountsOwnRoles: a role that trusts only a role of
+// its own account is as open as that one. Behind one a user of the account
+// may use, a gate reads the account's own; behind one another company may
+// use, anyone, not known; and behind one only a declared owner's builds may
+// use, that owner's, which is followed with the owners the gate was given.
+func TestAGateFollowsTheAccountsOwnRoles(t *testing.T) {
+	trusts := func(name, principal string) BundleRole {
+		return BundleRole{Name: name, Arn: roleARN(name), Document: []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"` + principal + `"},"Action":"sts:AssumeRole"}]}`)}
+	}
+	for _, c := range []struct {
+		name, first string
+		want        Verdict
+	}{
+		{"a user of the account", "arn:aws:iam::" + bundleAccount + ":user/ada", Verdict{Reaches: true, Outermost: ring.Yours}},
+		{"another company", "arn:aws:iam::222233330000:root", Verdict{Reaches: true, Outermost: ring.Anyone, NotExact: true}},
+	} {
+		b := Bundle{Account: bundleAccount, Partition: "aws", Roles: []BundleRole{trusts("entry", c.first), trusts("behind", roleARN("entry"))}}
+		if got := b.Verdict(nil); got != c.want {
+			t.Errorf("behind a role %s may use, the gate reads %+v, want %+v", c.name, got, c.want)
+		}
+	}
+
+	builds := []byte(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::` + bundleAccount + `:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},"StringLike":{"token.actions.githubusercontent.com:sub":"repo:acme/app:*"}}}]}`)
+	b := Bundle{Account: bundleAccount, Partition: "aws", Roles: []BundleRole{{Name: "ci", Arn: roleARN("ci"), Document: builds}, trusts("admin", roleARN("ci"))}}
+	if got := b.Verdict([]byte("github:acme")); got.NotExact || got.Outermost != ring.Yours {
+		t.Errorf("behind a role a declared owner's builds may use, the gate reads %+v, want no one outside", got)
+	}
+	if got := b.Verdict(nil); got.Outermost != ring.Anyone {
+		t.Errorf("with no owner declared the gate reads %+v, so declaring one is not what this measures", got)
 	}
 }
 

@@ -97,9 +97,10 @@ type notFollowed struct {
 const accountReadFollowed = false
 
 // following is the callers of a bundle's roles with the owners declared:
-// every role answered once, each grant to a role of the bundle taken as
-// the reader's, which says whose own grants let someone outside in and
-// which roles of the bundle each trusts; then those followed (reachedFrom).
+// every role answered once with no fix (Bundle.unfixed), each grant to a
+// role of the bundle taken as the reader's, which says whose own grants let
+// someone outside in and which roles of the bundle each trusts; then those
+// followed (reachedFrom).
 func (b Bundle) following(owners []byte) *callers {
 	c := &callers{byARN: map[string]int{}, byName: map[string]int{}}
 	for i, role := range b.Roles {
@@ -114,11 +115,13 @@ func (b Bundle) following(owners []byte) *callers {
 	}
 	own, who, trusts := make([]bool, len(b.Roles)), make([]string, len(b.Roles)), make([][]int, len(b.Roles))
 	for i, role := range b.Roles {
-		a, p := answerPlacedIn(role.Document, owners, b.Account, b.Partition, b.recognised(), b.rcpsDoNotApply(role), b.inNoOrganisation(), c)
+		a, p := b.unfixed(role, owners, c)
 		v := a.bundled()
 		own[i] = v.NotExact || v.Reaches && v.Outermost < ring.Yours
 		who[i] = assumedBy(a)
-		trusts[i] = c.trusted(p, b.Account)
+		var through bool
+		trusts[i], through = c.trusted(p, b.Account)
+		own[i] = own[i] || through
 	}
 	c.reach = reachedFrom(own, who, trusts)
 	return c
@@ -126,11 +129,13 @@ func (b Bundle) following(owners []byte) *callers {
 
 // trusted are the roles of the bundle a role's grants let in as the
 // reader's, placed with every such grant taken as the reader's: those
-// followed. A role not placed lets in none.
-func (c *callers) trusted(p *placing, account string) []int {
-	var out []int
+// followed; and whether one lets in a service through a role of another
+// account (ring.Population.Through), who makes which act is not read, so
+// that a role trusting this one is not followed. A role not placed lets in
+// none.
+func (c *callers) trusted(p *placing, account string) (out []int, through bool) {
 	if p == nil {
-		return out
+		return nil, false
 	}
 	for _, g := range p.placed {
 		if g.grant == nil || g.issuer != aws.AWSPrincipalIssuer {
@@ -138,6 +143,7 @@ func (c *callers) trusted(p *placing, account string) []int {
 		}
 		terms := g.grant.Admits.Terms()
 		for _, pop := range g.placement.Populations {
+			through = through || pop.Through != nil
 			if pop.Place != ring.Yours {
 				continue
 			}
@@ -146,7 +152,7 @@ func (c *callers) trusted(p *placing, account string) []int {
 			}
 		}
 	}
-	return out
+	return out, through
 }
 
 // reachedFrom is, for each of a bundle's roles, whether someone outside the
@@ -222,7 +228,9 @@ func (c *callers) follow(g trust.Grant, placement ring.Placement, account string
 	terms := g.Admits.Terms()
 	var out []notFollowed
 	for _, pop := range placement.Populations {
-		if pop.Place != ring.Yours || c != nil && slices.Contains(c.proven, pop.Term) {
+		// a service acting for the reader's Organization is no principal to
+		// follow
+		if pop.Place != ring.Yours || pop.Through != nil || c != nil && slices.Contains(c.proven, pop.Term) {
 			continue
 		}
 		if why, followed := c.caller(terms[pop.Term], pop, account); !followed {

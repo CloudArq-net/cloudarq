@@ -1,0 +1,24 @@
+read as an aws trust policy · version 2012-10-17 · 347 bytes · 18 lines · 1 statement
+sha256 b03137a6039e4f79201cb74e3a713d6bb98e6ea8da065ef20c98657a28a422ae
+
+Nothing outside your company can assume this role.
+
+  Anyone                exact    No grant is placed with people who have no account anywhere.
+  Anyone on a platform  exact    No grant is placed at a whole platform.
+  A named outsider      exact    No grant is placed with a named outsider.
+  Your pipelines        exact    No grant is confined to owners declared as yours.
+  Your people           exact    No grant trusts a SAML provider declared as yours.
+
+Grant 1 admits nobody, so it is in no ring.
+This can narrow the rings and was not read: the organisation's resource control policies.
+
+grant 1 of 1 · statement[0] "GatewayOfThisAccount" · Allow · aws:service:apigateway.amazonaws.com · nobody
+This statement admits nobody through apigateway.amazonaws.com: apigateway.amazonaws.com's request never carries "aws:SourceAccount", and the condition on it fails without it, so this statement lets nobody assume the role through this principal.
+
+notes
+  1  apigateway.amazonaws.com is an AWS service principal; who can make it act, or receives its session, is not read
+     anomaly · service-principal · Service · statement[0].Principal
+  2  apigateway.amazonaws.com's request never carries "aws:SourceAccount", and the condition on it fails without it, so this statement lets nobody assume the role through this principal
+     anomaly · condition-never-met · aws:SourceAccount · statement[0].Condition
+
+statement[0] "GatewayOfThisAccount" · offset 50 · 290 bytes · lines 4-16 · issuer at line 7 Principal · sha256 711c5421b5f9ba7193c1a99616b21c2c75dff6bb30ae1654f20c8552480200e0

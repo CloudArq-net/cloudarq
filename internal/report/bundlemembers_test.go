@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
+	"maps"
 	"math/bits"
 	"math/rand/v2"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CloudArq-net/cloudarq/internal/eval"
+	"github.com/CloudArq-net/cloudarq/internal/jsonread/jsonreadtest"
 )
 
 // The members a collector newer than this engine may write, which no reader
@@ -33,7 +35,9 @@ var unknownMembers = []struct {
 	value any
 }{
 	{"x_unknown", "1"},
-	{"RoleLastUsed", map[string]any{"LastUsedDate": "2026-10-01T00:00:00Z", "Region": "us-east-1"}},
+	// GetRole's permissions boundary, which nothing reads yet; its last use,
+	// RoleLastUsed, the reader reads (use.go)
+	{"PermissionsBoundary", map[string]any{"PermissionsBoundaryType": "Policy", "PermissionsBoundaryArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"}},
 	{"tags", []any{map[string]any{"Key": "owner", "Value": "github:acme"}}},
 }
 
@@ -362,18 +366,38 @@ func TestEveryMemberTheAWSCollectorWritesIsReadWithoutRefusal(t *testing.T) {
 	marker, description := "next", "deploys"
 	raw := bundleOf(t, func(b map[string]any) {
 		organizationMember(management, nil)(b)
+		// what account:ListRegions answers, with --last-use
+		withRegions(nil, everyRegion()...)(b)
+		// a sign-in provider whose keys were read, and one whose were not
+		b["saml_providers"] = []any{oktaProvider("other_keys", []any{"signature:" + keyOf("2")}), map[string]any{"Arn": oktaARN + "2", "keys_not_read": "iam:GetSAMLProvider was not answered"}}
 		page := at(b, "pages", 0).(map[string]any)
 		page["Marker"] = marker
 		role := at(page, "Roles", 0).(map[string]any)
 		role["Description"], role["MaxSessionDuration"] = description, 3600
+		// what GetRole and the last-accessed job answer, with --last-use
+		role["RoleLastUsed"] = map[string]any{"LastUsedDate": "2026-09-29T09:30:05Z", "Region": "eu-west-1"}
+		role["PermissionsBoundary"] = map[string]any{"PermissionsBoundaryType": "Policy", "PermissionsBoundaryArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"}
+		role["ServiceLastAccessedDetails"] = map[string]any{"JobCompletionDate": "2026-10-02T18:00:09Z", "ServicesLastAccessed": []any{
+			map[string]any{"ServiceNamespace": "s3", "ServiceName": "Amazon S3", "LastAuthenticated": "2026-09-29T09:30:05Z", "LastAuthenticatedRegion": "eu-west-1"},
+		}}
+		// and why either was not read, which a collector writes in its place
+		role["last_use_not_read"], role["services_not_read"] = "iam:GetRole was not answered", "its last-accessed job failed, and AWS said no more"
 	}, testRole{"deploy", githubTrust}, testRole{"team/ci", githubTrust})
 	var b map[string]any
 	if err := json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
+	provider := maps.Clone(at(b, "saml_providers", 0).(map[string]any))
+	maps.Copy(provider, at(b, "saml_providers", 1).(map[string]any))
 	levels := map[string]map[string]any{
-		"Bundle": b, "Organization": at(b, "organization").(map[string]any), "Page": at(b, "pages", 0).(map[string]any),
+		"SAMLProvider": provider,
+		"Bundle":       b, "Organization": at(b, "organization").(map[string]any), "Page": at(b, "pages", 0).(map[string]any),
 		"Role": at(b, "pages", 0, "Roles", 0).(map[string]any), "Refused": at(b, "refused", 0).(map[string]any),
+		"RoleLastUsed":               at(b, "pages", 0, "Roles", 0, "RoleLastUsed").(map[string]any),
+		"PermissionsBoundary":        at(b, "pages", 0, "Roles", 0, "PermissionsBoundary").(map[string]any),
+		"ServiceLastAccessedDetails": at(b, "pages", 0, "Roles", 0, "ServiceLastAccessedDetails").(map[string]any),
+		"ServiceLastAccessed":        at(b, "pages", 0, "Roles", 0, "ServiceLastAccessedDetails", "ServicesLastAccessed", 0).(map[string]any),
+		"Region":                     at(b, "regions", 0).(map[string]any),
 	}
 	for typ, names := range written {
 		level, ok := levels[typ]
@@ -671,7 +695,9 @@ func TestTheAWSCaseWalkRefusesWhatItCannotStepThrough(t *testing.T) {
 // named with a long s, with an escape, with distinct runes of two bytes, or
 // with a byte that is not UTF-8 cost the walk 2.6, 2.9, 3.1 and 4.3 times
 // the bundle; each is held to what it was measured to cost, rounded up to
-// the next whole multiple of the bundle: 3, 3, 4 and 5 times.
+// the next whole multiple of the bundle: 3, 3, 4 and 5 times. Where jsonread
+// reads as encoding/json itself, whose decoder makes a token of every name
+// and number, they cost 14.0, 12.1, 19.1 and 21.2 times, held the same way.
 func TestTheAWSCaseWalkCostsABoundedMultipleOfAnyNames(t *testing.T) {
 	raw, err := os.ReadFile("../../testdata/bundles/01-aws-service-linked-roles/bundle.json")
 	if err != nil {
@@ -692,12 +718,16 @@ func TestTheAWSCaseWalkCostsABoundedMultipleOfAnyNames(t *testing.T) {
 		said  string
 		name  func(int) []byte
 		times uint64
+		older uint64
 	}{
-		{"a long s", func(i int) []byte { return strconv.AppendInt([]byte("ſ"), int64(i), 10) }, 3},
-		{"an escape", func(i int) []byte { return strconv.AppendInt([]byte(`\u00e9`), int64(i), 10) }, 3},
-		{"distinct runes of two bytes", twoBytes, 4},
-		{"a byte that is not UTF-8", func(i int) []byte { return strconv.AppendInt([]byte{0x80}, int64(i), 10) }, 5},
+		{"a long s", func(i int) []byte { return strconv.AppendInt([]byte("ſ"), int64(i), 10) }, 3, 15},
+		{"an escape", func(i int) []byte { return strconv.AppendInt([]byte(`\u00e9`), int64(i), 10) }, 3, 13},
+		{"distinct runes of two bytes", twoBytes, 4, 20},
+		{"a byte that is not UTF-8", func(i int) []byte { return strconv.AppendInt([]byte{0x80}, int64(i), 10) }, 5, 22},
 	} {
+		if !jsonreadtest.OverJSONText {
+			c.times = c.older
+		}
 		bundle := slices.Concat([]byte("{"), members(250_000, c.name), raw[bytes.IndexByte(raw, '{')+1:])
 		var before, after runtime.MemStats
 		runtime.GC()

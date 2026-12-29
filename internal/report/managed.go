@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/CloudArq-net/cloudarq/internal/parse/aws"
+	"github.com/CloudArq-net/cloudarq/internal/ring"
 	"github.com/CloudArq-net/cloudarq/internal/trust"
 )
 
@@ -54,13 +55,12 @@ const serviceLinkedPath = "/aws-service-role/"
 // admits that service and nobody else. A bundle is a file, and a path in
 // one is a claim, so the claim is held to the trust the role carries: a
 // role on that path whose trust admits anyone beside the service is not
-// explained, and neither is one whose path is not known. organisation is
-// the AWS Organization the bundle holds the role's account in
-// (ring.HeldIn), "" where it holds it in none, which the caption names
-// where the service acts for it (managedWords); inNone is whether AWS
-// answered that the account is in no Organization, which the caption
-// says where that makes the service act for the account alone.
-func managedBy(path *string, document []byte, organisation string, inNone bool) *Managed {
+// explained, and neither is one whose path is not known. in is what the
+// bundle says of the role's account, and refused whether
+// AWS refused to say which AWS Organization it is in: the caption says
+// whom the service acts for by the one, and why that is not known by the
+// other (managedWords).
+func managedBy(path *string, document []byte, in ring.Facts, refused bool) *Managed {
 	if path == nil {
 		return nil
 	}
@@ -72,7 +72,7 @@ func managedBy(path *string, document []byte, organisation string, inNone bool) 
 	if !ok || service == "" || strings.Contains(service, "/") || !admitsOnly(document, service) {
 		return nil
 	}
-	sentence, caption := managedWords(service, organisation, inNone)
+	sentence, caption := managedWords(service, in, refused)
 	return &Managed{By: "aws", Service: service, Sentence: sentence, Caption: caption}
 }
 

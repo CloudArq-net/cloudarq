@@ -1,0 +1,2207 @@
+[
+ {
+  "name": "each role its own reason",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "whole",
+       "RoleId": "AROAWHOLE",
+       "Arn": "arn:aws:iam::123456789012:role/whole",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "whole,",
+       "RoleId": "AROAWHOLE,",
+       "Arn": "arn:aws:iam::123456789012:role/whole,",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "gone",
+       "RoleId": "AROAGONE",
+       "Arn": "arn:aws:iam::123456789012:role/gone",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "IAM no longer held this role when iam:GetRole was asked of it",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "refused",
+       "RoleId": "AROAREFUSED",
+       "Arn": "arn:aws:iam::123456789012:role/refused",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "nothing",
+       "RoleId": "AROANOTHING",
+       "Arn": "arn:aws:iam::123456789012:role/nothing",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole answered without a role",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "again",
+       "RoleId": "AROAAGAIN",
+       "Arn": "arn:aws:iam::123456789012:role/again",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole answered another role than the one listed",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "moved",
+       "RoleId": "AROAMOVED",
+       "Arn": "arn:aws:iam::123456789012:role/moved",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole answered without the Arn this role is listed with",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-id",
+       "RoleId": "",
+       "Arn": "arn:aws:iam::123456789012:role/no-id",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "it is listed without a RoleId, so whether iam:GetRole answered the same role is not known",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-last-use",
+       "RoleId": "AROANO-LAST-USE",
+       "Arn": "arn:aws:iam::123456789012:role/no-last-use",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       },
+       "last_use_not_read": "iam:GetRole answered no RoleLastUsed"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-region",
+       "RoleId": "AROANO-REGION",
+       "Arn": "arn:aws:iam::123456789012:role/no-region",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       },
+       "last_use_not_read": "iam:GetRole answered a last use in a Region that is not a Region's name"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-date",
+       "RoleId": "AROANO-DATE",
+       "Arn": "arn:aws:iam::123456789012:role/no-date",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       },
+       "last_use_not_read": "iam:GetRole answered a last use with a Region and no date"
+      },
+      {
+       "Path": "/",
+       "RoleName": "used-later",
+       "RoleId": "AROAUSED-LATER",
+       "Arn": "arn:aws:iam::123456789012:role/used-later",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "its last-accessed job, which is not kept, recorded it used later than iam:GetRole answered",
+       "services_not_read": "its last-accessed job failed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "used-both",
+       "RoleId": "AROAUSED-BOTH",
+       "Arn": "arn:aws:iam::123456789012:role/used-both",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2026-07-14T18:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job failed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed) and recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "used-both-refused",
+       "RoleId": "AROAUSED-BOTH-REFUSED",
+       "Arn": "arn:aws:iam::123456789012:role/used-both-refused",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2026-07-14T18:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied, and its last-accessed job recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "hours-later",
+       "RoleId": "AROAHOURS-LATER",
+       "Arn": "arn:aws:iam::123456789012:role/hours-later",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job failed, and AWS said no more, and recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "hours-later-marker",
+       "RoleId": "AROAHOURS-LATER-MARKER",
+       "Arn": "arn:aws:iam::123456789012:role/hours-later-marker",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a marker for a next page and no more to come, and recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "hours-later-error",
+       "RoleId": "AROAHOURS-LATER-ERROR",
+       "Arn": "arn:aws:iam::123456789012:role/hours-later-error",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed) and recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "used-undated",
+       "RoleId": "AROAUSED-UNDATED",
+       "Arn": "arn:aws:iam::123456789012:role/used-undated",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "its last-accessed job, which is not kept, recorded it used and not when",
+       "services_not_read": "its last-accessed job failed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "gone-before",
+       "RoleId": "AROAGONE-BEFORE",
+       "Arn": "arn:aws:iam::123456789012:role/gone-before",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "IAM no longer held this role when its last-accessed job was asked for"
+      },
+      {
+       "Path": "/",
+       "RoleName": "gone-throughout",
+       "RoleId": "AROAGONE-THROUGHOUT",
+       "Arn": "arn:aws:iam::123456789012:role/gone-throughout",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "IAM no longer held this role when iam:GetRole was asked of it",
+       "services_not_read": "IAM no longer held this role when its last-accessed job was asked for"
+      },
+      {
+       "Path": "/",
+       "RoleName": "not-started",
+       "RoleId": "AROANOT-STARTED",
+       "Arn": "arn:aws:iam::123456789012:role/not-started",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-job",
+       "RoleId": "AROANO-JOB",
+       "Arn": "arn:aws:iam::123456789012:role/no-job",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails answered without a job"
+      },
+      {
+       "Path": "/",
+       "RoleName": "two-a",
+       "RoleId": "AROATWO-A",
+       "Arn": "arn:aws:iam::123456789012:role/two-a",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS named its last-accessed job for another role too"
+      },
+      {
+       "Path": "/",
+       "RoleName": "two-b",
+       "RoleId": "AROATWO-B",
+       "Arn": "arn:aws:iam::123456789012:role/two-b",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS named its last-accessed job for another role too"
+      },
+      {
+       "Path": "/",
+       "RoleName": "not-answered",
+       "RoleId": "AROANOT-ANSWERED",
+       "Arn": "arn:aws:iam::123456789012:role/not-answered",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "failed",
+       "RoleId": "AROAFAILED",
+       "Arn": "arn:aws:iam::123456789012:role/failed",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job failed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "failed-silent",
+       "RoleId": "AROAFAILED-SILENT",
+       "Arn": "arn:aws:iam::123456789012:role/failed-silent",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job failed, and AWS said no more"
+      },
+      {
+       "Path": "/",
+       "RoleName": "status",
+       "RoleId": "AROASTATUS",
+       "Arn": "arn:aws:iam::123456789012:role/status",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job answered a status IAM does not document: STOPPED by arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-status",
+       "RoleId": "AROANO-STATUS",
+       "Arn": "arn:aws:iam::123456789012:role/no-status",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job answered a status IAM does not document: none"
+      },
+      {
+       "Path": "/",
+       "RoleName": "with-error",
+       "RoleId": "AROAWITH-ERROR",
+       "Arn": "arn:aws:iam::123456789012:role/with-error",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-end",
+       "RoleId": "AROANO-END",
+       "Arn": "arn:aws:iam::123456789012:role/no-end",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed without the date it completed"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-list",
+       "RoleId": "AROANO-LIST",
+       "Arn": "arn:aws:iam::123456789012:role/no-list",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed without a list of services"
+      },
+      {
+       "Path": "/",
+       "RoleName": "lost-use",
+       "RoleId": "AROALOST-USE",
+       "Arn": "arn:aws:iam::123456789012:role/lost-use",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed without a use it listed while it ran"
+      },
+      {
+       "Path": "/",
+       "RoleName": "before-made",
+       "RoleId": "AROABEFORE-MADE",
+       "Arn": "arn:aws:iam::123456789012:role/before-made",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed before it was made"
+      },
+      {
+       "Path": "/",
+       "RoleName": "two-times",
+       "RoleId": "AROATWO-TIMES",
+       "Arn": "arn:aws:iam::123456789012:role/two-times",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed at two times"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-marker",
+       "RoleId": "AROANO-MARKER",
+       "Arn": "arn:aws:iam::123456789012:role/no-marker",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a page truncated and no marker for the next"
+      },
+      {
+       "Path": "/",
+       "RoleName": "marker",
+       "RoleId": "AROAMARKER",
+       "Arn": "arn:aws:iam::123456789012:role/marker",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a marker for a next page and no more to come"
+      },
+      {
+       "Path": "/",
+       "RoleName": "twice",
+       "RoleId": "AROATWICE",
+       "Arn": "arn:aws:iam::123456789012:role/twice",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with the service ec2 listed twice"
+      },
+      {
+       "Path": "/",
+       "RoleName": "another",
+       "RoleId": "AROAANOTHER",
+       "Arn": "arn:aws:iam::123456789012:role/another",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of the service s3 by another than this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "older",
+       "RoleId": "AROAOLDER",
+       "Arn": "arn:aws:iam::123456789012:role/older",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of the service s3 from before the role was made"
+      },
+      {
+       "Path": "/",
+       "RoleName": "undated",
+       "RoleId": "AROAUNDATED",
+       "Arn": "arn:aws:iam::123456789012:role/undated",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of a service and no date"
+      },
+      {
+       "Path": "/",
+       "RoleName": "action",
+       "RoleId": "AROAACTION",
+       "Arn": "arn:aws:iam::123456789012:role/action",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of an action of the service ec2 later than of the service"
+      },
+      {
+       "Path": "/",
+       "RoleName": "nobody",
+       "RoleId": "AROANOBODY",
+       "Arn": "arn:aws:iam::123456789012:role/nobody",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of the service s3 and not whose it was"
+      },
+      {
+       "Path": "/",
+       "RoleName": "none-counted",
+       "RoleId": "AROANONE-COUNTED",
+       "Arn": "arn:aws:iam::123456789012:role/none-counted",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job completed with a use of the service s3 and a count of none who used it"
+      },
+      {
+       "Path": "/",
+       "RoleName": "after-the-end",
+       "RoleId": "AROAAFTER-THE-END",
+       "Arn": "arn:aws:iam::123456789012:role/after-the-end",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "its last-accessed job, which is not kept, recorded it used later than iam:GetRole answered",
+       "services_not_read": "its last-accessed job completed with a use of the service s3 after the job ended"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-namespace",
+       "RoleId": "AROANO-NAMESPACE",
+       "Arn": "arn:aws:iam::123456789012:role/no-namespace",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job listed a service with no namespace, or one that is not a service's"
+      },
+      {
+       "Path": "/",
+       "RoleName": "no-name",
+       "RoleId": "AROANO-NAME",
+       "Arn": "arn:aws:iam::123456789012:role/no-name",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job listed the service ec2 with no name, or one longer than 256 bytes"
+      },
+      {
+       "Path": "/",
+       "RoleName": "service-region",
+       "RoleId": "AROASERVICE-REGION",
+       "Arn": "arn:aws:iam::123456789012:role/service-region",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job listed the service ec2 in a Region that is not a Region's name"
+      },
+      {
+       "Path": "/",
+       "RoleName": "many",
+       "RoleId": "AROAMANY",
+       "Arn": "arn:aws:iam::123456789012:role/many",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job listed more than 2000 services"
+      },
+      {
+       "Path": "/",
+       "RoleName": "pages",
+       "RoleId": "AROAPAGES",
+       "Arn": "arn:aws:iam::123456789012:role/pages",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job answered more than 10 pages of services"
+      },
+      {
+       "Path": "/",
+       "RoleName": "named",
+       "RoleId": "AROANAMED",
+       "Arn": "arn:aws:iam::123456789012:role/named",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       },
+       "last_use_not_read": "another role's last-accessed job recorded it used later than iam:GetRole answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "naming",
+       "RoleId": "AROANAMING",
+       "Arn": "arn:aws:iam::123456789012:role/naming",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job failed with the error code ServiceFailure and the message not allowed for arn:aws:iam::123456789012:user/(removed)"
+      },
+      {
+       "Path": "/",
+       "RoleName": "undated-early",
+       "RoleId": "AROAUNDATED-EARLY",
+       "Arn": "arn:aws:iam::123456789012:role/undated-early",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "ec2",
+          "ServiceName": "Amazon EC2",
+          "LastAuthenticated": "2025-11-12T08:00:00Z",
+          "LastAuthenticatedRegion": "us-east-1"
+         }
+        ]
+       },
+       "last_use_not_read": "its last-accessed job recorded it used and not when"
+      },
+      {
+       "Path": "/",
+       "RoleName": "running",
+       "RoleId": "AROARUNNING",
+       "Arn": "arn:aws:iam::123456789012:role/running",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "its last-accessed job was still running after 58s of waiting"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "Unanswered",
+     "message": "AWS answered without a job"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "Unanswered",
+     "message": "AWS answered without a role"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "starting a job refused of ten in a row",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r4",
+       "RoleId": "AROAR4",
+       "Arn": "arn:aws:iam::123456789012:role/r4",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r5",
+       "RoleId": "AROAR5",
+       "Arn": "arn:aws:iam::123456789012:role/r5",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r6",
+       "RoleId": "AROAR6",
+       "Arn": "arn:aws:iam::123456789012:role/r6",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r7",
+       "RoleId": "AROAR7",
+       "Arn": "arn:aws:iam::123456789012:role/r7",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r8",
+       "RoleId": "AROAR8",
+       "Arn": "arn:aws:iam::123456789012:role/r8",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r9",
+       "RoleId": "AROAR9",
+       "Arn": "arn:aws:iam::123456789012:role/r9",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r10",
+       "RoleId": "AROAR10",
+       "Arn": "arn:aws:iam::123456789012:role/r10",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r11",
+       "RoleId": "AROAR11",
+       "Arn": "arn:aws:iam::123456789012:role/r11",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r12",
+       "RoleId": "AROAR12",
+       "Arn": "arn:aws:iam::123456789012:role/r12",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "reading a job refused of ten in a row",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r4",
+       "RoleId": "AROAR4",
+       "Arn": "arn:aws:iam::123456789012:role/r4",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r5",
+       "RoleId": "AROAR5",
+       "Arn": "arn:aws:iam::123456789012:role/r5",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r6",
+       "RoleId": "AROAR6",
+       "Arn": "arn:aws:iam::123456789012:role/r6",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r7",
+       "RoleId": "AROAR7",
+       "Arn": "arn:aws:iam::123456789012:role/r7",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r8",
+       "RoleId": "AROAR8",
+       "Arn": "arn:aws:iam::123456789012:role/r8",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r9",
+       "RoleId": "AROAR9",
+       "Arn": "arn:aws:iam::123456789012:role/r9",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r10",
+       "RoleId": "AROAR10",
+       "Arn": "arn:aws:iam::123456789012:role/r10",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "AWS refused iam:GetServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r11",
+       "RoleId": "AROAR11",
+       "Arn": "arn:aws:iam::123456789012:role/r11",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "iam:GetServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r12",
+       "RoleId": "AROAR12",
+       "Arn": "arn:aws:iam::123456789012:role/r12",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "iam:GetServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "GetRole refused of ten in a row",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r4",
+       "RoleId": "AROAR4",
+       "Arn": "arn:aws:iam::123456789012:role/r4",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r5",
+       "RoleId": "AROAR5",
+       "Arn": "arn:aws:iam::123456789012:role/r5",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r6",
+       "RoleId": "AROAR6",
+       "Arn": "arn:aws:iam::123456789012:role/r6",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r7",
+       "RoleId": "AROAR7",
+       "Arn": "arn:aws:iam::123456789012:role/r7",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r8",
+       "RoleId": "AROAR8",
+       "Arn": "arn:aws:iam::123456789012:role/r8",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r9",
+       "RoleId": "AROAR9",
+       "Arn": "arn:aws:iam::123456789012:role/r9",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r10",
+       "RoleId": "AROAR10",
+       "Arn": "arn:aws:iam::123456789012:role/r10",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r11",
+       "RoleId": "AROAR11",
+       "Arn": "arn:aws:iam::123456789012:role/r11",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role",
+       "services_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role, and nothing a last-accessed job answers is kept without its answer"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r12",
+       "RoleId": "AROAR12",
+       "Arn": "arn:aws:iam::123456789012:role/r12",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role",
+       "services_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role, and nothing a last-accessed job answers is kept without its answer"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "every call refused",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r4",
+       "RoleId": "AROAR4",
+       "Arn": "arn:aws:iam::123456789012:role/r4",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r5",
+       "RoleId": "AROAR5",
+       "Arn": "arn:aws:iam::123456789012:role/r5",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r6",
+       "RoleId": "AROAR6",
+       "Arn": "arn:aws:iam::123456789012:role/r6",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r7",
+       "RoleId": "AROAR7",
+       "Arn": "arn:aws:iam::123456789012:role/r7",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r8",
+       "RoleId": "AROAR8",
+       "Arn": "arn:aws:iam::123456789012:role/r8",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r9",
+       "RoleId": "AROAR9",
+       "Arn": "arn:aws:iam::123456789012:role/r9",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "AWS refused iam:GetRole with the code AccessDenied",
+       "services_not_read": "AWS refused iam:GenerateServiceLastAccessedDetails with the code AccessDenied"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r10",
+       "RoleId": "AROAR10",
+       "Arn": "arn:aws:iam::123456789012:role/r10",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role",
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r11",
+       "RoleId": "AROAR11",
+       "Arn": "arn:aws:iam::123456789012:role/r11",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role",
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r12",
+       "RoleId": "AROAR12",
+       "Arn": "arn:aws:iam::123456789012:role/r12",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole failed for 10 roles in a row before this one, so it was not asked of this role",
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails failed for 10 roles in a row before this one, so it was not asked of this role"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "AccessDenied",
+     "message": "User: arn:aws:iam::123456789012:user/(removed) is not authorized"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "the time ended as a job was started",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole was not answered",
+       "services_not_read": "iam:GetServiceLastAccessedDetails was not answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "iam:GenerateServiceLastAccessedDetails was not answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GenerateServiceLastAccessedDetails was asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GenerateServiceLastAccessedDetails was asked of this role"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GenerateServiceLastAccessedDetails",
+     "code": "Unanswered",
+     "message": "operation error IAM: GenerateServiceLastAccessedDetails, https response error StatusCode: 0, RequestID: , canceled, context canceled"
+    },
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "Unanswered",
+     "message": "operation error IAM: GetServiceLastAccessedDetails, context canceled"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "Unanswered",
+     "message": "operation error IAM: GetRole, context canceled"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "the time ended as a job was read",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole was not answered",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "iam:GetServiceLastAccessedDetails was not answered"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GetServiceLastAccessedDetails was asked of this role"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GetServiceLastAccessedDetails was asked of this role"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GetServiceLastAccessedDetails",
+     "code": "Unanswered",
+     "message": "operation error IAM: GetServiceLastAccessedDetails, https response error StatusCode: 0, RequestID: , canceled, context canceled"
+    },
+    {
+     "call": "iam:GetRole",
+     "code": "Unanswered",
+     "message": "operation error IAM: GetRole, context canceled"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "the time ended as GetRole was asked",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "ServiceLastAccessedDetails": {
+        "JobCompletionDate": "2026-10-02T18:00:09Z",
+        "ServicesLastAccessed": [
+         {
+          "ServiceNamespace": "s3",
+          "ServiceName": "Amazon S3"
+         }
+        ]
+       }
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "iam:GetRole was not answered",
+       "services_not_read": "iam:GetRole did not answer the role listed, so what its last-accessed job answered is not kept"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r2",
+       "RoleId": "AROAR2",
+       "Arn": "arn:aws:iam::123456789012:role/r2",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GetRole was asked of this role, and nothing a last-accessed job answers is kept without its answer"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r3",
+       "RoleId": "AROAR3",
+       "Arn": "arn:aws:iam::123456789012:role/r3",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "last_use_not_read": "the run ended before iam:GetRole was asked of this role",
+       "services_not_read": "the run ended before iam:GetRole was asked of this role, and nothing a last-accessed job answers is kept without its answer"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [
+    {
+     "call": "iam:GetRole",
+     "code": "Unanswered",
+     "message": "operation error IAM: GetRole, https response error StatusCode: 0, RequestID: , canceled, context canceled"
+    }
+   ],
+   "limits": []
+  }
+ },
+ {
+  "name": "the services left out of a bundle too large",
+  "bundle": {
+   "format": "cloudarq.collect/v1",
+   "provider": "aws",
+   "account": "123456789012",
+   "partition": "aws",
+   "alias": "production",
+   "organization": {
+    "status": "member",
+    "id": "o-exampleorgid",
+    "arn": "arn:aws:organizations::111122223333:organization/o-exampleorgid",
+    "management_account": "111122223333",
+    "management_account_arn": "arn:aws:organizations::111122223333:account/o-exampleorgid/111122223333",
+    "feature_set": "ALL"
+   },
+   "collected_at": "2026-10-02T18:00:00Z",
+   "collector": "cloudarq-collect test",
+   "pages": [
+    {
+     "Roles": [
+      {
+       "Path": "/",
+       "RoleName": "r0",
+       "RoleId": "AROAR0",
+       "Arn": "arn:aws:iam::123456789012:role/r0",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "the services of every role would have made the bundle larger than the 64 MB cloudarq reads, so it holds none"
+      },
+      {
+       "Path": "/",
+       "RoleName": "r1",
+       "RoleId": "AROAR1",
+       "Arn": "arn:aws:iam::123456789012:role/r1",
+       "CreateDate": "2024-01-02T03:04:05Z",
+       "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:acme/app+infra:ref:refs/heads/main & <tag>\"}}}]}",
+       "MaxSessionDuration": 3600,
+       "RoleLastUsed": {
+        "LastUsedDate": "2025-11-12T08:00:00Z",
+        "Region": "us-east-1"
+       },
+       "services_not_read": "the services of every role would have made the bundle larger than the 64 MB cloudarq reads, so it holds none, and its last-accessed job recorded it used later than iam:GetRole answered"
+      }
+     ],
+     "IsTruncated": false
+    }
+   ],
+   "saml_providers": [],
+   "refused": [],
+   "limits": []
+  }
+ }
+]

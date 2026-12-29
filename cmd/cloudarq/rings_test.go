@@ -178,7 +178,7 @@ func TestTheAnswerOnlyGrew(t *testing.T) {
 			path = grantCase(t, name)
 		}
 		why, again := answerReadAgain(path)
-		if err := grewOnly(why, again, without, before); err != nil {
+		if err := grewOnly(why, again, nil, without, before); err != nil {
 			t.Errorf("%s: without the rings' fields the answer %v:\n now    %s\n before %s", name, err, without, before)
 		}
 		if again {
@@ -278,7 +278,7 @@ func TestTheExplanationOnlyGrew(t *testing.T) {
 				t.Fatalf("%s, token %d: %v", document, j+1, err)
 			}
 			why, again := explanationReadAgain(t, document, token)
-			if err := grewOnly(why, again, without, was); err != nil {
+			if err := grewOnly(why, again, membersGone[document][j+1], without, was); err != nil {
 				t.Errorf("%s, token %d: without the rings' members the explanation %v:\n now    %s\n before %s", document, j+1, err, without, was)
 			}
 			if again {
@@ -290,7 +290,7 @@ func TestTheExplanationOnlyGrew(t *testing.T) {
 	if stripped == 0 {
 		t.Fatal("no explanation carried a member of the rings'; the comparison held nothing new apart")
 	}
-	t.Logf("%d explanations equal their explanations from before the rings, %d read again lost no member, %d members of the rings' taken out", len(lines)-reread, reread, stripped)
+	t.Logf("%d explanations equal their explanations from before the rings, %d read again lost no member not listed, %d members of the rings' taken out", len(lines)-reread, reread, stripped)
 }
 
 // readAgain are the documents the engine reads differently since the
@@ -304,10 +304,32 @@ func TestTheExplanationOnlyGrew(t *testing.T) {
 // a token sets no azp, so a witness that carries its audience in aud sets
 // no azp and its caption says why.
 var readAgain = map[string]string{
-	filepath.Join("..", "..", "internal", "report", "testdata", "escapes.json"):       "its key runner<ESC>[1menvironment is not one AWS documents for GitHub's tokens",
-	filepath.Join(testdata, "policies", "09-unrecognised-operator.json"):              "its keys repository_visibility, run_attempt, iat, runner_ip and jti are not ones AWS documents for GitHub's tokens",
-	filepath.Join(testdata, "policies", "11-principal-shapes.json"):                   "its condition on Google's aud is read, the census recording the keys AWS documents for Google's tokens, and its grants that only AWS services assume the role through admit no token",
-	filepath.Join(testdata, "policies", "22-service-and-federated-share-a-host.json"): "its conditions on an identity pool's keys are read, the census recording the keys AWS documents for them, and its Deny of a service refuses no token",
+	filepath.Join("..", "..", "internal", "report", "testdata", "escapes.json"):        "its key runner<ESC>[1menvironment is not one AWS documents for GitHub's tokens",
+	filepath.Join(testdata, "policies", "09-unrecognised-operator.json"):               "its keys repository_visibility, run_attempt, iat, runner_ip and jti are not ones AWS documents for GitHub's tokens",
+	filepath.Join(testdata, "policies", "11-principal-shapes.json"):                    "its condition on Google's aud is read, the census recording the keys AWS documents for Google's tokens, and its grants that only AWS services assume the role through admit no token",
+	filepath.Join(testdata, "policies", "22-service-and-federated-share-a-host.json"):  "its conditions on an identity pool's keys are read, the census recording the keys AWS documents for them, and its Deny of a service refuses no token",
+	filepath.Join(testdata, "policies", "24-provider-name-with-a-trailing-slash.json"): "its second statement's key spells the provider without the slash the principal ends in, and is read as not known",
+}
+
+// membersGone are the members a document's explanation no longer holds
+// though the schema writes them, by the number of the token in
+// beforeRingsTokens: grewOnly holds each explanation to having lost these
+// and no other. Case 24 held one condition the engine read, on the key
+// without the slash. No claim is held to it now, so no claim says the
+// operator it was written under; and the third token names no issuer and was
+// refused by that condition alone, so nothing holds any claim of it now, or
+// says which claim excludes it. The fourth statement of case 19 names its
+// provider with a letter outside ASCII, so that the first token's issuer is
+// another is no longer certain, and iss no longer excludes it.
+var membersGone = map[string]map[int][]string{
+	filepath.Join(testdata, "policies", "19-keys-beyond-ascii-case.json"): {
+		1: {".grants[].excludes.claim", ".grants[].excludes.constraint"},
+	},
+	filepath.Join(testdata, "policies", "24-provider-name-with-a-trailing-slash.json"): {
+		1: {".grants[].claims[].written[].operator"},
+		2: {".grants[].claims[].written[].operator"},
+		3: {".grants[].claims[].constraint.value", ".grants[].claims[].written[].line", ".grants[].claims[].written[].operator", ".grants[].excludes.claim", ".grants[].excludes.constraint"},
+	},
 }
 
 // issuedTokensReadAgain are the documents whose explanation is read again
@@ -350,6 +372,15 @@ var deniesNamingClaims = map[string]bool{
 	filepath.Join(testdata, "policies", "19-keys-beyond-ascii-case.json"):            true,
 }
 
+// keysNoLongerTheRequests are the documents holding a key whose name before
+// its colon is no service's, a policy variable, each with the tokens, counted
+// as in deniesNotApplied, whose explanation says why it was not evaluated: it
+// said the key is a fact about the request, and says now that whether the key
+// is of the principal's provider is not known.
+var keysNoLongerTheRequests = map[string][]int{
+	filepath.Join(testdata, "policies", "20-policy-variable-in-a-key.json"): {1, 3},
+}
+
 // explanationReadAgain is why a document's explanation for token was read
 // again, and whether it was.
 func explanationReadAgain(t *testing.T, document, token string) (string, bool) {
@@ -359,6 +390,9 @@ func explanationReadAgain(t *testing.T, document, token string) (string, bool) {
 	}
 	if slices.Contains(deniesNotApplied[document], slices.Index(beforeRingsTokens, token)+1) {
 		return "it holds a Deny that was not applied and may refuse the token", true
+	}
+	if slices.Contains(keysNoLongerTheRequests[document], slices.Index(beforeRingsTokens, token)+1) {
+		return "it holds a key that begins with a policy variable, which is no longer said to be the request's", true
 	}
 	if deniesNamingClaims[document] {
 		return "it holds a Deny that was not applied, and lists the claims the Deny's conditions name as not evaluated", true
@@ -413,10 +447,11 @@ func answerReadAgain(document string) (string, bool) {
 // renamed, removed or moved still shows, and a member the schema already
 // had may newly appear, as a constraint's reason does beside a claim no
 // longer read. A member the schema writes only when it holds a value may
-// go, as a note number does beside a claim that is now read. A document
-// listed as read again whose answer did not change is listed for nothing,
-// and says so.
-func grewOnly(why string, again bool, now, before []byte) error {
+// go, as a note number does beside a claim that is now read; and gone, in
+// order, are the others it no longer holds, every one of them and no more. A
+// document listed as read again whose answer did not change is listed for
+// nothing, and says so.
+func grewOnly(why string, again bool, gone []string, now, before []byte) error {
 	switch {
 	case !again && !bytes.Equal(now, before):
 		return errors.New("is not what it was")
@@ -433,12 +468,46 @@ func grewOnly(why string, again bool, now, before []byte) error {
 	if err != nil {
 		return err
 	}
-	for path := range was {
+	var lost []string
+	for _, path := range slices.Sorted(maps.Keys(was)) {
 		if !is[path] && !writtenWhenSet[path[strings.LastIndex(path, ".")+1:]] {
-			return fmt.Errorf("no longer holds %s, which the new reading, where %s, leaves as it was", path, why)
+			lost = append(lost, path)
 		}
 	}
+	if !slices.Equal(lost, gone) {
+		return fmt.Errorf("no longer holds %q, where the new reading, in which %s, leaves out %q and no other", lost, why, gone)
+	}
 	return nil
+}
+
+// TestAMemberLostIsOneListed: an explanation read again that lost a member
+// passes only where every member it lost is listed for it, and nothing
+// listed is still held, so a list hides no loss but its own: not the same
+// member's in another document, not another member's beside it, not a member
+// renamed, and not one inside a member that is still there.
+func TestAMemberLostIsOneListed(t *testing.T) {
+	const before = `{"grants":[{"claims":[{"claim":"aud","written":[{"line":26,"operator":"StringEquals"}]}],"excludes":{"claim":"aud"}}]}`
+	operator, excluded := ".grants[].claims[].written[].operator", ".grants[].excludes.claim"
+	for _, c := range []struct {
+		name, now string
+		gone      []string
+		held      bool
+	}{
+		{"nothing lost", `{"grants":[{"claims":[{"claim":"sub","written":[{"line":2,"operator":"StringLike"}]}],"excludes":{"claim":"sub"}}]}`, nil, true},
+		{"one lost and listed", `{"grants":[{"claims":[{"claim":"aud","written":[{"line":26}]}],"excludes":{"claim":"aud"}}]}`, []string{operator}, true},
+		{"one lost and not listed", `{"grants":[{"claims":[{"claim":"aud","written":[{"line":26}]}],"excludes":{"claim":"aud"}}]}`, nil, false},
+		{"one lost with the member that held it, not listed", `{"grants":[{"claims":[{"claim":"aud","written":[{"line":26,"operator":"StringEquals"}]}]}]}`, nil, false},
+		{"another lost beside the one listed", `{"grants":[{"claims":[{"written":[{"line":26}]}],"excludes":{"claim":"aud"}}]}`, []string{operator}, false},
+		{"one renamed", `{"grants":[{"claims":[{"claim":"aud","written":[{"line":26,"operation":"StringEquals"}]}],"excludes":{"claim":"aud"}}]}`, nil, false},
+		{"one listed and still held", `{"grants":[{"claims":[{"claim":"sub","written":[{"line":26,"operator":"StringEquals"}]}]}]}`, []string{operator, excluded}, false},
+	} {
+		if err := grewOnly("it is a test", true, c.gone, []byte(c.now), []byte(before)); (err == nil) != c.held {
+			t.Errorf("%s: %v, want held %v", c.name, err, c.held)
+		}
+	}
+	if len(membersGone) != 2 {
+		t.Errorf("%d documents are listed as having lost members, want cases 19 and 24 alone", len(membersGone))
+	}
 }
 
 // writtenWhenSet are the member names the answer and the explanation write

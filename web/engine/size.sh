@@ -27,3 +27,4 @@ trap 'rm -rf "$work"' EXIT
 build_module z "$work/engine.wasm" "$work/cloudarq.wasm"
 br=$(brotli_bytes "$work/cloudarq.wasm")
 hold_to_budget "$br"
+holds_no_fmt "$work/cloudarq.wasm"

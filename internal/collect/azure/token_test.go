@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -43,8 +44,9 @@ func planted() []string {
 // account get-access-token in that mode, checking it was asked what the
 // collector asks, and never runs the tests.
 const (
-	fakeAzMode   = "CLOUDARQ_TEST_AZ_MODE"
-	fakeAzTenant = "CLOUDARQ_TEST_AZ_TENANT"
+	fakeAzMode    = "CLOUDARQ_TEST_AZ_MODE"
+	fakeAzTenant  = "CLOUDARQ_TEST_AZ_TENANT"
+	fakeAzSleeper = "CLOUDARQ_TEST_AZ_SLEEPER" // where a sleeper is waited for: watchSleeper
 )
 
 func TestMain(m *testing.M) {
@@ -105,7 +107,14 @@ func fakeAz(mode string, args []string) int {
 		fmt.Println(answer)
 		return 0
 	case "sleep":
-		time.Sleep(sleeperRuns)
+		// It says which process it is, and ends once the test lets it go.
+		test, err := net.Dial("tcp", os.Getenv(fakeAzSleeper))
+		if err != nil {
+			return 3
+		}
+		fmt.Fprintln(test, os.Getpid())
+		test.SetReadDeadline(time.Now().Add(sleeperRuns))
+		test.Read(make([]byte, 1))
 		return 0
 	case "endless":
 		fmt.Println(answer)
@@ -173,8 +182,43 @@ func TestAnAzureCLIThatFailsIsNamedInTheCollectorsWords(t *testing.T) {
 	}
 }
 
-// sleeperRuns is how long a grandchild the fake az starts holds its output.
+// sleeperRuns is the longest a grandchild the fake az starts holds its output.
 const sleeperRuns = 15 * time.Second
+
+// watchSleeper waits for the grandchild the fake az starts. The function it
+// returns fails the test when none came, which would have held nothing, and
+// ends the one that did: Windows deletes no program that still runs, so one
+// left behind would keep go test from deleting this very binary.
+func watchSleeper(t *testing.T) (end func()) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeAzSleeper, listener.Addr().String())
+	return func() {
+		t.Helper()
+		defer listener.Close()
+		listener.(*net.TCPListener).SetDeadline(time.Now().Add(sleeperRuns))
+		sleeper, err := listener.Accept()
+		if err != nil {
+			t.Fatalf("az started no program that held its output: %v", err)
+		}
+		defer sleeper.Close()
+		var pid int
+		if _, err := fmt.Fscanln(sleeper, &pid); err != nil {
+			t.Fatalf("the program az started did not say which process it is: %v", err)
+		}
+		process, err := os.FindProcess(pid)
+		if err != nil {
+			t.Fatalf("the program az started had ended before the test let it go: %v", err)
+		}
+		sleeper.Close()
+		// Only Windows waits for a process that is no child of this one;
+		// elsewhere this is an error at once, and nothing has to wait.
+		process.Wait()
+	}
+}
 
 // TestAGrandchildHoldingAzsOutputDoesNotOutliveTheBound: az starts programs
 // of its own, and one that still holds standard output keeps it open after
@@ -186,12 +230,13 @@ func TestAGrandchildHoldingAzsOutputDoesNotOutliveTheBound(t *testing.T) {
 		bound time.Duration
 		said  string
 	}{
-		{"hang-with-a-sleeper", time.Second, "az account get-access-token --resource-type ms-graph did not finish: context deadline exceeded"},
+		{"hang-with-a-sleeper", 3 * time.Second, "az account get-access-token --resource-type ms-graph did not finish: context deadline exceeded"},
 		{"answer-leaving-a-sleeper", time.Minute, ""},
 	} {
 		t.Run(c.mode, func(t *testing.T) {
 			t.Setenv(fakeAzMode, c.mode)
 			t.Setenv(fakeAzTenant, "")
+			end := watchSleeper(t)
 			ctx, cancel := context.WithTimeout(context.Background(), c.bound)
 			defer cancel()
 			start := time.Now()
@@ -199,6 +244,7 @@ func TestAGrandchildHoldingAzsOutputDoesNotOutliveTheBound(t *testing.T) {
 			if took := time.Since(start); took > sleeperRuns*2/3 {
 				t.Errorf("az's answer was waited for for %s, which is as long as the program it left ran", took.Round(time.Second))
 			}
+			end()
 			switch {
 			case c.said == "" && (err != nil || token.AccessToken != plantedToken(Graph)):
 				t.Errorf("err = %v, and the token is az's: %v", err, token.AccessToken == plantedToken(Graph))

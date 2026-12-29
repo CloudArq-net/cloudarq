@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"unicode/utf8"
 
+	"github.com/CloudArq-net/cloudarq/internal/errorf"
 	"github.com/CloudArq-net/cloudarq/internal/jsonread"
 )
 
@@ -73,13 +73,12 @@ func (k kind) String() string {
 // same reason.
 func parseTree(raw []byte) (*value, error) {
 	if at := firstInvalidUTF8(raw); at < len(raw) {
-		return nil, fmt.Errorf("not valid UTF-8 at byte %d", at)
+		return nil, errorf.Errorf("not valid UTF-8 at byte %d", at)
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, errors.New("empty input")
 	}
 	dec := jsonread.NewDecoder(raw)
-	dec.UseNumber()
 	r := &reader{dec: dec, raw: raw}
 	root, err := r.readValue()
 	if err != nil {
@@ -89,7 +88,7 @@ func parseTree(raw []byte) (*value, error) {
 		if err == nil {
 			err = errors.New("a second value")
 		}
-		return nil, fmt.Errorf("after the document: %w", err)
+		return nil, errorf.Errorf("after the document: %w", err)
 	}
 	return root, nil
 }
@@ -179,7 +178,7 @@ func loneSurrogate(raw []byte, start, end int) error {
 		case code < 0xDC00 && isLowSurrogateEscape(raw[i+1:]):
 			i += 6
 		default:
-			return fmt.Errorf("lone UTF-16 surrogate escape %s at byte %d", raw[escape:i+1], escape)
+			return errorf.Errorf("lone UTF-16 surrogate escape %s at byte %d", string(raw[escape:i+1]), escape)
 		}
 	}
 	return nil
@@ -231,7 +230,7 @@ func (r *reader) valueOf(tok json.Token, start, end int) (*value, error) {
 	switch t := tok.(type) {
 	case json.Delim:
 		if r.depth == maxNesting {
-			return nil, fmt.Errorf("nested more than %d levels deep at byte %d", maxNesting, start)
+			return nil, errorf.Errorf("nested more than %d levels deep at byte %d", maxNesting, start)
 		}
 		r.depth++
 		defer func() { r.depth-- }()

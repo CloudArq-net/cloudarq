@@ -214,7 +214,7 @@ func (b Bundle) Verdict(owners []byte) Verdict {
 	var v Verdict
 	b = b.Following(owners)
 	for _, role := range b.Roles {
-		answer, _ := b.answered(role, owners)
+		answer, _ := b.unfixed(role, owners, b.callers(owners))
 		v = v.join(answer.bundled())
 	}
 	return v.ofBundle(len(b.Refused) > 0 || len(b.Limits) > 0, b.RolesNotWhole())

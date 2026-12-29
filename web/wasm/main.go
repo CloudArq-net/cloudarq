@@ -51,8 +51,9 @@ var version = "0.0.0-dev"
 // a call finds the call's own objects spread across the heap, and when no
 // free run is left long enough for the copy of the document the reader
 // makes, the heap doubles though most of it is free: on the 50-statement
-// policy, 200 calls ended at 20 MB on 8 of 100 fresh instances without this
-// collection, and at 10 MB or less on 100 of 100 with it.
+// policy, when the memory started at 20 pages, 200 calls ended at 20 MB on 8
+// of 100 fresh instances without this collection, and at 10 MB or less on 100
+// of 100 with it.
 //
 //go:wasmexport reserve
 func reserve(n int32) *byte {

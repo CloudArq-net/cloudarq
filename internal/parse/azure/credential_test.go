@@ -1213,10 +1213,25 @@ func TestIssuerForms(t *testing.T) {
 		// Not https: normalised all the same, and the fact recorded.
 		{"http://token.actions.githubusercontent.com", github, "issuer-scheme"},
 		{"token.actions.githubusercontent.com", github, "issuer-scheme"},
-		{"ftp://token.actions.githubusercontent.com", github, "issuer-scheme"},
 		{"Https://token.actions.githubusercontent.com", github, "issuer-scheme"},
 		{"HTTPS://Token.Actions.GitHubUserContent.com", github, "issuer-scheme"},
+		// A scheme is http or https at the very start, and one slash at the end is
+		// taken off where it is the only one: any other name is kept whole,
+		// and is not the platform's it holds.
+		{"idp.example.com/x://token.actions.githubusercontent.com", "https://idp.example.com/x://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"idp.example.com://token.actions.githubusercontent.com", "https://idp.example.com://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"://token.actions.githubusercontent.com", "https://://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"ai://token.actions.githubusercontent.com", "https://ai://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"s3://token.actions.githubusercontent.com", "https://s3://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"ftp://token.actions.githubusercontent.com", "https://ftp://token.actions.githubusercontent.com", "issuer-scheme"},
+		{"https://idp.example.com/x://token.actions.githubusercontent.com", "https://idp.example.com/x://token.actions.githubusercontent.com", ""},
+		{"https://https://token.actions.githubusercontent.com", "https://https://token.actions.githubusercontent.com", ""},
+		{"https://token.actions.githubusercontent.com//", "https://token.actions.githubusercontent.com//", ""},
+		{"https://token.actions.githubusercontent.com///", "https://token.actions.githubusercontent.com///", ""},
+		{"https://oidc.circleci.com/org/2C3F7A0E//", "https://oidc.circleci.com/org/2C3F7A0E//", ""},
 		// No host: no issuer.
+		{"//token.actions.githubusercontent.com", "", "missing-issuer"},
+		{"/x://token.actions.githubusercontent.com", "", "missing-issuer"},
 		{"", "", "missing-issuer"},
 		{"   ", "", "missing-issuer"},
 		{"https://", "", "missing-issuer"},

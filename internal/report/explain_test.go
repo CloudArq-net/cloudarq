@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -135,14 +136,13 @@ func TestTheIssuerIsCheckedBeforeTheClaims(t *testing.T) {
 }
 
 // TestAnIssuerThatDiffersBeyondASCIIIsNotDecided: an issuer's host is
-// compared in ASCII case, and a token whose host differs from the grant's in
-// a letter outside ASCII that a case folding may make one, a Kelvin sign
-// where the grant has a k, may be from the grant's issuer or not: no AWS
-// page says how it compares the two. The iss row is not evaluated, an Allow
+// compared in ASCII case, and a token whose host holds a letter outside
+// ASCII, a Kelvin sign where the grant has a k, may be from the grant's
+// issuer or not: no AWS page says how it compares the two. The iss row is not evaluated, an Allow
 // admits the token as an upper bound, and a Deny is not applied, since it
 // refuses under one reading and not under the other. A host that differs in
-// ASCII case is the grant's issuer, and one that differs in any other way is
-// not.
+// ASCII case is the grant's issuer, and one that differs otherwise, both
+// named plainly, is not.
 func TestAnIssuerThatDiffersBeyondASCIIIsNotDecided(t *testing.T) {
 	const claims = `"aud": "sts.amazonaws.com", "sub": "repo:acme/infra:ref:refs/heads/main", "repository_owner_id": "123456"}`
 	kelvin := `{"iss": "https://to\u212aen.actions.githubusercontent.com", ` + claims
@@ -154,7 +154,7 @@ func TestAnIssuerThatDiffersBeyondASCIIIsNotDecided(t *testing.T) {
 	if got := plain(o.Heading); got != "Not excluded, and not proven admitted: iss was not evaluated." {
 		t.Errorf("heading = %q", got)
 	}
-	why := "iss was not evaluated: the token was issued by https://to\u212aen.actions.githubusercontent.com; grant 1 admits tokens from token.actions.githubusercontent.com, and the two hosts differ in letters outside ASCII that a case folding may make one; whether AWS reads them as one is not documented. Whether it excludes the token is not decided here."
+	why := "iss was not evaluated: the token was issued by https://to\u212aen.actions.githubusercontent.com; grant 1 admits tokens from token.actions.githubusercontent.com, and the two are not written alike, one of them not as a plain host and path; whether AWS reads them as one is not documented. Whether it excludes the token is not decided here."
 	if !strings.Contains(o.Sentence, why) {
 		t.Errorf("sentence:\n got %q\nwant it to hold %q", o.Sentence, why)
 	}
@@ -169,10 +169,86 @@ func TestAnIssuerThatDiffersBeyondASCIIIsNotDecided(t *testing.T) {
 	for iss, want := range map[string]string{
 		"HTTPS://TOKEN.Actions.GitHubUserContent.com":          satisfies,
 		"https://tolen.actions.githubusercontent.com":          fails,
-		"https://to\u212aen.actions.githubusercontent.com/org": fails,
+		"https://to\u212aen.actions.githubusercontent.com/org": notEvaluated,
 	} {
 		if got := results(explanationFor(t, grantCase(t, "03-whole-organisation"), []byte(`{"iss": "`+iss+`", `+claims)).Grants[0])["iss"]; got != want {
 			t.Errorf("%+q: iss %s, want %s", iss, got, want)
+		}
+	}
+}
+
+// TestAnIssuerNotWrittenPlainlyIsNotDecided: a token whose issuer is not the
+// grant's as it is written, where one of the two is not a plain host and
+// path, may be from the grant's or not, as no AWS page says. The
+// answer does not rule such a token out, so the explanation does not say it
+// is refused: the iss row is not evaluated, an Allow admits the token as an
+// upper bound, and a Deny is not applied. An issuer of another plain name is
+// still another's.
+func TestAnIssuerNotWrittenPlainlyIsNotDecided(t *testing.T) {
+	const host = "token.actions.githubusercontent.com"
+	statementOf := func(effect, provider, key string) string {
+		return `{"Effect":"` + effect + `","Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + provider + `"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"` + key + `:aud":"one"}}}`
+	}
+	token := func(iss string) []byte { return []byte(`{"iss":"` + iss + `","aud":"one","sub":"x"}`) }
+	for _, c := range []struct{ provider, iss, key string }{
+		{host + ".", "https://" + host, host},
+		{host + ":443", "https://" + host, host},
+		{host, "https://" + host + ".", host},
+		{host, "https://" + host + ":443", host},
+		{"idp.example.com//a", "https://idp.example.com/a", "idp.example.com/a"},
+		{"idp.example.com/%61", "https://idp.example.com/a", "idp.example.com/a"},
+		{"%49dp.example.com", "https://idp.example.com", "idp.example.com"},
+		{"idp.example.com/a?q", "https://idp.example.com/a", "idp.example.com/a"},
+		{"idp.example.com/a", "https://idp.example.com/a?q", "idp.example.com/a"},
+		{"idp.example.com/a#f", "https://idp.example.com/a", "idp.example.com/a"},
+		{"idp.example.com/a", "https://idp.example.com/a#f", "idp.example.com/a"},
+		{"me@idp.example.com", "https://idp.example.com", "idp.example.com"},
+		{"idp.example.com", "https://me@idp.example.com", "idp.example.com"},
+		{"idp.example.com/a\u00a0", "https://idp.example.com/a", "idp.example.com/a"},
+		{"idp.example.com/a", "https://idp.example.com/a\u00a0", "idp.example.com/a"},
+		{"idp.example.com/%2561", "https://idp.example.com/a", "idp.example.com/a"},
+		{"idp.example.com/a", "https://idp.example.com/%2561", "idp.example.com/a"},
+		{"idp.example.com/a./b", "https://idp.example.com/a/b", "idp.example.com/a/b"},
+		{"idp.example.com/a/b", "https://idp.example.com/a./b", "idp.example.com/a/b"},
+		{host, "https://eu." + host + ".", host},
+		{host + "//", "https://" + host, host},
+		{host, "https://" + host + "//", host},
+		{"idp.example.com/x://" + host, "https://" + host, host},
+		{host, "idp.example.com/x://" + host, host},
+		{"://" + host, "https://" + host, host},
+		{"ai://" + host, "https://" + host, host},
+		{host, "ai://" + host, host},
+		{host, "ftp://" + host, host},
+		{host, "https:////" + host, host},
+		{host, "//" + host, host},
+		{host, "/" + host, host},
+		{"idp.example.com?t=a", "https://idp.example.com?T=A", "idp.example.com"},
+		{"me@idp.example.com", "https://Me@idp.example.com", "idp.example.com"},
+	} {
+		e := explanationFor(t, policyOf(statementOf("Allow", c.provider, c.key)), token(c.iss))
+		o := e.Grants[0]
+		if !o.Admitted || o.Excludes != nil || results(o)["iss"] != notEvaluated || e.Result != notProvenResult {
+			t.Errorf("%s through %s: result %q, outcome %+v", c.iss, c.provider, e.Result, o)
+		}
+		why := "iss was not evaluated: the token was issued by " + c.iss + "; grant 1 admits tokens from " + strings.ToLower(c.provider[:1]) + c.provider[1:] + ", and the two are not written alike, one of them not as a plain host and path; whether AWS reads them as one is not documented."
+		if !strings.Contains(o.Sentence, why) {
+			t.Errorf("%s through %s:\n got %q\nwant it to hold %q", c.iss, c.provider, o.Sentence, why)
+		}
+	}
+	e := explanationFor(t, policyOf(statementOf("Allow", host, host)+","+statementOf("Deny", host+".", host+".")), token("https://"+host))
+	if len(e.Grants) != 2 || e.Result != notProvenResult || e.Grants[1].Admitted || results(e.Grants[1])["iss"] != notEvaluated {
+		t.Errorf("a Deny whose issuer is not written plainly refuses under one reading only: %q, %+v", e.Result, e.Grants)
+	}
+	for iss, want := range map[string]string{
+		"https://" + host:           satisfies,
+		"https://" + host + "/":     satisfies,
+		"https://" + host + "/acme": fails,
+		"https://eu." + host:        fails,
+		"https://gitlab.com":        fails,
+		"https://" + host[1:]:       fails,
+	} {
+		if got := results(explanationFor(t, policyOf(statementOf("Allow", host, host)), token(iss)).Grants[0])["iss"]; got != want {
+			t.Errorf("%s: iss %s, want %s", iss, got, want)
 		}
 	}
 }
@@ -542,6 +618,146 @@ func TestADenyNotAppliedMayRefuse(t *testing.T) {
 	guard := policy(anyRepo, `{"Sid":"OnlyAcme","Effect":"Deny","Principal":`+provider+`,"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringNotLike":{"token.actions.githubusercontent.com:sub":"repo:acme/*"}}}`)
 	if e := explanationFor(t, guard, gitlab); e.Result != notAdmittedResult || strings.Contains(e.Sentence, "may refuse") {
 		t.Errorf("a token of another issuer: result %q, %q", e.Result, e.Sentence)
+	}
+}
+
+// TestADenyRefusesForSureOnlyWhatItsNameCovers: a Deny of the token's own
+// issuer refuses it for sure only where every Allow that admits the token, or
+// may, names the provider as that Deny does or as another Deny that refuses
+// what it admits. Beside an Allow of a provider that AWS may read as the
+// token's and the Deny's as another, and beside an Allow of every principal
+// where the Deny's own provider is not named plainly, the token is not
+// proven refused. The answer says "may" of the Deny then, and "admits" of no
+// Allow whose issuer may not be the token's. A policy that names its
+// providers plainly is refused as it was, a Deny beside an Allow of every
+// principal among them, whichever account its provider is of: the policy
+// alone does not say which account the role is in.
+func TestADenyRefusesForSureOnlyWhatItsNameCovers(t *testing.T) {
+	const (
+		host, dotted, idp = "token.actions.githubusercontent.com", "token.actions.githubusercontent.com.", "idp.example.com"
+		here, there       = "arn:aws:iam::111122223333:oidc-provider/", "arn:aws:iam::444455556666:oidc-provider/"
+		notProven         = "Not excluded, and not proven admitted: "
+		subtracts         = ": a Deny subtracts from what the Allow statements admit."
+	)
+	of := func(effect, principal, condition string) string {
+		if principal != `"*"` {
+			principal = `{"Federated":"` + principal + `"}`
+		}
+		return `{"Effect":"` + effect + `","Principal":` + principal + `,"Action":"sts:AssumeRoleWithWebIdentity"` + condition + `}`
+	}
+	on := func(key string) string { return `,"Condition":{"StringEquals":{"` + key + `":"one"}}` }
+	for _, c := range []struct{ name, statements, iss, result, heading, sentence string }{
+		{"an Allow that may be of the token's issuer, beside one that is", of("Allow", here+dotted, "") + "," + of("Deny", here+host, "") + "," + of("Allow", here+host, ""), host,
+			notProvenResult, notProven + "grant 1 admits it, and grant 3 may admit it, and grant 2 may refuse it.", "Grant 1 admits it; grant 2 may refuse it; grant 3 may admit it."},
+		{"the same with a port", of("Allow", here+idp+":8443", "") + "," + of("Allow", here+idp, "") + "," + of("Deny", here+idp, ""), idp,
+			notProvenResult, notProven + "grant 1 admits it, and grant 3 may admit it, and grant 2 may refuse it.", "Grant 1 admits it; grant 2 may refuse it; grant 3 may admit it."},
+		{"the token's issuer not named plainly", of("Allow", here+host, "") + "," + of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, ""), dotted,
+			notProvenResult, notProven + "grant 2 admits it, and grant 1 may admit it, and grant 3 may refuse it.", "Grant 1 may admit it; grant 2 admits it; grant 3 may refuse it."},
+		{"an effect that could not be read, on a name that may be the token's", of("Maybe", here+dotted, "") + "," + of("Deny", here+host, "") + "," + of("Allow", here+host, ""), host,
+			notProvenResult, notProven + "grant 1 admits it, and grant 3's effect could not be read, and grant 2 may refuse it.", "Grant 1 admits it; grant 2 may refuse it; grant 3 matches it, with an effect that could not be read."},
+		{"a Deny of the second name that covers part of it", of("Allow", here+dotted, "") + "," + of("Allow", here+host, "") + "," + of("Deny", here+host, "") + "," + of("Deny", here+dotted, on(dotted+":aud")), host,
+			notProvenResult, notProven + "grant 1 admits it, and grant 3 may admit it, and grants 2 and 4 may refuse it.", "Grant 1 admits it; grant 2 may refuse it; grant 3 may admit it; grant 4 may refuse it."},
+		{"a Deny of the second name that keeps the token on a claim", of("Allow", here+host, "") + "," + of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, "") + "," + of("Deny", here+host, on(host+":aud")), dotted,
+			notProvenResult, notProven + "grant 3 admits it, and grant 1 may admit it, and grant 4 may refuse it.", "Grant 1 may admit it; grant 2 does not refuse it; grant 3 admits it; grant 4 may refuse it."},
+		{"a Deny of the second name that refuses nobody", of("Allow", here+host, "") + "," + of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, "") + "," + of("Deny", here+host, `,"Condition":{"StringEquals":{"`+host+`:aud":"x"},"StringLike":{"`+host+`:aud":"y"}}`), dotted,
+			notProvenResult, notProven + "grant 3 admits it, and grant 1 may admit it, and grant 4 may refuse it.", "Grant 1 may admit it; grant 2 does not refuse it; grant 3 admits it; grant 4 may refuse it."},
+		{"every principal, a Deny not named plainly, and a Deny of another provider", of("Allow", `"*"`, "") + "," + of("Deny", here+idp+":8443", "") + "," + of("Deny", here+host, ""), idp + ":8443",
+			notProvenResult, notProven + "grant 1 is an upper bound, and grants 3 and 4 may refuse it.", ""},
+		{"every principal, and a Deny not named plainly", of("Allow", `"*"`, "") + "," + of("Deny", here+idp+":8443", ""), idp + ":8443",
+			notProvenResult, notProven + "grant 1 is an upper bound, and grant 3 may refuse it.", ""},
+
+		{"the Allow named as the Deny names it", of("Allow", here+host, "") + "," + of("Deny", here+host, ""), host,
+			refusedResult, "Refused by grant 2, though grant 1 admits it.", "Grant 1 admits it; grant 2 refuses it" + subtracts},
+		{"the same, not named plainly", of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, ""), dotted,
+			refusedResult, "Refused by grant 2, though grant 1 admits it.", "Grant 1 admits it; grant 2 refuses it" + subtracts},
+		{"both names denied", of("Allow", here+dotted, "") + "," + of("Allow", here+host, "") + "," + of("Deny", here+host, "") + "," + of("Deny", here+dotted, ""), host,
+			refusedResult, "Refused by grant 2, though grant 1 admits it and grant 3 may admit it.", "Grant 1 admits it; grant 2 refuses it; grant 3 may admit it; grant 4 may refuse it" + subtracts},
+		{"both names denied, and an upper bound that may be of the token's issuer", of("Allow", here+dotted, on("aws:SourceIp")) + "," + of("Allow", here+host, "") + "," + of("Deny", here+host, "") + "," + of("Deny", here+dotted, ""), host,
+			refusedResult, "Refused by grant 2, though grant 1 admits it and grant 3 may admit it.", ""},
+		{"both names denied, and an effect that could not be read", of("Maybe", here+dotted, "") + "," + of("Allow", here+host, "") + "," + of("Deny", here+host, "") + "," + of("Deny", here+dotted, ""), host,
+			refusedResult, "Refused by grant 2, though grant 1 admits it and grant 4 may admit it.", ""},
+		{"an effect that could not be read, on the token's own issuer", of("Maybe", here+host, "") + "," + of("Allow", here+host, "") + "," + of("Deny", here+host, ""), host,
+			refusedResult, "Refused by grant 2, though grants 1 and 3 admit it.", ""},
+		{"an Allow that may be of the token's issuer, and keeps it out on a claim", of("Allow", here+host, on(host+":sub")) + "," + of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, ""), dotted,
+			refusedResult, "Refused by grant 3, though grant 2 admits it.", "Grant 1 rejects it on sub; grant 2 admits it; grant 3 refuses it" + subtracts},
+		{"a Deny of the second name that may refuse it, and no Allow of that name", of("Allow", here+host, "") + "," + of("Deny", here+host, "") + "," + of("Deny", here+dotted, on(dotted+":aud")), host,
+			refusedResult, "Refused by grant 2, though grant 1 admits it.", "Grant 1 admits it; grant 2 refuses it; grant 3 may refuse it" + subtracts},
+		{"another provider's Allow, both named plainly", of("Allow", here+host, "") + "," + of("Allow", here+idp, "") + "," + of("Deny", here+host, ""), host,
+			refusedResult, "Refused by grant 3, though grant 2 admits it.", "Grant 1 rejects it on iss; grant 2 admits it; grant 3 refuses it" + subtracts},
+		{"every principal, and a Deny named plainly", of("Allow", `"*"`, "") + "," + of("Deny", here+host, ""), host,
+			refusedResult, "Refused by grant 3, though grant 1 admits it.", ""},
+		{"every principal, and a Deny with a slash at its end", of("Allow", `"*"`, "") + "," + of("Deny", here+"acme.eu.auth0.com/", ""), "acme.eu.auth0.com/",
+			refusedResult, "Refused by grant 3, though grant 1 admits it.", ""},
+		{"every principal, and a Deny in another account", of("Allow", `"*"`, "") + "," + of("Deny", there+host, ""), host,
+			refusedResult, "Refused by grant 3, though grant 1 admits it.", ""},
+	} {
+		e := explanationFor(t, []byte(`{"Version":"2012-10-17","Statement":[`+c.statements+`]}`), []byte(`{"iss":"https://`+c.iss+`","aud":"x","sub":"repo:a/b:c"}`))
+		if e.Result != c.result || plain(e.Heading) != c.heading || c.sentence != "" && e.Sentence != c.sentence {
+			t.Errorf("%s:\n got %q, %q, %q\nwant %q, %q, %q", c.name, e.Result, plain(e.Heading), e.Sentence, c.result, c.heading, c.sentence)
+		}
+	}
+	for _, c := range []struct{ name, statements, token, result string }{
+		{"a Deny of the second name on a claim the token spells otherwise", of("Allow", here+host, "") + "," + of("Allow", here+dotted, "") + "," + of("Deny", here+dotted, "") + "," + of("Deny", here+host, on(host+":sub")),
+			`{"iss":"https://` + dotted + `","aud":"x","Sub":"one"}`, notProvenResult},
+		{"a token that names no issuer, and two providers named plainly, as it was", of("Allow", here+host, "") + "," + of("Deny", here+idp, ""),
+			`{"aud":"x","sub":"repo:a/b:c"}`, refusedResult},
+	} {
+		if e := explanationFor(t, []byte(`{"Version":"2012-10-17","Statement":[`+c.statements+`]}`), []byte(c.token)); e.Result != c.result {
+			t.Errorf("%s: %q, not %q", c.name, e.Result, c.result)
+		}
+	}
+}
+
+// TestADenyBesideEveryPrincipalNamesTheTokensIssuerAsWritten: AWS keeps "any
+// trailing slash ... exactly as they appear in the provider URL"
+// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html),
+// so beside an Allow of every principal a Deny refuses a token for sure only
+// where the provider it writes is the token's issuer, but for a scheme and
+// the case of the host, or the token names no issuer. Beside an Allow of the Deny's own provider alone the
+// token is refused whichever way the slash is: it gets in through that name or
+// not at all.
+func TestADenyBesideEveryPrincipalNamesTheTokensIssuerAsWritten(t *testing.T) {
+	const every, idp = `"*"`, "idp.example.com"
+	of := func(effect, principal string) string {
+		if principal != every {
+			principal = `{"Federated":"arn:aws:iam::111122223333:oidc-provider/` + principal + `"}`
+		}
+		return `{"Effect":"` + effect + `","Principal":` + principal + `,"Action":"sts:AssumeRoleWithWebIdentity"}`
+	}
+	for _, c := range []struct{ allow, deny, iss, result string }{
+		{every, idp + "/", "https://" + idp, notProvenResult},
+		{every, idp, "https://" + idp + "/", notProvenResult},
+		{every, idp + "/", "https://" + idp + "/", refusedResult},
+		{every, idp, "https://" + idp, refusedResult},
+		{every, idp + "/a/", "https://" + idp + "/a", notProvenResult},
+		{every, idp + "/a", "https://" + idp + "/a/", notProvenResult},
+		{every, idp + "/a/", "https://" + idp + "/a/", refusedResult},
+		{every, idp + "//", "https://" + idp, notProvenResult},
+		{every, idp + "/", "https://" + idp + "//", notProvenResult},
+		{every, idp + "/x://gitlab.com", "https://gitlab.com", notProvenResult},
+		{every, "gitlab.com", "https://" + idp + "/x://gitlab.com", notProvenResult},
+		{every, "IDP.example.com", "HTTPS://idp.Example.com", refusedResult},
+		{every, "https://" + idp, idp, refusedResult},
+		{every, idp, "http://" + idp, refusedResult},
+		{every, idp, "ftp://" + idp, notProvenResult},
+		{every, "s3://" + idp, "https://" + idp, notProvenResult},
+		{every, idp, "", refusedResult},
+		{every, idp + ":8443", "", notProvenResult},
+		{idp, idp, "https://" + idp + "/", refusedResult},
+		{idp + "/", idp + "/", "https://" + idp, refusedResult},
+	} {
+		token := `{"iss":"` + c.iss + `","aud":"x","sub":"y"}`
+		if c.iss == "" {
+			token = `{"aud":"x","sub":"y"}`
+		}
+		e := explanationFor(t, []byte(`{"Version":"2012-10-17","Statement":[`+of("Allow", c.allow)+","+of("Deny", c.deny)+`]}`), []byte(token))
+		if e.Result != c.result {
+			t.Errorf("Allow %s, Deny %s, a token of %s: %q, %q; want %q", c.allow, c.deny, c.iss, e.Result, plain(e.Heading), c.result)
+		}
+	}
+	both := of("Allow", every) + "," + of("Deny", idp+"/") + "," + of("Deny", idp)
+	if e := explanationFor(t, []byte(`{"Version":"2012-10-17","Statement":[`+both+`]}`), []byte(`{"iss":"https://`+idp+`","aud":"x","sub":"y"}`)); e.Result != refusedResult {
+		t.Errorf("both names denied: %q, %q", e.Result, plain(e.Heading))
 	}
 }
 
@@ -1074,7 +1290,8 @@ type resultRead struct {
 
 // expectedResult is the policy's result by the rule the heading is written
 // by, applied here to the outcomes alone: a Deny that matches refuses the
-// token whatever the Allows say; otherwise an exact Allow that matches, and
+// token, unless an Allow matches it too whose issuer may be the token's or
+// not, and no Deny that matches is of that issuer; otherwise an exact Allow that matches, and
 // whose claims the token all settles, admits it, unless a Deny may refuse
 // it, as one that was not applied may unless the token's issuer, or the
 // actions of the face of "*" it is, rule it out; otherwise an Allow that
@@ -1092,22 +1309,30 @@ func expectedResult(t *testing.T, r resultRead, policy []byte) string {
 	if err != nil {
 		t.Fatalf("the policy the explanation read: %v", err)
 	}
-	var admitted, bounded, mayRefuse bool
+	var admitted, bounded, mayRefuse, refused, open bool
+	denied := map[string]bool{}
 	for _, g := range r.Grants {
-		unsettled, otherIssuer := false, false
+		denied[g.Issuer] = denied[g.Issuer] || g.Effect == "Deny" && g.Admitted
+	}
+	for _, g := range r.Grants {
+		unsettled, short, otherIssuer, mayBeIssuer := false, false, false, false
 		for _, c := range g.Claims {
+			short = short || c.Result == "fails"
 			unsettled = unsettled || c.Result == "not evaluated" && c.Constraint.Kind != "unknown"
 			otherIssuer = otherIssuer || c.Constraint.Kind == "issuer" && c.Result == "fails"
+			mayBeIssuer = mayBeIssuer || c.Constraint.Kind == "issuer" && c.Result == "not evaluated"
 		}
 		// a face of "*" whose actions are sts:AssumeRole or
 		// sts:AssumeRoleWithSAML names no web-identity token
 		noToken := g.Issuer == "" && d.Statements[g.Statement].IssuerlessPopulation() != aws.EveryIssuer
 		switch {
 		case g.Effect == "Deny" && g.Admitted:
-			return "refused"
+			refused = true
 		case g.Effect == "Deny":
-			mayRefuse = mayRefuse || unsettled || !g.Exact && !otherIssuer && !noToken
+			mayRefuse = mayRefuse || !short && (unsettled || !g.Exact && !otherIssuer && !noToken)
 		case !g.Admitted:
+		case mayBeIssuer:
+			bounded, open = true, open || !denied[g.Issuer]
 		case g.Effect == "Allow" && g.Exact && !unsettled:
 			admitted = true
 		default:
@@ -1115,7 +1340,9 @@ func expectedResult(t *testing.T, r resultRead, policy []byte) string {
 		}
 	}
 	switch {
-	case admitted && !mayRefuse:
+	case refused && !open:
+		return "refused"
+	case admitted && !mayRefuse && !refused:
 		return "admitted"
 	case admitted || bounded:
 		return "not proven"
@@ -1499,5 +1726,280 @@ func TestAGrantOfAnotherKindSaysWhatItTrusts(t *testing.T) {
 				t.Errorf("%s: grant %d excludes %+v", c.name, n, o.Excludes)
 			}
 		}
+	}
+}
+
+// marks is the text of the spans marked mark.
+func marks(spans []Span, mark string) string {
+	var out strings.Builder
+	for _, s := range spans {
+		if s.Mark == mark {
+			out.WriteString(s.Text)
+		}
+	}
+	return out.String()
+}
+
+// TestAGrantSaysOfADenyWhatTheHeadlineSays: beside an Allow of any provider, a
+// Deny on a provider written otherwise than the token's issuer by a slash alone,
+// or on one whose name AWS may read in another as well, may refuse the token. Its
+// own paragraph, its row for iss and its value admitted say no more than the
+// headline does. Two written alike, and plain or with a slash at the end, refuse.
+func TestAGrantSaysOfADenyWhatTheHeadlineSays(t *testing.T) {
+	const web = "sts:AssumeRoleWithWebIdentity"
+	policy := func(statements ...[2]string) []byte {
+		written := make([]map[string]any, 0, len(statements))
+		for _, s := range statements {
+			provider := s[1]
+			if provider != "*" {
+				provider = "arn:aws:iam::111122223333:oidc-provider/" + provider
+			}
+			written = append(written, map[string]any{"Effect": s[0], "Principal": map[string]any{"Federated": provider}, "Action": web})
+		}
+		doc, err := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": written})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	ask := func(issuer string, doc []byte) Explanation {
+		return explanationFor(t, doc, []byte(`{"iss": "https://`+issuer+`", "aud": "x", "sub": "y"}`))
+	}
+	const (
+		slash   = "Not excluded, and not proven refused: iss was not evaluated."
+		another = "Not excluded, and not proven refused: the token may come through a provider of another name."
+	)
+	const (
+		undocumented = "; whether AWS reads them as one is not documented"
+		unsure       = "The other 2 claims are not named by it. iss was not evaluated: %s. Whether it excludes the token is not decided here."
+		elsewhere    = "iss is grant 2's issuer, and the other 2 claims are not named by it. The provider grant 2 names is not written as a plain host and path; whether AWS reads another provider's name as the same one is not documented."
+		refused      = "grant 2 names no claim, so every token from its issuer is refused."
+	)
+	for _, c := range []struct{ deny, issuer, heading, sentence, why, marked string }{
+		{"idp.example.com/", "idp.example.com", slash, unsure, "the token was issued by https://idp.example.com; grant 2 names idp.example.com/, and the two differ by a slash at the end" + undocumented, ""},
+		{"idp.example.com", "idp.example.com/", slash, unsure, "the token was issued by https://idp.example.com/; grant 2 names idp.example.com, and the two differ by a slash at the end" + undocumented, ""},
+		{"IDP.example.com/a/", "idp.example.com/a", slash, unsure, "the token was issued by https://idp.example.com/a; grant 2 names IDP.example.com/a/, and the two differ by a slash at the end" + undocumented, ""},
+		{"idp.example.com", "idp.example.com:8443", slash, unsure, "the token was issued by https://idp.example.com:8443; grant 2 admits tokens from idp.example.com, and the two are not written alike, one of them not as a plain host and path" + undocumented, ""},
+		{"idp.example.com:8443", "idp.example.com:8443", another, elsewhere, "", "whether AWS reads another provider's name as the same one is not documented"},
+		{"idp.example.com.", "idp.example.com.", another, elsewhere, "", "whether AWS reads another provider's name as the same one is not documented"},
+		{"idp.example.com", "idp.example.com", "Refused by grant 2.", refused, "", ""},
+		{"idp.example.com/", "idp.example.com/", "Refused by grant 2.", refused, "", ""},
+		{"idp.example.com", "IDP.example.com", "Refused by grant 2.", refused, "", ""},
+	} {
+		e := ask(c.issuer, policy([2]string{"Allow", "*"}, [2]string{"Deny", c.deny}))
+		o, sentence, result, mark, marked := e.Grants[1], c.sentence, satisfies, "", c.marked
+		if c.why != "" {
+			sentence, result, mark, marked = fmt.Sprintf(c.sentence, c.why), notEvaluated, "unknown", c.why
+		}
+		if refuses := c.heading == "Refused by grant 2."; plain(o.Heading) != c.heading || o.Admitted != refuses || (e.Result == refusedResult) != refuses {
+			t.Errorf("a Deny on %s and a token of %s: %s\ngrant 2, admitted %t: %s\nwant %s", c.deny, c.issuer, plain(e.Heading), o.Admitted, plain(o.Heading), c.heading)
+		}
+		if o.Sentence != sentence || plain(o.Spans) != sentence || marks(o.Spans, "unknown") != marked {
+			t.Errorf("a Deny on %s and a token of %s: %s\nin spans: %s\nmarked unknown: %s\nwant %s\nmarked %s", c.deny, c.issuer, o.Sentence, plain(o.Spans), marks(o.Spans, "unknown"), sentence, marked)
+		}
+		if row := o.Claims[0]; row.Claim != "iss" || row.Result != result || row.Mark != mark || row.Why != c.why {
+			t.Errorf("a Deny on %s and a token of %s: iss %s, marked %q, %q; want %s, %q, %q", c.deny, c.issuer, row.Result, row.Mark, row.Why, result, mark, c.why)
+		}
+	}
+
+	// An Allow says of itself what it did before a Deny stood beside it.
+	const odd = "An Allow names a provider that is not written as a plain host and path; whether AWS reads that name as this issuer's is not documented."
+	three := ask("idp.example.com", policy([2]string{"Allow", "idp.example.com"}, [2]string{"Allow", "idp.example.com:8443"}, [2]string{"Deny", "idp.example.com"}))
+	for _, want := range []struct {
+		admitted                  bool
+		heading, sentence, marked string
+	}{
+		{true, "Admitted by grant 1.", "grant 1 names no claim, so every token from its issuer is admitted. No claim but aud is named, so any identity the issuer signs for passes.", ""},
+		{false, another, "iss is grant 2's issuer, and the other 2 claims are not named by it. " + odd, "whether AWS reads that name as this issuer's is not documented"},
+	} {
+		i := 0
+		if !want.admitted {
+			i = 1
+		}
+		if o := three.Grants[i]; o.Admitted != want.admitted || plain(o.Heading) != want.heading || o.Sentence != want.sentence || plain(o.Spans) != want.sentence || marks(o.Spans, "unknown") != want.marked {
+			t.Errorf("grant %d, admitted %t: %s %s\nin spans: %s\nmarked unknown: %s\nwant %+v", i+1, o.Admitted, plain(o.Heading), o.Sentence, plain(o.Spans), marks(o.Spans, "unknown"), want)
+		}
+	}
+
+	// A list may hold one value for each of two conditions no single value meets.
+	const aud, both = "token.actions.githubusercontent.com:aud", `{"StringEquals": {"%[1]s": "x"}, "StringLike": {"%[1]s": "z"}}`
+	const listed = "the token carries aud as a list, not a string, and AWS documents no rule for what a string condition compares in such a claim, so what AWS reads for aud is not known"
+	for _, c := range []struct{ allow, issuer, conditions, aud, deny, heading, sentence string }{
+		{"token.actions.githubusercontent.com:443", "token.actions.githubusercontent.com:443", fmt.Sprintf(both, aud), `["x", "z"]`, " may refuse it", "Not excluded, and not proven refused: %s could not be fully evaluated, so it is not applied.", "aud was not evaluated: " + listed},
+		{"token.actions.githubusercontent.com", "token.actions.githubusercontent.com", fmt.Sprintf(both, aud), `["x", "z"]`, " may refuse it", "Not excluded, and not proven refused: %s could not be fully evaluated, so it is not applied.", "aud was not evaluated: " + listed},
+		{"token.actions.githubusercontent.com", "token.actions.githubusercontent.com", fmt.Sprintf(both, aud), `"x", "AUD": ["x", "z"]`, " may refuse it", "Not excluded, and not proven refused: %s could not be fully evaluated, so it is not applied.", "aud was not evaluated: " + strings.Replace(listed, "aud", "AUD", 1)},
+		{"token.actions.githubusercontent.com", "token.actions.githubusercontent.com", fmt.Sprintf(both, aud), `"x"`, " does not refuse it", "Not refused: %s admits nobody.", "no token satisfies every condition it names"},
+		{"token.actions.githubusercontent.com", "token.actions.githubusercontent.com", fmt.Sprintf(both, aud), `7`, " does not refuse it", "Not refused: %s admits nobody.", "no token satisfies every condition it names"},
+		{"token.actions.githubusercontent.com", "token.actions.githubusercontent.com", strings.Replace(fmt.Sprintf(both, "token.actions.githubusercontent.com:sub"), `"x"`, `"x", "`+aud+`": "x"`, 1), `["x", "z"]`, " does not refuse it", "Not refused: %s admits nobody.", "no token satisfies every condition it names"},
+	} {
+		doc := `{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"}, "Action": "` + web + `"}, {"Effect": "Allow", "Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/` + c.allow + `"}, "Action": "` + web + `"}, {"Effect": "Deny", "Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"}, "Action": "` + web + `", "Condition": ` + c.conditions + `}]}`
+		e := explanationFor(t, []byte(doc), []byte(`{"iss": "https://`+c.issuer+`", "aud": `+c.aud+`, "sub": "y"}`))
+		o, may := e.Grants[slices.IndexFunc(e.Grants, func(o Outcome) bool { return o.Effect == "Deny" })], strings.Contains(c.deny, "may")
+		n := "grant " + strconv.Itoa(o.Number)
+		if !strings.Contains(e.Sentence, strings.TrimPrefix(n, "g")+c.deny) || (e.Result == admittedResult) == may || o.Admitted || plain(o.Heading) != fmt.Sprintf(c.heading, n) || !strings.Contains(o.Sentence, c.sentence) || plain(o.Spans) != o.Sentence {
+			t.Errorf("%s, a token of %s with aud %s: %s %s\n%s: %s %s", c.conditions, c.issuer, c.aud, plain(e.Heading), e.Sentence, n, plain(o.Heading), o.Sentence)
+		}
+		rows := 0
+		for _, row := range o.Claims {
+			if row.Claim == "aud" {
+				rows++
+			}
+		}
+		if rows != 1 {
+			t.Errorf("%s: aud has %d rows, want one", c.conditions, rows)
+		}
+	}
+
+	// Google's aud is read from azp, or from aud where the token sets no azp.
+	google := explanationFor(t, []byte(`{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Federated": "accounts.google.com"}, "Action": "`+web+`"}, {"Effect": "Deny", "Principal": {"Federated": "accounts.google.com"}, "Action": "`+web+`", "Condition": `+fmt.Sprintf(both, "accounts.google.com:aud")+`}]}`), []byte(`{"iss": "https://accounts.google.com", "azp": null, "aud": ["x", "z"], "sub": "y"}`))
+	if google.Sentence != "Grant 1 admits it; grant 2 may refuse it." {
+		t.Errorf("Google's aud as a list, beside an azp of null: %s", google.Sentence)
+	}
+	// An issuer that is empty is none a provider's name may be.
+	if row := explanationFor(t, policy([2]string{"Allow", "idp.example.com"}), []byte(`{"iss": "", "aud": "x", "sub": "y"}`)).Grants[0].Claims[0]; row.Claim != "iss" || row.Result != fails {
+		t.Errorf("an empty issuer: %s %s", row.Claim, row.Result)
+	}
+
+	names := []string{"idp.example.com", "idp.example.com/", "idp.example.com.", "idp.example.com:8443", "idp.example.com//", "IDP.example.com/a", "other.example.com"}
+	for _, allow := range append([]string{"*"}, names...) {
+		for _, deny := range names {
+			for _, second := range names {
+				doc := policy([2]string{"Allow", allow}, [2]string{"Deny", deny}, [2]string{"Deny", second})
+				for _, issuer := range names {
+					e := ask(issuer, doc)
+					for _, o := range e.Grants {
+						n, does, did := "rant "+strconv.Itoa(o.Number), "refuse", "Refused by "
+						if o.Effect == "Allow" {
+							does, did = "admit", "Admitted by "
+						}
+						sure, may := strings.Contains(e.Sentence, n+" "+does+"s it;") || strings.Contains(e.Sentence, n+" "+does+"s it.") || strings.Contains(e.Sentence, n+" "+does+"s it:"), strings.Contains(e.Sentence, n+" may "+does+" it") || strings.Contains(e.Sentence, n+" admits it as an upper bound")
+						if said := strings.HasPrefix(plain(o.Heading), did); said != sure || o.Effect == "Deny" && o.Admitted != sure || may != strings.HasPrefix(plain(o.Heading), "Not excluded") {
+							t.Fatalf("an Allow of %s, Denies on %s and %s, a token of %s: %s\ngrant %d, admitted %t: %s", allow, deny, second, issuer, e.Sentence, o.Number, o.Admitted, plain(o.Heading))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestWhyADenyOnlyMayRefuseIsTrue: every reason the answer gives for a Deny that
+// only may refuse the token is true of the names it is given for, and a Deny whose
+// own claim keeps the token out does not refuse it, in the headline as in its own
+// paragraph.
+func TestWhyADenyOnlyMayRefuseIsTrue(t *testing.T) {
+	scheme := regexp.MustCompile(`(?i)^https?://`)
+	name := func(written string) string {
+		written = scheme.ReplaceAllString(written, "")
+		host, _, _ := strings.Cut(written, "/")
+		return strings.ToLower(host) + written[len(host):]
+	}
+	plainName := regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(/[A-Za-z0-9._~-]*[A-Za-z0-9_~-])*/?$`)
+	names := []string{"idp.example.com", "idp.example.com/", "IDP.example.com", "idp.example.com:8443", "idp.example.com.", "idp.example.com//", "gitlab.com", "token.actions.githubusercontent.com", "idp.example.com/a", "idp.example.com/a/"}
+	issuers := []string{"", "https://idp.example.com", "https://idp.example.com/", "ftp://idp.example.com", "HTTP://IDP.example.com/", "idp.example.com", "https://idp.example.com:8443", "https://idp.example.com.", "https://idp.example.com//", "https://gitlab.com", "https://token.actions.githubusercontent.com//", "ftp://idp.example.com/a/"}
+	statement := func(effect, provider, aud string) string {
+		principal, condition := "*", ""
+		if provider != "*" {
+			principal = "arn:aws:iam::111122223333:oidc-provider/" + provider
+			if aud != "" {
+				key := strings.TrimSuffix(provider, "/") + ":aud"
+				condition = `, "Condition": {"StringEquals": {"` + key + `": "` + aud + `"}, "StringLike": {"` + key + `": "` + strings.TrimPrefix(aud, "not ") + `"}}`
+			}
+		}
+		return `{"Effect": "` + effect + `", "Principal": {"Federated": "` + principal + `"}, "Action": "sts:AssumeRoleWithWebIdentity"` + condition + `}`
+	}
+	const (
+		slash  = "the two differ by a slash at the end"
+		own    = " names is not written as a plain host and path"
+		allow  = "An Allow names a provider that is not written as a plain host and path"
+		short  = "Not refused: one claim short"
+		nobody = "admits nobody"
+	)
+	said := map[string]int{}
+	check := func(allows, denies []string, aud, issuer string) {
+		var statements []string
+		for _, a := range allows {
+			statements = append(statements, statement("Allow", a, ""))
+		}
+		for _, d := range denies {
+			statements = append(statements, statement("Deny", d, aud))
+		}
+		doc := `{"Version": "2012-10-17", "Statement": [` + strings.Join(statements, ", ") + `]}`
+		token := `{"iss": "` + issuer + `", "aud": "x", "sub": "y"}`
+		if issuer == "" {
+			token = `{"aud": "x", "sub": "y"}`
+		}
+		e := explanationFor(t, []byte(doc), []byte(token))
+		wild := slices.ContainsFunc(allows, func(a string) bool { return a != "*" && !plainName.MatchString(name(a)) })
+		for _, o := range e.Grants {
+			if o.Effect != "Deny" {
+				continue
+			}
+			deny := denies[o.Statement-len(allows)]
+			n, heading := "rant "+strconv.Itoa(o.Number), plain(o.Heading)
+			roll := map[bool]string{true: "refuses it", false: "does not refuse it"}[strings.HasPrefix(heading, "Refused by")]
+			if strings.HasPrefix(heading, "Not excluded") {
+				roll = "may refuse it"
+			}
+			for words, holds := range map[string]bool{
+				slash: name(deny)+"/" == name(issuer) || name(deny) == name(issuer)+"/",
+				own:   !plainName.MatchString(name(deny)),
+				allow: wild,
+			} {
+				if strings.Contains(o.Sentence, words) {
+					said[words]++
+					if !holds {
+						t.Errorf("Allows of %q, a Deny on %s, a token of %q: %s", allows, deny, issuer, o.Sentence)
+					}
+				}
+			}
+			if !strings.Contains(e.Sentence, n+" "+roll) {
+				t.Errorf("Allows of %q, Denies on %q with aud %q, a token of %q: %s\ngrant %d: %s", allows, denies, aud, issuer, e.Sentence, o.Number, heading)
+			}
+			for _, words := range []string{short, nobody} {
+				if strings.Contains(heading, words) {
+					said[words]++
+				}
+			}
+		}
+	}
+	for i, issuer := range issuers {
+		for _, a := range append([]string{"*"}, names...) {
+			for _, b := range names {
+				for _, aud := range []string{"", "x", "z", "not x"} { // the last holds for nobody
+					check([]string{a}, []string{b}, aud, issuer)
+				}
+				for j := i % 3; j < len(names); j += 3 {
+					check([]string{a}, []string{b, names[j]}, "", issuer)
+					check([]string{a, names[j]}, []string{b}, "", issuer)
+				}
+			}
+		}
+	}
+	for _, words := range []string{slash, own, allow, short, nobody} {
+		if said[words] == 0 {
+			t.Errorf("%q was never said", words)
+		}
+	}
+
+	for _, c := range []struct{ policy, issuer, heading, sentence string }{
+		{statement("Allow", "*", "") + "," + statement("Deny", "idp.example.com", ""), "ftp://idp.example.com", "Not excluded, and not proven refused: iss was not evaluated.", "grant 2 admits tokens from idp.example.com, and the two are not written alike, one of them not as a plain host and path"},
+		{statement("Allow", "*", "") + "," + statement("Deny", "idp.example.com:8443", ""), "", "Not excluded, and not proven refused: the token may come through a provider of another name.", " The provider grant 2 names is not written as a plain host and path; whether AWS reads another provider's name as the same one is not documented."},
+		{statement("Allow", "*", "") + "," + statement("Deny", "idp.example.com", "not x"), "https://idp.example.com", "Not excluded, and not proven refused: grant 2 could not be fully evaluated, so it is not applied.", "aud was not evaluated"},
+		{statement("Allow", "idp.example.com", "") + "," + statement("Allow", "idp.example.com:8443", "") + "," + statement("Deny", "idp.example.com", ""), "https://idp.example.com", "Not excluded, and not proven refused: the token may come through a provider of another name.", " An Allow names a provider that is not written as a plain host and path; whether AWS reads that name as this issuer's is not documented."},
+		{statement("Allow", "*", "") + "," + statement("Deny", "token.actions.githubusercontent.com", "z"), "https://token.actions.githubusercontent.com.", "Not refused: one claim short of grant 2.", "Rejected on aud"},
+		{statement("Allow", "idp.example.com", "") + "," + strings.Replace(statement("Allow", "idp.example.com:8443", ""), "Allow", "Permit", 1) + "," + statement("Deny", "idp.example.com", ""), "https://idp.example.com", "Not excluded, and not proven refused: the token may come through a provider of another name.", " A statement whose effect could not be read names a provider that is not written as a plain host and path; "},
+	} {
+		e := explanationFor(t, []byte(`{"Version": "2012-10-17", "Statement": [`+c.policy+`]}`), []byte(strings.Replace(`{"iss": "`+c.issuer+`", "aud": "x", "sub": "y"}`, `"iss": "", `, "", 1)))
+		o := e.Grants[slices.IndexFunc(e.Grants, func(o Outcome) bool { return o.Effect == "Deny" })]
+		if plain(o.Heading) != c.heading || !strings.Contains(o.Sentence, c.sentence) {
+			t.Errorf("%s, a token of %s: %s\ngrant %d: %s %s", c.policy, c.issuer, plain(e.Heading), o.Number, plain(o.Heading), o.Sentence)
+		}
+	}
+
+	// Said of both, though the second alone is sure.
+	e := explanationFor(t, []byte(`{"Version": "2012-10-17", "Statement": [`+statement("Allow", "*", "")+","+statement("Deny", "idp.example.com/", "")+","+statement("Deny", "idp.example.com", "")+`]}`), []byte(`{"iss": "https://idp.example.com", "aud": "x", "sub": "y"}`))
+	if got := plain(e.Heading); got != "Refused by grants 2 and 3, though grant 1 admits it." {
+		t.Errorf("two Denies, one of them a slash away from the token: %s", got)
 	}
 }

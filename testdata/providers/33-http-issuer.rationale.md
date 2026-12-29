@@ -20,8 +20,8 @@ on the page; a request body or a Terraform rendering can carry one, and a
 live document can if the API accepts it. Such a value is not read as
 Issuer "" with `missing-issuer`, which would lose the issuer it names. The
 value is read as the issuer it names once normalised, the registry key
-`trust.NormaliseIssuer` gives any scheme, and the fact is recorded, which
-is the convention the Azure parser follows for the same defect
+`trust.NormaliseIssuer` gives an http or https scheme, and the fact is recorded,
+which is the convention the Azure parser follows for the same defect
 (`IssuerScheme`). This is the narrower of the two readings in the join,
 where `mayShareIssuer` pairs a blank issuer with every counterparty and a
 named one with its own. It is not narrower than Google: the document names

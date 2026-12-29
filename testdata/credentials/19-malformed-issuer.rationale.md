@@ -14,12 +14,12 @@ exactly; an `issuer-scheme` anomaly quoting the value as written; no caveat.
 
 ## Why
 
-`trust.NormaliseIssuer` rewrites any scheme to `https://` so that the
+`trust.NormaliseIssuer` rewrites an http or https scheme to `https://` so that the
 registry key is one string per issuer, and in doing so loses the fact that
 the document said `http://`. Graph: the issuer "must match the `issuer` claim
 of the external token being exchanged"; GitHub's token states its `iss` as
 `https://token.actions.githubusercontent.com`, as do the other documented
-issuers. A credential written with another scheme may therefore never match a
+issuers. A credential written with `http://` may therefore never match a
 token, which is a fact the reporter needs and the normalised key cannot
 carry. The admitted set is what the document says about the token's claims
 and is exact; the anomaly carries the raw value.

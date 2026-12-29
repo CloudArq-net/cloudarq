@@ -1529,7 +1529,8 @@ func TestAccountWorkloadWords(t *testing.T) {
 	// and the other uses, and that neither is read, only where the row
 	// records other uses
 	for _, w := range aws.Workloads() {
-		a := answerFor(t, policyOf(`{"Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole"}`))
+		a, p := answerUnfixed(policyOf(`{"Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole"}`), nil, "", "", nil, "", ring.AccountsPath, false, nil)
+		a.prove(p)
 		if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Way == nil || a.Grants[0].Populations[0].Way.Fix == nil {
 			t.Fatalf("%s: no one way in with a fix: %+v", w.Service, a.Grants)
 		}
@@ -1548,14 +1549,20 @@ func TestAccountWorkloadWords(t *testing.T) {
 			}
 		}
 	}
-	// and so of every held row's service, held to the account read: its
-	// fix says the other uses, and that neither is read, only where its row
-	// records them, and names no other row's resources
+	// and so of every held row's service, held to the account read, or, API
+	// Gateway, whose requests carry no key to hold it by, handed its role:
+	// its fix says the other uses, and that neither is read, only where its
+	// row records them, and names no other row's resources
 	const own = "111122223333"
 	read := ring.ReadDeclarations("aws:" + own).Owners
-	all := append(aws.Workloads(), aws.HeldWorkloads()...)
-	for _, w := range aws.HeldWorkloads() {
-		a, _ := answerPlaced(policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"`+own+`"}}}`), nil, own, "", read, "")
+	held := slices.Concat(aws.HeldWorkloads(), aws.HandedWorkloads())
+	all := slices.Concat(aws.Workloads(), held)
+	for _, w := range held {
+		held := `,"Condition":{"StringEquals":{"aws:SourceAccount":"` + own + `"}}`
+		if w.Service == "apigateway.amazonaws.com" {
+			held = ""
+		}
+		a, _ := answerPlaced(policyOf(`{"Sid":"A","Effect":"Allow","Principal":{"Service":"`+w.Service+`"},"Action":"sts:AssumeRole"`+held+`}`), nil, own, "", read, "")
 		if len(a.Grants) != 1 || len(a.Grants[0].Populations) != 1 || a.Grants[0].Populations[0].Basis != "service-account-workload" || a.Grants[0].Populations[0].Way == nil || a.Grants[0].Populations[0].Way.Fix == nil {
 			t.Fatalf("%s: not one way in held to the account read, with a fix: %+v", w.Service, a.Grants)
 		}
@@ -1590,7 +1597,7 @@ func TestARoleAWSMadeIsSaidFromTheRowNotItsQuotes(t *testing.T) {
 	}{{"lambda.amazonaws.com", true}, {"ecs-tasks.amazonaws.com", false}} {
 		w, ok := aws.WorkloadOf(c.service)
 		if !ok {
-			w, ok = aws.HeldWorkloadOf(c.service)
+			w, ok = ring.Facts{}.Held(c.service)
 		}
 		if !ok {
 			t.Fatalf("%s is in neither table", c.service)

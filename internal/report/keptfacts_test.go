@@ -323,7 +323,10 @@ func TestTheHandWritesWhatTheScanReadAsEncodingJSONDoes(t *testing.T) {
 // alone, so the role AWS made for AWS Organizations is placed again with
 // no Organization, and declined.
 func TestARemarkDeclinesWhatTheScanReadKeptOtherwise(t *testing.T) {
-	member := findingsOf(t, bundleOf(t, organizationMember(management, nil), byMembers[0], byPaths[0], linkedRoleAt(actingForTheOrganisation[0].service, actingForTheOrganisation[0].role)), "")
+	besideAService := testRole{"paths-beside-a-service", trustOf(
+		statement("", `{"AWS":"*"}`, `"sts:AssumeRole"`, pathsCondition("ForAnyValue:StringLike", orgID+"/*")),
+		statement("", `{"Service":"lambda.amazonaws.com"}`, `"sts:AssumeRole"`, ""))}
+	member := findingsOf(t, bundleOf(t, organizationMember(management, nil), byMembers[0], byPaths[0], linkedRoleAt(actingForTheOrganisation[0].service, actingForTheOrganisation[0].role), besideAService), "")
 	edit := func(answer []byte, change func(a map[string]any)) []byte {
 		var a map[string]any
 		if err := json.Unmarshal(answer, &a); err != nil {
@@ -355,7 +358,7 @@ func TestARemarkDeclinesWhatTheScanReadKeptOtherwise(t *testing.T) {
 			}
 		}
 	}
-	managed, pinned, organizations := member.Roles[0].Answer, member.Roles[1].Answer, member.Roles[2].Answer
+	managed, pinned, organizations, twoIssuers := member.Roles[0].Answer, member.Roles[1].Answer, member.Roles[2].Answer, member.Roles[3].Answer
 	if !bytes.Contains(pinned, []byte(`"orgPaths":{"pins":[["`+orgID+`"]]`)) || !bytes.Contains(managed, []byte(`"memberships":[{"account":"`+bundleAccount+`","organization":"`+orgID+`"},{"account":"`+management+`","organization":"`+orgID+`"}]`)) {
 		t.Fatalf("the answers kept do not keep what this test edits:\n%s\n%s", managed, pinned)
 	}
@@ -378,9 +381,16 @@ func TestARemarkDeclinesWhatTheScanReadKeptOtherwise(t *testing.T) {
 			}
 		})},
 		{"a reading emptied", edit(pinned, paths(func(p map[string]any) { clear(p) }))},
-		{"a reading on another issuer", edit(pinned, func(a map[string]any) {
+		{"a reading on another issuer", edit(twoIssuers, func(a map[string]any) {
 			g := a["grants"].([]any)
-			g[0].(map[string]any)["orgPaths"] = g[1].(map[string]any)["orgPaths"]
+			one, other := g[0].(map[string]any), g[1].(map[string]any)
+			if one["orgPaths"] == nil {
+				one, other = other, one
+			}
+			if one["orgPaths"] == nil || other["orgPaths"] != nil {
+				t.Fatalf("not one of two grants keeps a reading: %v", g)
+			}
+			other["orgPaths"] = one["orgPaths"]
 		})},
 		{"a reading that says nothing", edit(pinned, paths(func(p map[string]any) { p["pins"] = []any{} }))},
 		{"a list left out", edit(pinned, paths(func(p map[string]any) { p["starts"] = nil }))},
@@ -395,7 +405,7 @@ func TestARemarkDeclinesWhatTheScanReadKeptOtherwise(t *testing.T) {
 			t.Errorf("%s: re-marked as %s; want declined as an answer this build does not write", c.name, remarkNow(c.answer, "aws:"+orgID))
 		}
 	}
-	for _, kept := range [][]byte{managed, pinned, organizations} {
+	for _, kept := range [][]byte{managed, pinned, organizations, twoIssuers} {
 		if _, declined := declinedOf(remarkNow(kept, "aws:"+orgID)); declined {
 			t.Fatalf("the answer kept, unchanged, is declined:\n%s", kept)
 		}
