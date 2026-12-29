@@ -14,6 +14,10 @@
 #   - pip installs this machine's wheel into a fresh virtual environment,
 #     with no index: cloudarq is then the release's binary, says the
 #     release's version, and pip uninstall takes it off again;
+#   - the release's own step that installs the wheel on Linux and macOS,
+#     read from release.yml and run as GitHub runs it, passes on these
+#     wheels by hand and on their tag, and stops on a wheel whose version is
+#     not the tag's or whose binary is not the one install.sh installed;
 #   - a rehearsal's version, as git describe gives it, becomes a version
 #     PyPI refuses (a local one), so a rehearsal's wheel can never be
 #     published; any other version is refused;
@@ -218,6 +222,35 @@ else
   PIP_DISABLE_PIP_VERSION_CHECK=1 "$venv/bin/python" -m pip uninstall -y cloudarq > "$tmp/pip-un.log" 2>&1 &&
     [ ! -e "$venv/bin/cloudarq" ] && ok || bad "pip uninstall left $venv/bin/cloudarq: $(cat "$tmp/pip-un.log")"
 fi
+
+# ── the release's own step ─────────────────────────────────────────────────
+
+# release.yml has the step twice under one name: first for Linux and macOS,
+# then for Windows.
+awk -v name="      - name: pip installs the run's wheel for this machine, holding the same binary" '
+  $0 == name { found = 1; next }
+  found && /^      - / { exit }
+  body { sub(/^          /, ""); print }
+  found && $0 == "        run: |" { body = 1 }
+' "$root/.github/workflows/release.yml" > "$tmp/step.sh"
+[ -s "$tmp/step.sh" ] && ok || bad "release.yml has no step that installs the run's wheel by pip"
+
+# step <case> <exit status> <ref type> <version> <binary install.sh installed>
+# <what it says>
+step() {
+  local name=$1 want=$2 at=$tmp/step-$1 got
+  mkdir -p "$at/runner/bin" && cp -R "$out" "$at/wheels" && cp -R "$release" "$at/release" &&
+    cp "$release/$5" "$at/runner/bin/cloudarq"
+  (cd "$at" && env RUNNER_TEMP="$at/runner" GITHUB_REF_TYPE="$3" VERSION="$4" PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    bash --noprofile --norc -e -o pipefail "$tmp/step.sh") > "$at/log" 2>&1
+  got=$?
+  [ "$got" = "$want" ] && grep -q -- "$6" "$at/log" && ok ||
+    bad "the release's pip step, $name: exit $got, want $want and '$6': $(cat "$at/log")"
+}
+step by-hand 0 branch v1.2.3-4-gabcdef0 "cloudarq_${os}_$arch" '^cloudarq 1.2.3$'
+step on-its-tag 0 tag v1.2.3 "cloudarq_${os}_$arch" '^cloudarq 1.2.3$'
+step on-another-tag 1 tag v1.2.4 "cloudarq_${os}_$arch" "not 'cloudarq 1.2.4'"
+step another-binary 1 branch v1.2.3 cloudarq_windows_arm64.exe differ
 
 # ── versions ───────────────────────────────────────────────────────────────
 

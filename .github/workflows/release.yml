@@ -352,10 +352,10 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           set -u
-          file=$(cd release && for f in cloudarq_*; do cmp -s "$f" "$RUNNER_TEMP/bin/cloudarq" && echo "$f"; done)
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --no-index --find-links wheels cloudarq
-          cmp "release/$file" "$RUNNER_TEMP/venv/bin/cloudarq"
+          # bin/cloudarq is the run's own file for this machine: install.sh's step compared the two
+          cmp "$RUNNER_TEMP/bin/cloudarq" "$RUNNER_TEMP/venv/bin/cloudarq"
           said=$("$RUNNER_TEMP/venv/bin/cloudarq" --version)
           echo "$said"
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$said" != "cloudarq ${VERSION#v}" ]; then
