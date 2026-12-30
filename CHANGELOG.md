@@ -275,6 +275,21 @@ Not corrected in this release:
   more people, whoever gets into that one may go on into this one, and the answer does not say so.
   Look at the other role's own answer. Once you say that the Organization is yours, the answer for a
   role that trusts it begins "Not ruled out: anyone".
+- A role can trust the ID that AWS leaves in place of a deleted role, `AROA…`, and hold it to the
+  ARN of a role in one account by `StringEquals` or `StringLike` on `aws:PrincipalArn`. The answer
+  then says "A named outsider can assume this role.", though nothing shows who that ID is.
+  `--fail-on platform` and `--fail-on-unknown` let such a role pass; `--fail-on outsider` stops it.
+  The same sentence can come where a role trusts one account and the condition names a role of
+  another, though nobody gets in.
+- A role can trust an AWS account and let in only those of its roles that fit a pattern, by
+  `StringLike` on `aws:PrincipalArn`, beside a `Deny` that refuses everyone but the names it lists
+  under `StringNotEquals` or `StringNotEqualsIfExists`. Where that list also holds a name of a
+  different account with a `*` or a `?` before the account's number, as
+  `arn:*:iam::111122223333:role/x`, the answer can begin "Nothing outside your company can assume
+  this role." though another role on the list can assume it. `--fail-on` and `--fail-on-unknown`
+  then pass. Where the role trusts `"*"`, the answer names the cloud services and leaves that role
+  out. Under these two operators a `*` is no wildcard, so such a name lets nobody in: take it out of
+  the list, and the answer is right.
 
 ## v0.8.1
 
@@ -1010,6 +1025,18 @@ Re-marking.
   for the owners declared now, and what it quotes of the document, and the document's digests,
   are as the last read wrote them. Before, nothing in a re-marked answer told it from a read. An
   answer re-marked again keeps the one mark, and is what re-marking the read gives.
+
+Not corrected in this release:
+
+- A role can trust an AWS account and let in only those of its roles that fit a pattern, by
+  `StringLike` on `aws:PrincipalArn`, beside a `Deny` that refuses everyone but the names it lists
+  under `StringNotEquals` or `StringNotEqualsIfExists`. Where that list also holds a name of a
+  different account with a `*` or a `?` before the account's number, as
+  `arn:*:iam::111122223333:role/x`, the answer can begin "Nothing outside your company can assume
+  this role." though another role on the list can assume it. `--fail-on` and `--fail-on-unknown`
+  then pass. Where the role trusts `"*"`, the answer names the cloud services and leaves that role
+  out. Under these two operators a `*` is no wildcard, so such a name lets nobody in: take it out of
+  the list, and the answer is right.
 
 ## v0.8.0
 
