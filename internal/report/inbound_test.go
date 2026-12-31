@@ -104,6 +104,21 @@ func TestARoleTrustingTheAccountsRootIsNotKnown(t *testing.T) {
 	}
 }
 
+// A Deny that spares a role of the account spares it whatever name stands
+// beside it: one of another account, with a star that is a letter there, says
+// nothing of whoever comes in through the role.
+func TestARoleADenySparesIsFollowedWhateverNameStandsBesideIt(t *testing.T) {
+	for _, spared := range []string{`"` + roleARN("ci") + `"`, `"arn:*:iam::999988887777:role/x","` + roleARN("ci") + `"`} {
+		door := string(denyLeaves(
+			`{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::`+bundleAccount+`:root"},"Action":"sts:AssumeRole","Condition":{"StringLike":{"aws:PrincipalArn":"`+roleARN("*")+`"}}}`,
+			denyAll(`{"StringNotEquals":{"aws:PrincipalArn":[`+spared+`]}}`)))
+		f := findingsOf(t, bundleOf(t, nil, testRole{"ci", githubTrust}, testRole{"deploy", door}), "")
+		if a := answerNamed(t, f, "deploy"); saysNothingOutside(a) {
+			t.Errorf("deploy, which spares %s, reads %q", spared, a.Headline.Sentence)
+		}
+	}
+}
+
 // A principal of an account the reader declares as theirs is one the scan
 // did not read, so who can act as it is not known: a role of that account
 // may itself let in anyone.

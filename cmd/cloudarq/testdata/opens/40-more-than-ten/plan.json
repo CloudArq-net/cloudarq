@@ -1,0 +1,3155 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.15.5",
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_iam_role.r00",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r00",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r00",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r00",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r00",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER00"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r01",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r01",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r01",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r01",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r01",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER01"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r02",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r02",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r02",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r02",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r02",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER02"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r03",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r03",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r03",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r03",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r03",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER03"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r04",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r04",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r04",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r04",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r04",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER04"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r05",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r05",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r05",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r05",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r05",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER05"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r06",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r06",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r06",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r06",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r06",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER06"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r07",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r07",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r07",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r07",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r07",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER07"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r08",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r08",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r08",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r08",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r08",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER08"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r09",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r09",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r09",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r09",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r09",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER09"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r10",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r10",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r10",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r10",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r10",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER10"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r11",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r11",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r11",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r11",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r11",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER11"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r12",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r12",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r12",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r12",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r12",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER12"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r13",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r13",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r13",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r13",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r13",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER13"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r14",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r14",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r14",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r14",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r14",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER14"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r15",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r15",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r15",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r15",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r15",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER15"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r16",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r16",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r16",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r16",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r16",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER16"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r17",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r17",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r17",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r17",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r17",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER17"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r18",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r18",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r18",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r18",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r18",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER18"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r19",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r19",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r19",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r19",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r19",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER19"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r20",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r20",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r20",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r20",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r20",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER20"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    },
+    {
+     "address": "aws_iam_role.r21",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r21",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::111122223333:role/r21",
+      "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+      "create_date": "2026-09-01T00:00:00Z",
+      "description": "",
+      "force_detach_policies": false,
+      "id": "r21",
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "max_session_duration": 3600,
+      "name": "r21",
+      "name_prefix": "",
+      "path": "/",
+      "permissions_boundary": "",
+      "tags": {},
+      "tags_all": {},
+      "unique_id": "AROAEXAMPLER21"
+     },
+     "sensitive_values": {
+      "inline_policy": [],
+      "managed_policy_arns": [],
+      "tags": {},
+      "tags_all": {}
+     }
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "aws_iam_role.r00",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r00",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r00",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r00",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r00",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER00"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r00",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r00",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r00",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER00"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r01",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r01",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r01",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r01",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r01",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER01"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r01",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r01",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r01",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER01"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r02",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r02",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r02",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r02",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r02",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER02"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r02",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r02",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r02",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER02"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r03",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r03",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r03",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r03",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r03",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER03"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r03",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r03",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r03",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER03"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r04",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r04",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r04",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r04",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r04",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER04"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r04",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r04",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r04",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER04"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r05",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r05",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r05",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r05",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r05",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER05"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r05",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r05",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r05",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER05"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r06",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r06",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r06",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r06",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r06",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER06"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r06",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r06",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r06",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER06"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r07",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r07",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r07",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r07",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r07",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER07"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r07",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r07",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r07",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER07"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r08",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r08",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r08",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r08",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r08",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER08"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r08",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r08",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r08",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER08"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r09",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r09",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r09",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r09",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r09",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER09"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r09",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r09",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r09",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER09"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r10",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r10",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r10",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r10",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r10",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER10"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r10",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r10",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r10",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER10"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r11",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r11",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r11",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r11",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r11",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER11"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r11",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r11",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r11",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER11"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r12",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r12",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r12",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r12",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r12",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER12"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r12",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r12",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r12",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER12"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r13",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r13",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r13",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r13",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r13",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER13"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r13",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r13",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r13",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER13"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r14",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r14",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r14",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r14",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r14",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER14"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r14",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r14",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r14",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER14"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r15",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r15",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r15",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r15",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r15",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER15"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r15",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r15",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r15",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER15"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r16",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r16",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r16",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r16",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r16",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER16"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r16",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r16",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r16",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER16"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r17",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r17",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r17",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r17",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r17",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER17"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r17",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r17",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r17",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER17"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r18",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r18",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r18",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r18",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r18",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER18"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r18",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r18",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r18",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER18"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r19",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r19",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r19",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r19",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r19",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER19"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r19",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r19",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r19",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER19"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r20",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r20",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r20",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r20",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r20",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER20"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r20",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r20",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r20",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER20"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  },
+  {
+   "address": "aws_iam_role.r21",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "r21",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "arn": "arn:aws:iam::111122223333:role/r21",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r21",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r21",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER21"
+    },
+    "after": {
+     "arn": "arn:aws:iam::111122223333:role/r21",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+     "create_date": "2026-09-01T00:00:00Z",
+     "description": "",
+     "force_detach_policies": false,
+     "id": "r21",
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "max_session_duration": 3600,
+     "name": "r21",
+     "name_prefix": "",
+     "path": "/",
+     "permissions_boundary": "",
+     "tags": {},
+     "tags_all": {},
+     "unique_id": "AROAEXAMPLER21"
+    },
+    "after_unknown": {},
+    "before_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    },
+    "after_sensitive": {
+     "inline_policy": [],
+     "managed_policy_arns": [],
+     "tags": {},
+     "tags_all": {}
+    }
+   }
+  }
+ ],
+ "prior_state": {
+  "format_version": "1.0",
+  "terraform_version": "1.15.5",
+  "values": {
+   "root_module": {
+    "resources": [
+     {
+      "address": "aws_iam_role.r00",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r00",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r00",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r00",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r00",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER00"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r01",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r01",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r01",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r01",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r01",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER01"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r02",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r02",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r02",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r02",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r02",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER02"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r03",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r03",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r03",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r03",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r03",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER03"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r04",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r04",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r04",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r04",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r04",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER04"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r05",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r05",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r05",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r05",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r05",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER05"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r06",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r06",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r06",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r06",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r06",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER06"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r07",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r07",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r07",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r07",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r07",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER07"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r08",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r08",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r08",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r08",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r08",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER08"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r09",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r09",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r09",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r09",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r09",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER09"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r10",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r10",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r10",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r10",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r10",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER10"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r11",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r11",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r11",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r11",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r11",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER11"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r12",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r12",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r12",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r12",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r12",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER12"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r13",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r13",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r13",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r13",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r13",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER13"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r14",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r14",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r14",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r14",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r14",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER14"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r15",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r15",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r15",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r15",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r15",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER15"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r16",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r16",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r16",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r16",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r16",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER16"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r17",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r17",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r17",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r17",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r17",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER17"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r18",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r18",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r18",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r18",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r18",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER18"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r19",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r19",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r19",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r19",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r19",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER19"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r20",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r20",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r20",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r20",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r20",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER20"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     },
+     {
+      "address": "aws_iam_role.r21",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "r21",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "schema_version": 0,
+      "values": {
+       "arn": "arn:aws:iam::111122223333:role/r21",
+       "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}",
+       "create_date": "2026-09-01T00:00:00Z",
+       "description": "",
+       "force_detach_policies": false,
+       "id": "r21",
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "max_session_duration": 3600,
+       "name": "r21",
+       "name_prefix": "",
+       "path": "/",
+       "permissions_boundary": "",
+       "tags": {},
+       "tags_all": {},
+       "unique_id": "AROAEXAMPLER21"
+      },
+      "sensitive_values": {
+       "inline_policy": [],
+       "managed_policy_arns": [],
+       "tags": {},
+       "tags_all": {}
+      }
+     }
+    ]
+   }
+  }
+ },
+ "configuration": {
+  "provider_config": {
+   "aws": {
+    "name": "aws",
+    "full_name": "registry.terraform.io/hashicorp/aws",
+    "version_constraint": "6.0.0",
+    "expressions": {
+     "region": {
+      "constant_value": "eu-west-1"
+     },
+     "skip_credentials_validation": {
+      "constant_value": true
+     },
+     "skip_metadata_api_check": {
+      "constant_value": true
+     },
+     "skip_requesting_account_id": {
+      "constant_value": true
+     }
+    }
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_iam_role.r00",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r00",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r00"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r01",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r01",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r01"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r02",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r02",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r02"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r03",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r03",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r03"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r04",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r04",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r04"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r05",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r05",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r05"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r06",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r06",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r06"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r07",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r07",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r07"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r08",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r08",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r08"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r09",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r09",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r09"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r10",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r10",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r10"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r11",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r11",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r11"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r12",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r12",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r12"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r13",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r13",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r13"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r14",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r14",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r14"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r15",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r15",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r15"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r16",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r16",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r16"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r17",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r17",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r17"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r18",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r18",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r18"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r19",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r19",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r19"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r20",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r20",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r20"
+      }
+     },
+     "schema_version": 0
+    },
+    {
+     "address": "aws_iam_role.r21",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "r21",
+     "provider_config_key": "aws",
+     "expressions": {
+      "assume_role_policy": {
+       "constant_value": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"}}}]}\n"
+      },
+      "name": {
+       "constant_value": "r21"
+      }
+     },
+     "schema_version": 0
+    }
+   ]
+  }
+ },
+ "timestamp": "2026-12-30T09:36:14Z",
+ "applyable": false,
+ "complete": true,
+ "errored": false
+}

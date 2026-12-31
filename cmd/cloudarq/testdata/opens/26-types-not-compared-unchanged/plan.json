@@ -1,0 +1,97 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.15.5",
+ "planned_values": {
+  "root_module": {}
+ },
+ "resource_changes": [
+  {
+   "address": "awscc_iam_role.control",
+   "mode": "managed",
+   "type": "awscc_iam_role",
+   "name": "control",
+   "provider_name": "registry.terraform.io/hashicorp/awscc",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "role_name": "control",
+     "assume_role_policy_document": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\", \"token.actions.githubusercontent.com:sub\": \"repo:acme/app:environment:prod\"}}}]}"
+    },
+    "after": {
+     "role_name": "control",
+     "assume_role_policy_document": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"}, \"Action\": \"sts:AssumeRoleWithWebIdentity\", \"Condition\": {\"StringEquals\": {\"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\", \"token.actions.githubusercontent.com:sub\": \"repo:acme/app:environment:prod\"}}}]}"
+    },
+    "after_unknown": {},
+    "before_sensitive": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "azuread_application_federated_identity_credential.ci",
+   "mode": "managed",
+   "type": "azuread_application_federated_identity_credential",
+   "name": "ci",
+   "provider_name": "registry.terraform.io/hashicorp/azuread",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "application_id": "/applications/00000000-0000-0000-0000-000000000001",
+     "display_name": "ci",
+     "audiences": [
+      "api://AzureADTokenExchange"
+     ],
+     "issuer": "https://token.actions.githubusercontent.com",
+     "subject": "repo:acme/app:environment:prod"
+    },
+    "after": {
+     "application_id": "/applications/00000000-0000-0000-0000-000000000001",
+     "display_name": "ci",
+     "audiences": [
+      "api://AzureADTokenExchange"
+     ],
+     "issuer": "https://token.actions.githubusercontent.com",
+     "subject": "repo:acme/app:environment:prod"
+    },
+    "after_unknown": {},
+    "before_sensitive": {},
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "google_iam_workload_identity_pool_provider.ci",
+   "mode": "managed",
+   "type": "google_iam_workload_identity_pool_provider",
+   "name": "ci",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "change": {
+    "actions": [
+     "no-op"
+    ],
+    "before": {
+     "workload_identity_pool_id": "ci",
+     "workload_identity_pool_provider_id": "github",
+     "attribute_condition": "assertion.repository_owner == 'acme'"
+    },
+    "after": {
+     "workload_identity_pool_id": "ci",
+     "workload_identity_pool_provider_id": "github",
+     "attribute_condition": "assertion.repository_owner == 'acme'"
+    },
+    "after_unknown": {},
+    "before_sensitive": {},
+    "after_sensitive": {}
+   }
+  }
+ ],
+ "configuration": {
+  "root_module": {}
+ },
+ "timestamp": "2026-12-30T08:18:15Z",
+ "applyable": true,
+ "complete": true,
+ "errored": false
+}

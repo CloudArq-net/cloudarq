@@ -282,6 +282,71 @@ func TestAProviderNotNamedPlainlyMeetsTheGatesAsCould(t *testing.T) {
 	}
 }
 
+// TestADenySparesARoleWhateverNameStandsBesideIt: under StringNotEquals a *
+// and a ? are letters, so a name that holds one before its account's number is
+// nobody's and spares nobody, and takes nothing from the role beside it.
+func TestADenySparesARoleWhateverNameStandsBesideIt(t *testing.T) {
+	const (
+		held  = "arn:aws:iam::444455556666:role/"
+		b, c  = held + "b", held + "c"
+		odd   = "arn:*:iam::999988887777:role/x"
+		can   = "A named outsider can assume this role."
+		both  = "A named outsider can assume this role; so can cloud services."
+		no    = "Nothing outside your company can assume this role."
+		root  = `{"AWS":"arn:aws:iam::444455556666:root"}`
+		roles = held + "*"
+	)
+	under := func(operator string, arns ...string) string {
+		return `"Condition":{"` + operator + `":{"aws:PrincipalArn":["` + strings.Join(arns, `","`) + `"]}}`
+	}
+	allow := func(principal, operator string, arns ...string) string {
+		return `{"Effect":"Allow","Principal":` + principal + `,"Action":"sts:AssumeRole",` + under(operator, arns...) + `}`
+	}
+	sparing := func(operator string, arns ...string) string {
+		return `{"Effect":"Deny","Principal":"*","Action":"sts:AssumeRole",` + under(operator, arns...) + `}`
+	}
+	account := allow(root, "StringLike", roles)
+	type policy struct {
+		name, headline string
+		statements     []string
+	}
+	cases := []policy{
+		{"the role alone", can, []string{account, sparing("StringNotEquals", b)}},
+		{"the odd name first of three", can, []string{account, sparing("StringNotEquals", odd, b, c)}},
+		{"the odd name in the middle", can, []string{account, sparing("StringNotEquals", b, odd, c)}},
+		{"the odd name last", can, []string{account, sparing("StringNotEquals", b, c, odd)}},
+		{"the odd name twice", can, []string{account, sparing("StringNotEquals", odd, b, odd)}},
+		{"the odd name of the same account, beside another role", can, []string{account, sparing("StringNotEquals", c, "arn:*:iam::444455556666:role/b")}},
+		{"the odd name alone", no, []string{account, sparing("StringNotEquals", odd)}},
+		{"another account's role alone", no, []string{account, sparing("StringNotEquals", "arn:aws:iam::999988887777:role/x")}},
+		{"a narrower pattern", can, []string{allow(root, "StringLike", held+"app-*"), sparing("StringNotEquals", held+"app-1", odd)}},
+		{"a narrower pattern the role does not fit", no, []string{allow(root, "StringLike", held+"app-*"), sparing("StringNotEquals", b, odd)}},
+		{"a pattern with an end", can, []string{allow(root, "StringLike", held+"*-prod"), sparing("StringNotEquals", held+"b-prod", odd)}},
+		{"a pattern under IfExists", can, []string{allow(root, "StringLikeIfExists", roles), sparing("StringNotEquals", b, odd)}},
+		{"anyone, held to the account's roles", both, []string{allow(`"*"`, "StringLike", roles), sparing("StringNotEquals", b, odd)}},
+		{"two Denies that spare the role", can, []string{account, sparing("StringNotEquals", b, odd), sparing("StringNotEquals", b, c)}},
+		{"a second statement for the other account", can, []string{account, allow(`{"AWS":"arn:aws:iam::999988887777:root"}`, "StringLike", "arn:aws:iam::999988887777:role/*"), sparing("StringNotEquals", b, odd)}},
+		{"a Deny of the odd name", can, []string{account, sparing("StringEquals", odd)}},
+	}
+	for _, name := range []string{
+		odd, "arn:aw?:iam::999988887777:role/x", "arn:aws:*::999988887777:role/x", "arn:aws:iam:*:999988887777:role/x", "arn:aws:iam::*:role/x", "arn:aws:iam::999988887777:role/*",
+		"arn:*:iam::999988887777:user/x", "arn:*:iam::999988887777:root",
+	} {
+		for _, operator := range []string{"StringNotEquals", "StringNotEqualsIfExists", "StringNotEqualsIgnoreCase", "ForAnyValue:StringNotEquals", "ForAllValues:StringNotEquals", "StringNotLike", "ArnNotEquals", "ArnNotLike"} {
+			cases = append(cases, policy{operator + " of " + name, can, []string{account, sparing(operator, b, name)}})
+		}
+	}
+	for _, c := range cases {
+		text := `{"Version":"2012-10-17","Statement":[` + strings.Join(c.statements, ",") + `]}`
+		if got := admitsGate(t, text); got.code != 0 || !strings.Contains(got.stdout, "\n"+c.headline+"\n") {
+			t.Errorf("%s: exit %d, want 0 and the headline %q:\n%s", c.name, got.code, c.headline, got.stdout)
+		}
+		if got, want := admitsGate(t, text, "--fail-on", "outsider").code, map[bool]int{true: 3}[c.headline != no]; got != want {
+			t.Errorf("%s, --fail-on outsider: exit %d, want %d", c.name, got, want)
+		}
+	}
+}
+
 // TestADenyPassesTheGateOnlyWhereItSurelyRefusesTheAllow: a Deny on a
 // provider that is not named plainly keeps its users out, and passes the
 // gates, where it names the provider in the bytes the Allow does, denies the

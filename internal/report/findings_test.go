@@ -1712,22 +1712,29 @@ func TestAnOwnerAskedAboutMovesNothingUntilDeclared(t *testing.T) {
 	// a subtest of its own: rapid panics on a test that a failed corpus
 	// subtest has already marked failed, and the panic ends the package's run
 	t.Run("drawn", func(t *testing.T) {
-		for range 10 {
-			rapid.Check(t, func(t *rapid.T) {
-				statements := rapid.SliceOfN(rapid.Custom(genRemarkStatement), 1, 3).Draw(t, "statements")
-				var texts []string
-				for _, s := range statements {
-					texts = append(texts, s.text)
-				}
-				if rapid.Bool().Draw(t, "an Organization pinned") {
-					texts = append(texts, orgStatement.Draw(t, "organization statement"))
-				}
-				policy := policyOf(texts...)
-				account := rapid.SampledFrom(append(slices.Clone(remarkAccounts), bundleAccount)).Draw(t, "account read")
-				management := rapid.SampledFrom(append(slices.Clone(remarkAccounts), account)).Draw(t, "management account")
-				id := rapid.SampledFrom(remarkOrgs).Draw(t, "organization")
-				owners := genRemarkOwners(t, "owners", pinnedOwners(answerOf(t, Admits(policy))))
-				generated.add(holdSuggesting(t, policy, account, management, id, owners))
+		for round := range 10 {
+			t.Run(strconv.Itoa(round), func(t *testing.T) {
+				t.Parallel()
+				var seen suggestionCounts
+				rapid.Check(t, func(t *rapid.T) {
+					statements := rapid.SliceOfN(rapid.Custom(genRemarkStatement), 1, 3).Draw(t, "statements")
+					var texts []string
+					for _, s := range statements {
+						texts = append(texts, s.text)
+					}
+					if rapid.Bool().Draw(t, "an Organization pinned") {
+						texts = append(texts, orgStatement.Draw(t, "organization statement"))
+					}
+					policy := policyOf(texts...)
+					account := rapid.SampledFrom(append(slices.Clone(remarkAccounts), bundleAccount)).Draw(t, "account read")
+					management := rapid.SampledFrom(append(slices.Clone(remarkAccounts), account)).Draw(t, "management account")
+					id := rapid.SampledFrom(remarkOrgs).Draw(t, "organization")
+					owners := genRemarkOwners(t, "owners", pinnedOwners(answerOf(t, Admits(policy))))
+					seen.add(holdSuggesting(t, policy, account, management, id, owners))
+				})
+				mu.Lock()
+				generated.add(seen)
+				mu.Unlock()
 			})
 		}
 	})

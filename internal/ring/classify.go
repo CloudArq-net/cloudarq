@@ -693,12 +693,13 @@ func (p pin) names(id string) bool {
 // shares nothing with what term, the Allow's alternative, admits of the claim
 // spares none of its callers, and is left out: read as a pattern, a value is
 // itself, or more where it holds a wildcard's letter. Of callers of one
-// account the first value that spares any settles it. An account that term
-// refuses by another claim is left out where that claim pins the accounts
-// (leaveTogether), and stays beside a pattern that settles none.
+// account a value of another spares none, and the first of theirs settles
+// it. An account that term refuses by another claim is left out where that
+// claim pins the accounts (leaveTogether), and stays beside a pattern that
+// settles none.
 func (c *classifier) spareOwners(alt aws.Spare, term eval.Term) (owners []Owner, settled bool) {
 	admitted := term[alt.Claim]
-	_, one := aws.TenantOfPrefix(alt.Claim, eval.LiteralPrefix(eval.ShapeOf(admitted).Text))
+	only, one := aws.TenantOfPrefix(alt.Claim, eval.LiteralPrefix(eval.ShapeOf(admitted).Text))
 	shape := eval.ShapeOf(alt.Values)
 	members := []eval.Shape{shape}
 	if shape.Kind == eval.ShapeUnion {
@@ -717,6 +718,9 @@ func (c *classifier) spareOwners(alt aws.Spare, term eval.Term) (owners []Owner,
 		}
 		if found == nil {
 			return nil, false
+		}
+		if one && found[0].Value != only.ID {
+			continue
 		}
 		owners = append(owners, found...)
 		if one {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+- **A role that a `Deny` spares is no longer missed for the name listed beside it.** A role that trusts
+  the root of an account not declared as yours and holds it to a pattern of roles by `StringLike`, with a
+  `Deny` of everyone but `role/team/publish` of that account and `arn:*:iam::999988887777:role/gone` under
+  `StringNotEquals`, where the `*` is no wildcard, read "Nothing outside your company can assume this
+  role." It now reads "A named outsider can assume this role." **With `--fail-on outsider`, such a role
+  now exits 3 where it exited 0.** The answer is now the one given without that name, so a role that
+  nobody gets into can read "A named outsider can assume this role." too: where the list names the
+  account's own role only by a pattern, or where two Denies each spare another role.
+
 ## v0.8.2
 
 - **An identity provider is the host its name begins with, whatever the rest of the name holds.** A

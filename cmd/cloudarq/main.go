@@ -7,7 +7,11 @@
 // internal/report, which is also what the WebAssembly engine returns, so
 // that the two cannot say different things about the same document.
 //
-// Its other command, oracle, writes the calls that have AWS's own reasoner
+// Another command, opens, holds what a Terraform plan makes of each role's
+// trust against what it is now, and says who newly gets in; it reads the plan
+// it is given and nothing else.
+//
+// A third, oracle, writes the calls that have AWS's own reasoner
 // check those answers and reads the replies back; the person who runs it
 // makes the calls. It too opens no network connection, and the one file it
 // writes is the one it was told to.
@@ -45,6 +49,10 @@ const (
 	// written is the same answer. Exit 1 and 2 come before it: an input
 	// not read, or a command line not understood, is said as such.
 	exitThreshold = 3
+	// exitCannotTell is cloudarq opens' own: no door is known to open, and
+	// of something in the plan it can't be told. It is never exit 0, so
+	// that a pipeline doesn't take it for a pass.
+	exitCannotTell = 4
 )
 
 func main() {
@@ -62,6 +70,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTerminal bo
 	switch args[0] {
 	case "admits":
 		return admits(args[1:], stdin, stdout, stderr, isTerminal)
+	case "opens":
+		return opens(args[1:], stdin, stdout, stderr)
 	case "oracle":
 		return runOracle(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
@@ -110,6 +120,7 @@ func usage(w io.Writer) {
        cloudarq admits --dialect gcp <file|-> [--owner <o>]... [--owners <f>]... [--json] [--explain]
        cloudarq admits --bundle <file|-> [--owner <o>]... [--owners <f>]... [--json]
        cloudarq admits <any form above> [--fail-on <ring>] [--fail-on-unknown]
+       cloudarq opens <plan.json|-> [--owner <o>]... [--owners <f>]... [--fail-on <ring>]
        cloudarq oracle write <directory> --out <file> [--max-calls <n>]
        cloudarq oracle score <calls> <replies>
        cloudarq version
